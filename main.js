@@ -2195,8 +2195,12 @@ $('#gameMenu').onclick = e => {
 };
 // salir al menú principal: en local la partida queda guardada; online te vas de la sala (si eras el anfitrión, otro toma el mando)
 function exitToMenu() {
-  if (net.mode) { leaveNet(); state = null; clearScene(); $('#hud').hidden = true; $('#closeSetup').hidden = true; }
-  else { save(); $('#closeSetup').hidden = false; }
+  if (net.mode) leaveNet(); else save(); // en local queda guardada para "Continuar partida"
+  if (pov) exitPov(true);
+  state = null; pendingProps = false; clearScene();
+  board.visible = false; // el tablero no queda abierto detrás del menú
+  $('#hud').hidden = true; $('#closeSetup').hidden = true;
+  for (const id of ['#gameMenu', '#voteBar', '#povBar', '#soundPanel', '#tileInfoM', '#gallery', '#help', '#over']) { const el = $(id); if (el) el.hidden = true; }
   renderSetup(); $('#setup').hidden = false;
 }
 // reiniciar con los mismos jugadores y opciones
@@ -2744,6 +2748,7 @@ try { $('#onName').value = localStorage.getItem('comarca-name') || ''; } catch {
 }
 
 function begin(st) {
+  board.visible = true;
   clearScene();
   state = st;
   resetRotation();
@@ -3315,7 +3320,7 @@ renderer.setAnimationLoop(() => {
   sun.position.copy(controls.target).add(_p.set(3, 18, 2));
 
   hands.update(dt);
-  if (pendingProps && !hands.busy('tile')) { pendingProps = false; rebuildProps(); }
+  if (pendingProps && !hands.busy('tile')) { pendingProps = false; if (state) rebuildProps(); }
   hall.update(dt, time);
   if (state) seats.update(dt, time, camera, state.phase === 'over' ? -1 : state.cur, viewerSeat(), controls.target);
   optGroup.visible = !hands.busy('tile');
