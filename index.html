@@ -195,6 +195,32 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 .sp-row{display:flex;flex-direction:column;gap:4px}.sp-row label{display:flex;align-items:center;gap:6px;font-weight:600}.sp-row input[type=range]{width:100%;accent-color:var(--gold)}
 #sNow{color:var(--mute);font-size:12px;line-height:1.35}#sNow b{color:var(--ink)}
 .credits{margin:4px 0 8px;padding-left:18px;font-size:13px}.credits li{margin:2px 0}
+#timer{font:700 15px Cinzel,serif;color:var(--gold);padding:3px 10px;border-radius:99px;background:rgba(0,0,0,.3);font-variant-numeric:tabular-nums}
+#timer.warn{color:#fff;background:#b23a2b;animation:pulse .6s ease-in-out infinite alternate}
+@keyframes pulse{to{transform:scale(1.08)}}
+#timeBar{align-self:stretch;height:5px;border-radius:9px;background:rgba(0,0,0,.35);overflow:hidden}
+#timeBar i{display:block;height:100%;width:100%;background:var(--gold);transition:width .2s linear}
+#timeBar.warn i{background:#d2493a}
+.tl-row{display:flex;align-items:center;gap:6px;align-self:stretch}.tl-row #tileLabel{flex:1;min-width:0}
+.icon.mini{width:26px;height:26px;font-size:14px;flex:none}
+#tileCard[data-phase="meeple"] #btnTileInfo,#tileCard[data-phase="over"] #btnTileInfo{display:none}
+.ghostbtn{margin:0 0 12px;padding:7px 14px}
+.gset{margin:14px 0 6px;font:700 13px "Alegreya Sans";letter-spacing:.1em;text-transform:uppercase;color:var(--gold)}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.gtile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:0;border-radius:10px;background:rgba(0,0,0,.25);cursor:pointer;font-size:11.5px;color:var(--mute);text-align:center;line-height:1.2}
+.gtile:hover{background:rgba(201,162,39,.16)}
+.gtile img{width:100%;aspect-ratio:1;border-radius:5px}
+.gtile b{color:var(--ink);font-size:12px}
+#tileInfoBody img{width:220px;max-width:100%;display:block;margin:6px auto 12px;border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.5)}
+#tileInfoBody h3{margin:0 0 4px;font:700 20px Cinzel,serif;color:var(--gold);text-align:center}
+#tileInfoBody .meta{text-align:center;color:var(--mute);font-size:13px;margin-bottom:10px}
+#tileInfoBody ul{padding-left:18px;margin:6px 0;font-size:14px;line-height:1.4}
+#tileInfoBody li{margin:5px 0}
+#gallery,#tileInfoM{z-index:30}
+#touchBar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px;padding:8px;z-index:25}
+#touchBar[hidden]{display:none}
+#touchBar button{min-width:52px;height:46px;font-size:18px}
+#touchBar .ok{background:var(--gold);color:#2a1d0c;font-weight:700;padding:0 18px;font-size:15px}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 </style>
 </head>
@@ -205,6 +231,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   <header class="top panel">
     <div class="brand">Comarca</div>
     <div id="phase"></div>
+    <div id="timer" hidden></div>
     <div class="right">
       <span id="left"></span>
       <button id="btnPlayers" class="icon" title="Mirar a los jugadores (V)">
@@ -243,7 +270,8 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <button id="zoomOut" class="icon" title="Alejar (−)">−</button>
   </div>
   <section id="tileCard" class="panel">
-    <div id="tileLabel">Tu ficha</div>
+    <div id="timeBar" hidden><i></i></div>
+    <div class="tl-row"><div id="tileLabel">Tu ficha</div><button id="btnTileInfo" class="icon mini" title="Qué es esta ficha">ℹ</button></div>
     <div class="prevWrap"><canvas id="preview" width="280" height="280"></canvas></div>
     <div class="row rot">
       <button id="rotL" title="Girar a la izquierda (Q)">⟲ Girar</button>
@@ -261,6 +289,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   <div id="log"></div>
   <div id="keys"><kbd>WASD</kbd> o arrastrar: mover · Clic derecho: girar cámara · Rueda: zoom · <kbd>R</kbd> rotar ficha · <kbd>Espacio</kbd> terminar turno</div>
 </div>
+<div id="touchBar" class="panel" hidden><button id="tbL" title="Girar">⟲</button><button id="tbOk" class="ok">✓ Colocar aquí</button><button id="tbR" title="Girar">⟳</button><button id="tbX" title="Cancelar">✕</button></div>
 <div id="pops"></div>
 
 <div id="setup" class="modal">
@@ -268,6 +297,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <button id="closeSetup" class="icon x" hidden title="Volver a la partida">✕</button>
     <h1>Comarca</h1>
     <p class="sub">Armá el paisaje ficha por ficha: ciudades, caminos, monasterios y campos.</p>
+    <p class="sub" style="margin-top:-6px"><a href="#losetas" style="color:var(--gold)">Ver todas las fichas</a></p>
     <div id="modeTabs" class="seg"><button data-mode="local" class="on">En esta compu</button><button data-mode="online">Online con amigos</button></div>
     <div id="localBox">
       <div class="lbl">Jugadores</div>
@@ -294,6 +324,8 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <div id="optsBox">
     <div class="lbl">Duración</div>
     <div id="size" class="seg3"><button data-size="full" class="on">Completa</button><button data-size="medium">Media · 50</button><button data-size="short">Corta · 30</button></div>
+    <div class="lbl">Reloj por turno</div>
+    <div id="pace" class="seg"><button data-t="0" class="on">Sin reloj</button><button data-t="30">30 s</button><button data-t="60">1 min</button><button data-t="120">2 min</button><button data-t="300">5 min</button></div>
     <div class="lbl">Expansiones</div>
     <label class="opt"><input type="checkbox" data-exp="inns"><span>Posadas y Catedrales<small>18 fichas. Posada: el camino cerrado vale 2 por ficha, pero 0 si queda abierto al final. Catedral: la ciudad cerrada vale 3 por ficha, pero 0 si queda abierta.</small></span></label>
     <label class="opt"><input type="checkbox" data-exp="traders"><span>Comerciantes y Constructores<small>24 fichas con vino, trigo y tela: se las lleva quien cierra la ciudad y el que más tiene de cada una suma 10 al final. Constructor: turno doble. Cerdo: tu granjero cobra 4 por ciudad.</small></span></label>
@@ -317,15 +349,30 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   </div>
 </div>
 
+<div id="gallery" class="modal" hidden>
+  <div class="card wide">
+    <button class="icon x" data-close>✕</button>
+    <h2>Todas las fichas</h2>
+    <p class="sub">Tocá una ficha para ver qué tiene y cómo puntúa.</p>
+    <div id="galleryBody"></div>
+  </div>
+</div>
+<div id="tileInfoM" class="modal" hidden>
+  <div class="card">
+    <button class="icon x" data-close>✕</button>
+    <div id="tileInfoBody"></div>
+  </div>
+</div>
 <div id="help" class="modal" hidden>
   <div class="card rules wide">
     <button class="icon x" data-close>✕</button>
     <h2>Cómo se juega</h2>
+    <button id="openGallery" class="ghostbtn">Ver todas las fichas</button>
     <div id="rulesBody"></div>
   </div>
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=16"></script>
+<script type="module" src="./main.js?v=19"></script>
 </body>
 </html>

@@ -433,14 +433,14 @@ function endGame(st) {
 }
 
 // ---------- API ----------
-export function newGame({ players, river = true, farmers = true, abbot = true, big = true, exp = [], size = 'full', seed = (Date.now() & 0x7fffffff) }) {
+export function newGame({ players, river = true, farmers = true, abbot = true, big = true, exp = [], size = 'full', timer = 0, seed = (Date.now() & 0x7fffffff) }) {
   const traders = exp.includes('traders');
   const st = {
     v: 2, rng: seed | 0,
     players: players.map(p => ({ name: p.name, color: p.color, score: 0, meeples: 7, big: big ? 1 : 0, abbot: abbot ? 1 : 0, builder: traders ? 1 : 0, pig: traders ? 1 : 0, goods: {} })),
     cur: 0, board: {}, feats: [], meeples: [], nextId: 1,
     deck: [], riverDeck: [], current: null, phase: 'place', last: null, river: null,
-    opts: { river, farmers, abbot, big, exp, size }, log: [], events: [], turn: 1, undo: null, bonus: false, inBonus: false,
+    opts: { river, farmers, abbot, big, exp, size, timer }, log: [], events: [], turn: 1, undo: null, bonus: false, inBonus: false,
   };
   const base = [];
   for (const d of [...BASE, ...exp.flatMap(e => EXPANSIONS[e] || [])]) for (let i = 0; i < d.count; i++) base.push(d.id);
@@ -499,6 +499,19 @@ export function applyAction(st, a) {
     const s = JSON.parse(st.undo);
     s.events = [];
     return s;
+  }
+  // modo en vivo: se acabó el tiempo. Si no colocó la ficha, va sola a un lugar válido al azar; no pone seguidor y pasa el turno.
+  if (a.type === 'timeout') {
+    const name = st.players[st.cur].name;
+    let s2 = st;
+    if (s2.phase === 'place' && s2.current) {
+      const L = legalSpots(s2, s2.current), sp = L[Math.floor(rand(s2) * L.length)];
+      s2 = applyAction(s2, { type: 'place', x: sp.x, y: sp.y, rot: sp.rots[Math.floor(rand(s2) * sp.rots.length)] });
+    }
+    s2.log.push(`${name} se quedó sin tiempo${st.phase === 'place' ? ': la ficha se colocó sola' : ''}.`);
+    if (s2.phase === 'meeple') s2 = applyAction(s2, { type: 'meeple', feat: null });
+    s2.events.push({ at: null, pts: 0, players: [st.cur], label: 'Sin tiempo', timeout: true });
+    return s2;
   }
   if (a.type === 'abbot') {
     const ab = myAbbot(st);

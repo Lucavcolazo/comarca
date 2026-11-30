@@ -27,7 +27,9 @@ El juego está publicado con GitHub Pages en https://lucavcolazo.github.io/comar
 
 Quien crea la sala es quien lleva la partida: si cierra la pestaña, se corta para todos. En redes muy cerradas (algunos datos móviles o redes de oficina) la conexión directa puede fallar; en ese caso habría que sumar un servidor TURN.
 
-Si alguien se desconecta en medio de la partida, puede volver a entrar con el mismo nombre y el mismo código.
+Si alguien se desconecta en medio de la partida, puede volver a entrar con el mismo nombre y el mismo código. Si alguien entra con un nombre nuevo cuando la partida ya empezó, la mira como espectador.
+
+Todas las fichas, con qué tienen y cómo puntúan, están en la galería: agregá `#losetas` al final del link.
 
 ## Archivos
 
@@ -38,6 +40,7 @@ Si alguien se desconecta en medio de la partida, puede volver a entrar con el mi
 ## Opciones
 
 - **Duración:** completa (todas las fichas), media (50) o corta (30). De 2 a 6 jugadores.
+- **Reloj por turno:** sin reloj, o en vivo con 30 s, 1, 2 o 5 minutos. Si se acaba el tiempo, la ficha se coloca sola en un lugar válido y pasa el turno.
 - **El río** (12 fichas), **granjeros**, **el Abad** (monasterios y jardines) y **seguidor grande**.
 - **Posadas y Catedrales** (18 fichas): posadas (camino ×2, 0 si queda abierto) y catedrales (ciudad ×3, 0 si queda abierta).
 - **Comerciantes y Constructores** (24 fichas): vino, trigo y tela (+10 al que más tenga de cada una), constructor (turno doble) y cerdo (granjero cobra 4 por ciudad).

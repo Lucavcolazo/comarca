@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=7';
+import * as R from './rules.js?v=8';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=7';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -861,11 +861,41 @@ function dispatch(a) {
   if (!state) return;
   if (net.mode && !canAct()) return;
   if (net.mode === 'client') { if (net.host?.open) net.host.send({ t: 'action', a }); return; }
-  const info = snapInfo();
+  applyHere(a);
+}
+// aplica una acción en esta compu (partida local o anfitrión online) y reparte el estado
+function applyHere(a) {
+  const info = snapInfo(), prevTurn = state.turn;
   state = R.applyAction(state, a);
+  stampTurn(prevTurn);
   afterState(info);
   if (net.mode === 'host') broadcastState();
 }
+// modo en vivo: cada turno nuevo arranca el reloj (lo lleva la compu que manda)
+function stampTurn(prevTurn) {
+  if (state.opts.timer && state.phase !== 'over' && (state.turn !== prevTurn || !state.deadline)) state.deadline = Date.now() + state.opts.timer * 1000;
+}
+function timeLeft() {
+  if (!state || !state.opts.timer || state.phase === 'over' || !state.deadline) return null;
+  return state.deadline + (net.mode === 'client' ? net.skew || 0 : 0) - Date.now();
+}
+let lastTick = -1, timedOut = 0;
+setInterval(() => {
+  const left = timeLeft(), el = $('#timer'), bar = $('#timeBar');
+  if (left == null) { el.hidden = true; bar.hidden = true; return; }
+  const sec = Math.max(0, Math.ceil(left / 1000));
+  el.hidden = false; bar.hidden = false;
+  el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  el.classList.toggle('warn', sec <= 10);
+  bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, left / (state.opts.timer * 10)))}%`;
+  bar.classList.toggle('warn', sec <= 10);
+  if (sec <= 10 && sec > 0 && sec !== lastTick && canAct()) { lastTick = sec; sfx.tick(sec); }
+  if (left <= 0 && timedOut !== state.turn) {
+    timedOut = state.turn;
+    if (canAct() || net.mode !== 'client') sfx.timeout();
+    if (net.mode !== 'client') applyHere({ type: 'timeout' });
+  }
+}, 200);
 // ============ sonido: música de fondo + efectos sintetizados ============
 // Música medieval con licencias libres (lista y créditos tomados del juego Agartha de Patoje).
 const TRACKS = [
@@ -947,6 +977,8 @@ const sfx = {
   place() { tone(140, 0.18, { slide: 70, gain: 0.5 }); noise(0.09, { freq: 500, q: 0.8, gain: 0.5 }); },
   meeple() { tone(520, 0.07, { type: 'triangle', gain: 0.22 }); tone(780, 0.09, { type: 'triangle', gain: 0.18, at: 0.05 }); noise(0.03, { freq: 3000, q: 4, gain: 0.22 }); },
   score() { [988, 1319, 1568].forEach((f, i) => tone(f, 0.22, { type: 'triangle', gain: 0.16, at: i * 0.07 })); },
+  tick(sec) { const u = sec <= 3; noise(0.03, { freq: u ? 4200 : 3000, q: 6, gain: u ? 0.5 : 0.35 }); tone(u ? 1400 : 1000, 0.06, { type: 'square', gain: u ? 0.07 : 0.04 }); if (u) tone(1400, 0.06, { type: 'square', gain: 0.06, at: 0.15 }); },
+  timeout() { tone(220, 0.6, { type: 'sawtooth', gain: 0.08, slide: 160, attack: 0.04 }); tone(110, 0.7, { type: 'triangle', gain: 0.2, slide: 80 }); },
   fanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, i === 3 ? 1.1 : 0.22, { type: 'triangle', gain: 0.2, at: i * 0.16 })); },
 };
 function playTurn(mine) {
@@ -993,6 +1025,7 @@ function announceTurn(prev) {
 }
 
 function afterState(info) {
+  if (pending && (state.phase !== 'place' || !canAct())) setPending(null);
   state.players.forEach((p, i) => { if (info && Math.floor(p.score / 50) > (info.laps[i] ?? 0)) toast(`${p.name} dio la vuelta al tablero · ficha de ${Math.floor(p.score / 50) * 50}`, p.color); });
   if (!info || info.turn !== state.turn) pickKind = 'normal';
   for (const ev of state.events || []) { popup(ev); if (ev.pts > 0 || ev.goods) for (const p of ev.players || []) seats.react(p, 'cheer'); }
@@ -1049,13 +1082,42 @@ canvas.addEventListener('pointermove', e => {
   } else canvas.style.cursor = hover && legal.has(R.key(hover.x, hover.y)) ? 'pointer' : '';
 });
 let downAt = null;
-canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY, b: e.button }; });
+canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY, b: e.button, touch: e.pointerType === 'touch' }; });
+// en pantallas táctiles: primer toque elige el lugar, después se confirma con el botón (o tocando de nuevo el mismo lugar)
+let pending = null;
+function setPending(p) {
+  pending = p; $('#touchBar').hidden = !p;
+  if (p) { hover = { x: p.x, y: p.y }; updateGhost(); }
+}
+function rotatePending(dir) {
+  if (!pending) return;
+  const L = legal.get(R.key(pending.x, pending.y)); if (!L) return;
+  for (let k = 1; k <= 4; k++) if (L.rots.includes(mod4(rotTurns + dir * k))) { rotate(dir * k); break; }
+}
+$('#tbL').onclick = () => rotatePending(-1);
+$('#tbR').onclick = () => rotatePending(1);
+$('#tbX').onclick = () => setPending(null);
+$('#tbOk').onclick = () => {
+  if (!pending || state?.phase !== 'place') return setPending(null);
+  const L = legal.get(R.key(pending.x, pending.y)), r = mod4(rotTurns);
+  if (L && L.rots.includes(r)) { const p = pending; setPending(null); dispatch({ type: 'place', x: p.x, y: p.y, rot: r }); }
+};
 canvas.addEventListener('pointerup', e => {
   if (!downAt || !state) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-  const btn = downAt.b; downAt = null;
+  const btn = downAt.b, touch = downAt.touch; downAt = null;
   if (moved > 6 || btn !== 0) return;
   setPtr(e);
+  if (state.phase === 'place' && touch && canAct()) {
+    const p = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    const x = Math.round(p.x), y = Math.round(p.z), L = legal.get(R.key(x, y));
+    if (!L) return setPending(null);
+    if (pending && pending.x === x && pending.y === y) { $('#tbOk').click(); return; }
+    setPending({ x, y });
+    if (!L.rots.includes(mod4(rotTurns))) rotatePending(1);
+    return;
+  }
   if (state.phase === 'place') {
     const p = new THREE.Vector3();
     if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
@@ -1199,7 +1261,7 @@ function updateHUD() {
   const riverPhase = state.phase === 'place' && state.current && R.DEFS[state.current].river;
   let msg = '';
   if (state.phase === 'over') msg = 'Partida terminada · <a href="#" id="showResults" style="color:var(--gold)">ver resultados</a>';
-  else if (!canAct()) msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> está jugando…${net.code ? ` <span class="tag" style="background:#6b5638">Sala ${net.code}</span>` : ''}`;
+  else if (!canAct()) msg = `${net.watching ? '<span class="tag" style="background:#6b5638">Mirando</span> ' : ''}<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> está jugando…${net.code ? ` <span class="tag" style="background:#6b5638">Sala ${net.code}</span>` : ''}`;
   else if (state.phase === 'place') msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · colocá la ficha${riverPhase ? ' <span class="tag">Fase del río</span>' : ''}`;
   else msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${R.meepleSpots(state).length ? 'elegí un seguidor y dónde ponerlo, o terminá el turno' : 'terminá el turno'}`;
   $('#phase').innerHTML = msg;
@@ -1275,7 +1337,8 @@ function renderSetup() {
     $('#start').disabled = online && net.lobby.length < 2;
   }
 }
-let setupSize = 'full';
+let setupSize = 'full', setupTimer = 0;
+$('#pace').onclick = e => { const v = e.target.dataset.t; if (v == null) return; setupTimer = +v; $('#pace').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === v)); };
 $('#size').onclick = e => { const v = e.target.dataset.size; if (!v) return; setupSize = v; $('#size').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.size === v)); };
 $('#count').onclick = e => {
   const n = +e.target.dataset.n; if (!n) return;
@@ -1296,13 +1359,54 @@ $('#start').onclick = () => {
   setupPlayers.forEach((p, i) => (p.name = p.name.trim() || `Jugador ${i + 1}`));
   try { localStorage.setItem('comarca-players', JSON.stringify(setupPlayers)); } catch { }
   const exp = [...document.querySelectorAll('[data-exp]:checked')].map(i => i.dataset.exp);
-  begin(R.newGame({ players: setupPlayers, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize }));
+  begin(R.newGame({ players: setupPlayers, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize, timer: setupTimer }));
 };
 $('#continue').onclick = () => { const s = loadSave(); if (s) begin(s); };
 $('#btnMenu').onclick = () => { renderSetup(); $('#setup').hidden = false; };
 $('#closeSetup').onclick = () => { if (state) $('#setup').hidden = true; };
 $('#btnHelp').onclick = () => ($('#help').hidden = false);
 $('#help').onclick = e => { if (e.target.id === 'help' || e.target.dataset.close != null) $('#help').hidden = true; };
+// ============ galería de fichas y ficha explicada ============
+const SETS = [['Juego base', R.BASE], ['El Río', R.RIVER], ['Posadas y Catedrales', R.EXPANSIONS.inns], ['Comerciantes y Constructores', R.EXPANSIONS.traders]];
+const setOf = id => SETS.find(([, L]) => L.some(d => d.id === id))?.[0] || '';
+const imgCache = {};
+const tileImg = id => (imgCache[id] ||= tileInfo(id).preview.toDataURL('image/jpeg', 0.75));
+function featureLines(id) {
+  const d = R.DEFS[id], out = [];
+  const seen = new Set();
+  for (const ft of d.feats) {
+    if (ft.t === 'river') { if (!seen.has('river')) out.push('<b>Río</b>: separa los campos y no se puede ocupar. Las fichas de río se juegan primero, siempre siguiendo el cauce.'); seen.add('river'); continue; }
+    if (ft.t === 'garden') { out.push(roleText(ft, 'abbot')); continue; }
+    const key = ft.t + (ft.inn ? 'i' : '') + (ft.cathedral ? 'c' : '') + (ft.good || '') + (ft.shield ? 's' : '') + (ft.t === 'field' && !ft.sides.length ? 'in' : '');
+    if (seen.has(key)) continue; seen.add(key);
+    let t = roleText(ft);
+    if (ft.t === 'field' && !ft.sides.length) t = t.replace('en este campo', 'en este campo rodeado por la ciudad');
+    if (ft.shield) t += ' Esta ciudad tiene <b>escudo</b>: suma como una ficha más.';
+    if (t) out.push(t);
+  }
+  if (d.spring) out.unshift('<b>Nacimiento del río</b>: es la ficha inicial cuando se juega con el río.');
+  if (d.lake) out.unshift('<b>Lago</b>: es la última ficha del río.');
+  if (d.bridge) out.push('<b>Puente</b>: el camino cruza sin cortarse.');
+  return out;
+}
+function showTileInfo(id) {
+  const d = R.DEFS[id], copies = d.count;
+  $('#tileInfoBody').innerHTML = `<h3>${esc(d.name || id)}</h3><div class="meta">${esc(setOf(id))} · ${copies === 1 ? '1 copia' : `${copies} copias`} en la caja</div><img src="${tileImg(id)}" alt=""><ul>${featureLines(id).map(l => `<li>${l}</li>`).join('')}</ul>`;
+  $('#tileInfoM').hidden = false;
+}
+function showGallery() {
+  if (!$('#galleryBody').childElementCount) {
+    $('#galleryBody').innerHTML = SETS.map(([name, L]) => `<div class="gset">${name} · ${L.reduce((a, d) => a + d.count, 0)} fichas</div><div class="ggrid">${L.map(d => `<button class="gtile" data-id="${d.id}"><img loading="lazy" src="${tileImg(d.id)}" alt=""><b>${esc(d.name || d.id)}</b>×${d.count}</button>`).join('')}</div>`).join('');
+  }
+  $('#gallery').hidden = false;
+}
+$('#galleryBody').onclick = e => { const b = e.target.closest('.gtile'); if (b) showTileInfo(b.dataset.id); };
+$('#gallery').onclick = e => { if (e.target.id === 'gallery' || e.target.dataset.close != null) { $('#gallery').hidden = true; if (location.hash === '#losetas') history.replaceState(null, '', location.pathname + location.search); } };
+$('#tileInfoM').onclick = e => { if (e.target.id === 'tileInfoM' || e.target.dataset.close != null) $('#tileInfoM').hidden = true; };
+$('#openGallery').onclick = () => { $('#help').hidden = true; showGallery(); };
+$('#btnTileInfo').onclick = () => { if (state?.current) showTileInfo(state.current); };
+if (location.hash === '#losetas' || location.hash === '#fichas') setTimeout(showGallery, 300);
+addEventListener('hashchange', () => { if (location.hash === '#losetas' || location.hash === '#fichas') showGallery(); });
 // ---------- tabla de puntos (recorrido de 50 casillas) ----------
 const TRK = (() => {
   const Wc = 14, Hc = 13, out = [];
@@ -1545,8 +1649,14 @@ window.addEventListener('online', () => { if (net.peer) keepHostReachable(net.pe
 function hostOnData(conn, m) {
   if (m.t === 'hello') {
     let p = net.lobby.find(q => q.name === m.name && q.online === false);
+    if (!p && net.started) {
+      // la partida ya empezó: entra a mirar
+      net.conns.set(conn.peer, conn); (net.watchers ||= new Set()).add(conn.peer);
+      conn.send({ t: 'welcome', seat: -1, code: net.code, watching: true }); conn.send({ t: 'state', state, now: Date.now() });
+      toast(`${String(m.name || 'Alguien').slice(0, 16)} está mirando la partida`, '#c9a227', false);
+      return;
+    }
     if (!p) {
-      if (net.started) return conn.send({ t: 'error', msg: 'La partida ya empezó.' });
       if (net.lobby.length >= 6) return conn.send({ t: 'error', msg: 'La sala está llena (máximo 6).' });
       let name = String(m.name || 'Jugador').slice(0, 16);
       while (net.lobby.some(q => q.name === name)) name += '·';
@@ -1555,15 +1665,12 @@ function hostOnData(conn, m) {
     } else { p.id = conn.peer; p.online = true; }
     net.conns.set(conn.peer, conn);
     broadcastLobby();
-    if (net.started) { conn.send({ t: 'welcome', seat: net.lobby.indexOf(p), code: net.code }); conn.send({ t: 'state', state }); }
+    if (net.started) { conn.send({ t: 'welcome', seat: net.lobby.indexOf(p), code: net.code }); conn.send({ t: 'state', state, now: Date.now() }); }
     if (state) updateHUD();
   } else if (m.t === 'action') {
     const seat = net.lobby.findIndex(p => p.id === conn.peer);
-    if (!state || seat !== state.cur || state.phase === 'over') return;
-    const info = snapInfo();
-    state = R.applyAction(state, m.a);
-    afterState(info);
-    broadcastState();
+    if (!state || seat !== state.cur || state.phase === 'over' || m.a?.type === 'timeout') return;
+    applyHere(m.a);
   }
 }
 function broadcast(m) { for (const c of net.conns.values()) if (c.open) c.send(m); }
@@ -1572,13 +1679,13 @@ function broadcastLobby() {
   for (const c of net.conns.values()) if (c.open) c.send({ t: 'lobby', players, seat: net.lobby.findIndex(p => p.id === c.peer), code: net.code });
   renderSetup();
 }
-function broadcastState() { broadcast({ t: 'state', state }); }
+function broadcastState() { broadcast({ t: 'state', state, now: Date.now() }); }
 function hostStart() {
   if (net.lobby.length < 2) return netMsg('Hacen falta al menos 2 jugadores en la sala.');
   const exp = [...document.querySelectorAll('[data-exp]:checked')].map(i => i.dataset.exp);
   net.started = true;
   broadcastLobby();
-  begin(R.newGame({ players: net.lobby, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize }));
+  begin(R.newGame({ players: net.lobby, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize, timer: setupTimer }));
   broadcastState();
 }
 async function joinRoom(codeArg) {
@@ -1607,9 +1714,10 @@ async function joinRoom(codeArg) {
 }
 function clientOnData(m) {
   if (m.t === 'lobby') { net.lobby = m.players; if (m.seat >= 0) net.seat = m.seat; netMsg(''); renderSetup(); if (state && net.started) updateHUD(); }
-  else if (m.t === 'welcome') { net.seat = m.seat; }
+  else if (m.t === 'welcome') { net.seat = m.seat; if (m.watching) { net.watching = true; toast('La partida ya había empezado: entraste a mirar', '#c9a227', false); } }
   else if (m.t === 'error') { netMsg(m.msg); leaveNet(); }
   else if (m.t === 'state') {
+    if (m.now) net.skew = Date.now() - m.now;
     if (!net.started || !state) { net.started = true; begin(m.state); }
     else { const info = snapInfo(); state = m.state; afterState(info); }
   }
@@ -1636,6 +1744,7 @@ function begin(st) {
   seats.setPlayers(state.players);
   hands.reset();
   hands.hidden = viewerSeat();
+  if (net.mode !== 'client' && state.opts.timer && state.phase !== 'over') state.deadline = Date.now() + state.opts.timer * 1000;
   sync(false);
   centerCamera(true);
   const off = seats.viewOffset(Math.max(0, viewerSeat()), state.players.length);
