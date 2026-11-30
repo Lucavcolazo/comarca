@@ -1,5 +1,7 @@
 # Comarca
 
+**Jugar:** https://lucavcolazo.github.io/comarca/
+
 Juego de fichas en 3D (Three.js) para 2 a 5 jugadores: primero se arma el río y después ciudades, caminos, ermitas y campos.
 
 ## Jugar en tu compu
@@ -21,7 +23,9 @@ Y abrir http://localhost:8123
 
 La conexión es directa entre navegadores (WebRTC con [PeerJS](https://peerjs.com)). El navegador de quien crea la sala es el que manda: valida las jugadas y reparte el estado. PeerJS usa su servidor público solo para que los navegadores se encuentren.
 
-**Importante:** para que tus amigos entren, el juego tiene que estar publicado en una dirección pública (por ejemplo GitHub Pages, Netlify o Vercel). Con `localhost` solo funciona en tu propia máquina.
+El juego está publicado con GitHub Pages en https://lucavcolazo.github.io/comarca/ y se actualiza solo con cada push a `main`. Con `localhost` el online solo funciona en tu propia máquina.
+
+Quien crea la sala es quien lleva la partida: si cierra la pestaña, se corta para todos. En redes muy cerradas (algunos datos móviles o redes de oficina) la conexión directa puede fallar; en ese caso habría que sumar un servidor TURN.
 
 Si alguien se desconecta en medio de la partida, puede volver a entrar con el mismo nombre y el mismo código.
 
