@@ -1067,13 +1067,41 @@ const dragon3d = (() => {
   return g;
 })();
 board.add(dragon3d);
+// hada: figurita con vestido, alas de mariposa que brillan, varita con estrella y chispitas alrededor
 const fairy3d = (() => {
-  const g = new THREE.Group();
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), new THREE.MeshStandardMaterial({ color: '#c8ffd8', emissive: '#7dffb0', emissiveIntensity: 2.2 }));
-  const wm = new THREE.MeshBasicMaterial({ color: '#e8fff0', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
-  const wl = new THREE.Mesh(new THREE.CircleGeometry(0.03, 10), wm), wr = wl.clone();
-  wl.position.set(0.025, 0.01, 0); wr.position.set(-0.025, 0.01, 0);
-  g.add(glow, wl, wr); g.userData = { wl, wr }; g.visible = false;
+  const g = new THREE.Group(), body = new THREE.Group();
+  const skin = STD('#f4d6c0', { roughness: 0.5 }), dress = STD('#7fe0b0', { emissive: '#2a8a5a', emissiveIntensity: 0.6, roughness: 0.4 });
+  const dr = new THREE.Mesh(lathe([[0, 0], [0.024, 0.002], [0.016, 0.03], [0.009, 0.05], [0, 0.052]], 16), dress);
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.009, 0.02, 10), dress); torso.position.y = 0.058;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.011, 14, 10), skin); head.position.y = 0.078;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.0125, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), STD('#f6d36b', { roughness: 0.6 })); hair.position.y = 0.079; hair.rotation.x = -0.35;
+  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.006, 10, 8), STD('#f6d36b')); bun.position.set(0, 0.086, -0.01);
+  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.002, 0.02, 6), skin); legs.position.y = -0.008;
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.026, 6), skin); arm.position.set(0.013, 0.058, 0.006); arm.rotation.z = -1.0;
+  const wand = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 0.03, 5), STD('#fff7d6')); wand.position.set(0.03, 0.07, 0.008); wand.rotation.z = -0.5;
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.006), new THREE.MeshStandardMaterial({ color: '#fff3a0', emissive: '#ffe066', emissiveIntensity: 3 })); star.position.set(0.038, 0.084, 0.008);
+  body.add(dr, torso, head, hair, bun, legs, arm, wand, star);
+  // alas de mariposa: dos de cada lado, translúcidas e iridiscentes
+  const wingTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const q = c.getContext('2d');
+    const gr = q.createRadialGradient(10, 32, 2, 10, 32, 60); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(0.4, 'rgba(160,255,220,.75)'); gr.addColorStop(0.8, 'rgba(190,150,255,.55)'); gr.addColorStop(1, 'rgba(190,150,255,0)');
+    q.fillStyle = gr; q.fillRect(0, 0, 64, 64);
+    q.strokeStyle = 'rgba(255,255,255,.7)'; q.lineWidth = 1.2; for (let k = 0; k < 4; k++) { q.beginPath(); q.moveTo(4, 32); q.quadraticCurveTo(30, 32 + (k - 1.5) * 10, 60, 32 + (k - 1.5) * 22); q.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const wmat = new THREE.MeshBasicMaterial({ map: wingTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const wingGeo = (w, h, dy) => { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.bezierCurveTo(w * 0.3, h * 0.9, w, h, w, h * 0.3); sh.bezierCurveTo(w, -h * 0.1, w * 0.4, -h * 0.05, 0, 0); const gg = new THREE.ShapeGeometry(sh, 12); gg.translate(0, dy, 0); const uv = gg.attributes.uv, pa = gg.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, pa.getX(i) / w, 0.5 + pa.getY(i) / (h * 2)); return gg; };
+  const upper = wingGeo(0.05, 0.045, 0.005), lower = wingGeo(0.035, -0.03, -0.002);
+  const mkSide = sd => { const w = new THREE.Group(); for (const gg of [upper, lower]) w.add(new THREE.Mesh(gg, wmat)); w.scale.x = sd; w.position.set(0, 0.062, -0.006); body.add(w); return w; };
+  const wl = mkSide(1), wr = mkSide(-1);
+  // aura y chispitas
+  const auraTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const q = c.getContext('2d'); const gr = q.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(200,255,230,.9)'); gr.addColorStop(0.35, 'rgba(140,255,200,.35)'); gr.addColorStop(1, 'rgba(140,255,200,0)'); q.fillStyle = gr; q.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: auraTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); aura.scale.setScalar(0.16); aura.position.y = 0.06;
+  const sparks = [];
+  for (let k = 0; k < 10; k++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: auraTex, color: k % 2 ? '#fff3a0' : '#b9ffe0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); sp.scale.setScalar(0.018); sp.userData = { ph: k * 0.63, r: 0.035 + (k % 3) * 0.015, sp: 1.2 + (k % 4) * 0.35 }; g.add(sp); sparks.push(sp); }
+  body.add(aura); g.add(body);
+  g.traverse(m => { if (m.isMesh && m.material !== wmat) m.castShadow = true; });
+  g.userData = { wl, wr, body, sparks }; g.visible = false; g.scale.setScalar(2.2);
   return g;
 })();
 board.add(fairy3d);
@@ -1095,8 +1123,12 @@ function updateCreatures(dt, time) {
   if (fa) {
     const m = fa.id != null && state.meeples.find(q => q.id === fa.id);
     const base = m ? spotWorld(m.x, m.y, m.li) : new THREE.Vector3(fa.x, TOP, fa.y);
-    fairy3d.position.set(base.x + Math.cos(time * 1.3) * 0.12, 0.3 + Math.sin(time * 2.1) * 0.04, base.z + Math.sin(time * 1.3) * 0.12);
-    const f = Math.sin(time * 22) * 0.9; fairy3d.userData.wl.rotation.y = f; fairy3d.userData.wr.rotation.y = -f;
+    const ax = base.x + Math.cos(time * 1.1) * 0.13, az = base.z + Math.sin(time * 1.1) * 0.13;
+    fairy3d.position.set(ax, base.y + 0.16 + Math.sin(time * 2.1) * 0.03, az);
+    fairy3d.rotation.y = -time * 1.1 + Math.PI; // mira hacia donde vuela
+    fairy3d.userData.body.rotation.z = Math.sin(time * 2.1) * 0.12;
+    const f = 0.35 + Math.sin(time * 18) * 0.55; fairy3d.userData.wl.rotation.y = -f; fairy3d.userData.wr.rotation.y = f;
+    for (const sp of fairy3d.userData.sparks) { const u = sp.userData, an = time * u.sp + u.ph; sp.position.set(Math.cos(an) * u.r, 0.04 + Math.sin(an * 1.7) * 0.03, Math.sin(an) * u.r); sp.material.opacity = 0.4 + 0.6 * Math.abs(Math.sin(an * 2.3)); }
   }
 }
 // los seguidores miran hacia la silla de su dueño
@@ -1652,6 +1684,8 @@ canvas.addEventListener('pointerup', e => {
   const btn = downAt.b, touch = downAt.touch; downAt = null;
   if (moved > 6 || btn !== 0) return;
   setPtr(e);
+  if (!pov && !canAct()) { const o = pickAnimal(e.clientX, e.clientY); if (o) return enterPov(o); }
+  if (pov) return;
   if (state.phase === 'place' && touch && canAct()) {
     const p = new THREE.Vector3();
     if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
@@ -1702,7 +1736,7 @@ canvas.addEventListener('pointerup', e => {
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
-  if (!state || e.target.tagName === 'INPUT') return;
+  if (!state || e.target.tagName === 'INPUT' || pov) return;
   const k = e.key.toLowerCase();
   if (k === 'r' || k === 'e') rotate(1);
   else if (k === 'q') rotate(-1);
@@ -1734,6 +1768,7 @@ function centerCamera(instant) {
 let camFly = null;
 function flyTo(pos, target, dur = 1.1, fov = 42) { camGoal = null; zoomGoal = null; camFly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: target, t: 0, dur, f0: camera.fov, f1: fov }; }
 function viewBoard() {
+  if (pov) exitPov(true);
   if (!state) return;
   const tgt = boardCenter(), seat = Math.max(0, viewerSeat());
   const ks = Object.values(state.board);
@@ -2898,6 +2933,8 @@ window.comarca = {
   options() { return optGroup.children.map(g => ({ li: g.userData.li, scr: this.toScreen(g.position.x, g.position.z, TOP + 0.1) })); },
   cam(p, t) { camFly = null; camGoal = null; zoomGoal = null; camera.position.set(...p); controls.target.set(...t); controls.update(); },
   board() { return BS; },
+  animals() { return animalsOnScreen().map(o => ({ kind: o.kind, sx: Math.round(o.sx), sy: Math.round(o.sy), front: o.front })); },
+  pov() { return pov && { kind: pov.kind }; },
   toScreen(x, y, z = TOP) { const v = toWorld(new THREE.Vector3(x, z, y)).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)]; },
 };
 
@@ -2984,6 +3021,79 @@ function lineAt(line, t) {
   const f = Math.max(0, Math.min(0.9999, t)) * (line.length - 1), i = Math.floor(f), u = f - i, a = line[i], b = line[i + 1];
   return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, Math.atan2(-(b[1] - a[1]), b[0] - a[0])];
 }
+// ============ mirar por los ojos de un animal ============
+// Tocás una oveja, una vaca o un pájaro mientras no es tu turno (o doble clic en cualquier momento) y la cámara pasa a sus ojos.
+// WASD lo mueve (el pájaro vuela: espacio sube, shift baja). Cuando te toca, Esc o el botón, volvés al tablero.
+let pov = null;
+const povKeys = new Set();
+addEventListener('keydown', e => { if (!pov) return; const k = e.key.toLowerCase(); povKeys.add(k === ' ' ? 'space' : k); if (k === 'escape') exitPov(); if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault(); }, true);
+addEventListener('keyup', e => { const k = e.key.toLowerCase(); povKeys.delete(k === ' ' ? 'space' : k); });
+addEventListener('blur', () => povKeys.clear());
+const pk = (...ks) => ks.some(k => povKeys.has(k)) ? 1 : 0;
+function povWalk(a, dt) {
+  const turn = pk('a', 'arrowleft') - pk('d', 'arrowright'), go = pk('w', 'arrowup') - pk('s', 'arrowdown');
+  a.yaw += turn * 2.4 * dt;
+  if (!go) return false;
+  const sp = 0.32 * go, nx = a.p[0] + Math.cos(a.yaw) * sp * dt, nz = a.p[1] - Math.sin(a.yaw) * sp * dt;
+  if (state.board[R.key(Math.round(nx), Math.round(nz))]) { a.p[0] = nx; a.p[1] = nz; } // no se cae del tablero
+  return true;
+}
+function povFly(bd, dt, c) {
+  const f = bd.free, turn = pk('a', 'arrowleft') - pk('d', 'arrowright'), go = pk('w', 'arrowup') - pk('s', 'arrowdown'), up = pk('space') - pk('shift');
+  f.yaw += turn * 1.8 * dt; f.bank += (-turn * 0.55 - f.bank) * Math.min(1, dt * 4);
+  const sp = 0.9 + go * 0.6;
+  f.x += Math.cos(f.yaw) * sp * dt; f.z -= Math.sin(f.yaw) * sp * dt;
+  f.y = Math.max(0.5, Math.min(4, f.y + up * 1.1 * dt));
+  const dx = f.x - c.cx, dz = f.z - c.cz, d = Math.hypot(dx, dz), lim = c.r * 1.15; // no se aleja del mapa
+  if (d > lim) { f.x = c.cx + dx / d * lim; f.z = c.cz + dz / d * lim; }
+}
+function animalsOnScreen() {
+  const out = [], v = new THREE.Vector3();
+  for (const k in life.byTile) for (const a of life.byTile[k]) if (a.k === 'herd') out.push({ a, kind: a.cow ? 'cow' : 'sheep', p: [a.p[0], groundAt(a.p[0], a.p[1]) + 0.04, a.p[1]] });
+  for (const bd of life.birds) if (bd.last) out.push({ a: bd, kind: 'bird', p: bd.last });
+  return out.map(o => { toWorld(v.set(o.p[0], o.p[1], o.p[2])).project(camera); return { ...o, sx: (v.x + 1) / 2 * innerWidth, sy: (1 - v.y) / 2 * innerHeight, front: v.z < 1 }; });
+}
+function pickAnimal(x, y) {
+  let best = null, bd = 34;
+  for (const o of animalsOnScreen()) { if (!o.front) continue; const d = Math.hypot(o.sx - x, o.sy - y); if (d < bd) { bd = d; best = o; } }
+  return best;
+}
+const POV_NAME = { sheep: 'una oveja', cow: 'una vaca', bird: 'un pájaro' };
+function enterPov(o) {
+  exitPov(true);
+  pov = { a: o.a, kind: o.kind, turn: state.turn, mine: canAct() };
+  if (o.kind === 'bird') { const [x, y, z, yaw] = o.a.last; o.a.free = { x, y, z, yaw, bank: 0 }; }
+  else o.a.ctrl = true;
+  camFly = null; camGoal = null; zoomGoal = null;
+  controls.enabled = false; camera.near = 0.01; camera.fov = 70; camera.updateProjectionMatrix();
+  $('#povBar').hidden = false;
+  $('#povBar').innerHTML = `👁 Estás viendo como <b>${POV_NAME[o.kind]}</b> · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> para moverte${o.kind === 'bird' ? ' · <kbd>Espacio</kbd> sube, <kbd>Shift</kbd> baja' : ''} <button id="povExit">Volver al tablero (Esc)</button>`;
+}
+function exitPov(silent) {
+  if (!pov) return;
+  if (pov.kind === 'bird') pov.a.free = null; else { pov.a.ctrl = false; pov.a.tg = null; pov.a.wait = 1; }
+  pov = null; povKeys.clear();
+  controls.enabled = true; camera.near = 0.1; camera.updateProjectionMatrix();
+  $('#povBar').hidden = true;
+  if (!silent && state) viewBoard();
+}
+$('#povBar').onclick = e => { if (e.target.id === 'povExit') exitPov(); };
+const _pe = new THREE.Vector3(), _pl = new THREE.Vector3();
+function povCamera() {
+  if (!pov) return;
+  // vuelve al tablero cuando es tu turno (online) o cuando cambia el turno (en esta compu)
+  const back = !state || (net.mode ? canAct() && (!pov.mine || state.turn !== pov.turn) : state.turn !== pov.turn);
+  if (back) return exitPov();
+  let x, y, z, yaw;
+  if (pov.kind === 'bird') { [x, y, z, yaw] = pov.a.last || [0, 1, 0, 0]; }
+  else { const a = pov.a, s2 = a.s; x = a.p[0] + Math.cos(a.yaw) * s2 * 1.6; z = a.p[1] - Math.sin(a.yaw) * s2 * 1.6; y = groundAt(x, z) + s2 * 1.35; yaw = a.yaw; }
+  const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+  if (pov.kind === 'bird') { _pe.set(x - fx * 0.35, y + 0.1, z - fz * 0.35); _pl.set(x + fx * 1.2, y - 0.25, z + fz * 1.2); }
+  else { _pe.set(x, y, z); _pl.set(x + fx, y - 0.04, z + fz); }
+  toWorld(_pe); toWorld(_pl);
+  camera.position.lerp(_pe, 0.35); camera.lookAt(_pl); controls.target.copy(_pl);
+}
+canvas.addEventListener('dblclick', e => { if (!state) return; const o = pickAnimal(e.clientX, e.clientY); if (o) enterPov(o); });
 function wander(a, dt, speed, waitMin, waitMax) {
   if (a.wait > 0) { a.wait -= dt; return false; }
   if (!a.tg) {
@@ -3002,7 +3112,7 @@ function updateLife(dt, time) {
   const put = (mesh, i, x, y, z, q, sx, sy, sz, col) => { _m.compose(_v.set(x, y, z), q, _s.set(sx, sy, sz)); mesh.setMatrixAt(i, _m); if (col) mesh.setColorAt(i, _c.set(col)); };
   for (const k in life.byTile) for (const a of life.byTile[k]) {
     if (a.k === 'herd' && b < LMAX) {
-      const moving = wander(a, dt, a.sp, 2, 7);
+      const moving = a.ctrl ? povWalk(a, dt) : wander(a, dt, a.sp, 2, 7);
       const s = a.s, bob = moving ? Math.abs(Math.sin(time * 9 + a.ph)) * 0.004 : 0;
       _lq.setFromAxisAngle(UP, a.yaw);
       const gy = groundAt(a.p[0], a.p[1]);
@@ -3050,12 +3160,14 @@ function updateLife(dt, time) {
     const c = birdCenter();
     const pos = (bd, t) => { const a = bd.ph + t * bd.sp, R0 = c.r * bd.r * (1 + 0.18 * Math.sin(2 * a + bd.wob)); return [c.cx + Math.cos(a) * R0, c.cz + Math.sin(a) * R0 * 0.85]; };
     for (const bd of life.birds) {
-      const [x, z] = pos(bd, time), [x2, z2] = pos(bd, time + 0.05);
-      const yaw = Math.atan2(-(z2 - z), x2 - x), bank = Math.sign(bd.sp) * 0.35;
+      let [x, z] = pos(bd, time), [x2, z2] = pos(bd, time + 0.05);
+      let yaw = Math.atan2(-(z2 - z), x2 - x), bank = Math.sign(bd.sp) * 0.35;
+      if (bd.free) { povFly(bd, dt, c); x = bd.free.x; z = bd.free.z; yaw = bd.free.yaw; bank = bd.free.bank; }
       // ratos aleteando y ratos planeando con las alas un poco arriba
       const flapping = Math.sin(time * 0.5 + bd.fl) > 0.35;
       const f = flapping ? Math.sin(time * 11 + bd.ph * 5) * 0.55 : 0.12 + Math.sin(time * 1.3 + bd.ph) * 0.04;
-      const y = bd.h + Math.sin(time * 0.6 + bd.ph) * 0.12;
+      const y = bd.free ? bd.free.y : bd.h + Math.sin(time * 0.6 + bd.ph) * 0.12;
+      bd.last = [x, y, z, yaw];
       const S = 0.16;
       _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, bank); _lq.multiply(_lq2);
       put(lBird, w, x, y, z, _lq, S, S, S);
@@ -3146,10 +3258,9 @@ renderer.setAnimationLoop(() => {
     camera.position.copy(controls.target).add(off.multiplyScalar(nd / d));
     if (Math.abs(zoomGoal - nd) < 0.01) zoomGoal = null;
   }
-  moveWASD(dt);
-  slideBoard(dt);
-  controls.update();
+  if (!pov) { moveWASD(dt); slideBoard(dt); controls.update(); }
   updateLife(dt, time);
+  povCamera();
   animGoods(time);
   animArrows(time);
   updateCreatures(dt, time);

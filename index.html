@@ -250,6 +250,10 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 #voteBar #voteYes{background:var(--gold);color:#2a1d0c;font-weight:700}
 #voteBar .muted{color:var(--mute)}
 .rp .dot.pick{border:0;padding:0;cursor:pointer;width:18px;height:18px;box-shadow:0 0 0 2px #fff8,0 0 0 4px var(--pc)}
+#povBar{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);z-index:35;padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:14px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px)}
+#povBar[hidden]{display:none}
+#povBar kbd{font:700 11px "Alegreya Sans";padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.12)}
+#povBar button{padding:6px 12px;background:var(--gold);color:#2a1d0c;font-weight:700}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 
 /* ===== barras de desplazamiento con estilo ===== */
@@ -341,6 +345,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     </div>
   </header>
   <div id="gameMenu" class="panel" hidden></div>
+  <div id="povBar" class="panel" hidden></div>
   <div id="voteBar" class="panel" hidden></div>
   <aside id="players"></aside>
   <section id="track" class="panel">
@@ -485,6 +490,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=22"></script>
+<script type="module" src="./main.js?v=24"></script>
 </body>
 </html>
