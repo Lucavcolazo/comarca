@@ -112,7 +112,8 @@ const boxGeo = new THREE.BoxGeometry(1, 1, 1); boxGeo.translate(0, 0.5, 0);
 function pb(S, k) {
   const p = new Path2D();
   const T = (x, y) => { const r = rotPt([x, y], k); return [r[0] * S, r[1] * S]; };
-  return { p, M: (x, y) => p.moveTo(...T(x, y)), L: (x, y) => p.lineTo(...T(x, y)), C: (a, b, c, d, e, f) => p.bezierCurveTo(...T(a, b), ...T(c, d), ...T(e, f)), Z: () => p.closePath() };
+  const U = (x, y) => rotPt([x, y], k), curves = []; let cur = [0, 0];
+  return { p, curves, M: (x, y) => { cur = U(x, y); p.moveTo(...T(x, y)); }, L: (x, y) => { cur = U(x, y); p.lineTo(...T(x, y)); }, C: (a, b, c, d, e, f) => { curves.push([cur, U(a, b), U(c, d), U(e, f)]); cur = U(e, f); p.bezierCurveTo(...T(a, b), ...T(c, d), ...T(e, f)); }, Z: () => p.closePath() };
 }
 function cityShape(sides, S) {
   const set = [...new Set(sides)].sort((a, b) => a - b), n = set.length;
@@ -131,7 +132,7 @@ function cityShape(sides, S) {
     f = pb(S, k); f.M(0, 0); f.L(1, 0); f.L(1, 1); f.C(0.75, 0.72, 0.25, 0.72, 0, 1); f.Z();
     w = pb(S, k); w.M(1, 1); w.C(0.75, 0.72, 0.25, 0.72, 0, 1); spot = rotPt([0.5, 0.4], k);
   }
-  return { fill: f.p, wall: w.p, spot };
+  return { fill: f.p, wall: w.p, wallCurves: w.curves, spot };
 }
 function pathShape(ft, S) {
   const p = new Path2D(), sd = ft.sides, A = SC[sd[0]];
@@ -258,7 +259,9 @@ function buildInfo(id) {
     const an = ft.s.map(gg => anchor(gg, 0.13));
     const avg = [an.reduce((a, p) => a + p[0], 0) / an.length, an.reduce((a, p) => a + p[1], 0) / an.length];
     const cands = [avg, ...ft.s.map(gg => anchor(gg, 0.22)), ...an];
-    return cands.find(c => !busy(c[0], c[1], 0.03)) || cands.find(c => !busy(c[0], c[1], 0)) || an[0];
+    // el granjero va acostado: buscamos el lugar del campo más alejado de murallas, caminos y ríos
+    for (const m of [0.12, 0.09, 0.06, 0.03, 0]) { const c = cands.find(c => !busy(c[0], c[1], m)); if (c) return c; }
+    return an[0];
   });
 
   // posadas junto al camino
@@ -294,13 +297,13 @@ function buildInfo(id) {
     const f = sh[i].fill, sp = sh[i].spot;
     for (let k = 0; k < 900; k++) {
       const x = 0.03 + rnd() * 0.94, y = 0.03 + rnd() * 0.94;
-      if (!inFillM(f, x, y, 0.035)) continue;
+      if (!inFillM(f, x, y, 0.05)) continue;
       if (spots.some(q => Math.hypot(x - q[0], y - q[1]) < 0.15)) continue;
       if (shieldPts.some(p => Math.hypot(x - p[0], y - p[1]) < 0.075)) continue;
-      if (houses.some(h => Math.hypot(x - h.x, y - h.y) < 0.066)) continue;
-      const w = 0.042 + rnd() * 0.028, tall = rnd() < 0.07;
+      if (houses.some(h => Math.hypot(x - h.x, y - h.y) < 0.075)) continue;
+      const w = 0.05 + rnd() * 0.032, tall = rnd() < 0.09;
       houses.push({
-        x, y, w, d: 0.04 + rnd() * 0.03, h: tall ? 0.1 + rnd() * 0.05 : 0.032 + rnd() * 0.035,
+        x, y, w, d: 0.048 + rnd() * 0.034, h: tall ? 0.13 + rnd() * 0.06 : 0.045 + rnd() * 0.045,
         a: (rnd() < 0.5 ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.5,
         wall: walls[Math.floor(rnd() * walls.length)], roof: roofs[Math.floor(rnd() * roofs.length)],
       });
@@ -334,7 +337,18 @@ function buildInfo(id) {
     }
   };
   const preview = paintPreview(cv, houses, trees, d, monks, roads, inns, markets);
-  return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds };
+  // murallas 3D sobre el trazo de la muralla, con torres en los extremos y en el medio
+  const wallSegs = [], towers = [];
+  const bez = (c, t) => { const u = 1 - t; return [0, 1].map(j => u * u * u * c[0][j] + 3 * u * u * t * c[1][j] + 3 * u * t * t * c[2][j] + t * t * t * c[3][j]); };
+  for (const i of cities) for (const c of sh[i].wallCurves || []) {
+    const N = 14, pts = Array.from({ length: N + 1 }, (_, k) => bez(c, k / N));
+    for (let k = 0; k < N; k++) {
+      const [a, b] = [pts[k], pts[k + 1]];
+      wallSegs.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, len: Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.004, a: Math.atan2(b[0] - a[0], b[1] - a[1]) });
+    }
+    for (const t of [0.07, 0.5, 0.93]) { const q = bez(c, t); towers.push({ x: q[0], y: q[1], big: t === 0.5 }); }
+  }
+  return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds, wallSegs, towers };
 }
 
 // Versión "vista desde arriba" con casas, árboles y monasterio dibujados (para la tarjeta de la ficha)
@@ -471,6 +485,18 @@ const MAXH = 6000, MAXT = 2500;
 function inst(geo, mat, n) { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); return m; }
 const houseMesh = inst(boxGeo, new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.85 }), MAXH);
 const roofMesh = inst(GABLE, new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.7 }), MAXH);
+const WALL_H = 0.065, WALL_T = 0.03;
+const wallGeo = (() => { // tramo de muralla de largo 1 con dos almenas arriba
+  const parts = [new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)];
+  for (const x of [-0.25, 0.25]) parts.push(new THREE.BoxGeometry(0.26, 0.28, 1).translate(x, 1.14, 0));
+  return mergeGeometries(parts.map(g => g.toNonIndexed()));
+})();
+const towerGeo = new THREE.CylinderGeometry(1, 1.08, 1, 10); towerGeo.translate(0, 0.5, 0);
+const towerRoofGeo = new THREE.ConeGeometry(1.25, 1, 10); towerRoofGeo.translate(0, 0.5, 0);
+const MAXW = 9000, MAXTW = 2000;
+const wallMesh = inst(wallGeo, new THREE.MeshStandardMaterial({ color: '#cbb894', roughness: 0.95 }), MAXW);
+const towerMesh = inst(towerGeo, new THREE.MeshStandardMaterial({ color: '#c2ad86', roughness: 0.95 }), MAXTW);
+const towerRoofMesh = inst(towerRoofGeo, new THREE.MeshStandardMaterial({ color: '#9c3a26', roughness: 0.75 }), MAXTW);
 const trunkGeo = new THREE.CylinderGeometry(0.12, 0.16, 1, 6); trunkGeo.translate(0, 0.5, 0);
 const crownGeo = new THREE.IcosahedronGeometry(1, 0);
 const pineGeo = new THREE.ConeGeometry(0.8, 2.2, 7); pineGeo.translate(0, 1.1, 0);
@@ -509,10 +535,23 @@ function rebuildTiles() {
 }
 function rebuildProps() {
   rebuildTiles();
-  let h = 0, t = 0, c = 0, p = 0;
+  let h = 0, t = 0, c = 0, p = 0, w = 0, tw = 0;
   for (const k in state.board) {
     const tl = state.board[k], info = tileInfo(tl.id), yaw = -tl.rot * Math.PI / 2;
     const toW = (x, y) => { const r = rotPt([x, y], tl.rot); return [tl.x + r[0] - 0.5, tl.y + r[1] - 0.5]; };
+    for (const ws of info.wallSegs) {
+      if (w >= MAXW) break;
+      const [wx, wz] = toW(ws.x, ws.y);
+      _q.setFromAxisAngle(UP, ws.a + yaw + Math.PI / 2);
+      _m.compose(_v.set(wx, TOP, wz), _q, _s.set(ws.len, WALL_H, WALL_T)); wallMesh.setMatrixAt(w++, _m);
+    }
+    for (const to of info.towers) {
+      if (tw >= MAXTW) break;
+      const [wx, wz] = toW(to.x, to.y), r = to.big ? 0.034 : 0.026, hh = to.big ? 0.13 : 0.095;
+      _q.identity();
+      _m.compose(_v.set(wx, TOP, wz), _q, _s.set(r, hh, r)); towerMesh.setMatrixAt(tw, _m);
+      _m.compose(_v.set(wx, TOP + hh, wz), _q, _s.set(r, r * 1.9, r)); towerRoofMesh.setMatrixAt(tw++, _m);
+    }
     for (const hs of info.houses) {
       if (h >= MAXH) break;
       const [wx, wz] = toW(hs.x, hs.y);
@@ -532,7 +571,8 @@ function rebuildProps() {
   }
   syncLife();
   houseMesh.count = roofMesh.count = h; trunkMesh.count = t; crownMesh.count = c; pineMesh.count = p;
-  for (const m of [houseMesh, roofMesh, trunkMesh, crownMesh, pineMesh]) {
+  wallMesh.count = w; towerMesh.count = towerRoofMesh.count = tw;
+  for (const m of [houseMesh, roofMesh, trunkMesh, crownMesh, pineMesh, wallMesh, towerMesh, towerRoofMesh]) {
     m.instanceMatrix.needsUpdate = true; m.frustumCulled = true; m.computeBoundingSphere();
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
@@ -838,7 +878,7 @@ function viewBoard() {
   const tgt = boardCenter(), seat = Math.max(0, viewerSeat());
   const ks = Object.values(state.board);
   const span = Math.max(4, ...ks.map(t => Math.hypot(t.x - tgt.x, t.y - tgt.z)));
-  const off = seats.viewOffset(seat, state.players.length, 3 + span * 0.55, 5 + span * 1.05);
+  const off = seats.viewOffset(seat, state.players.length, 2.5 + span * 0.5, 4 + span * 0.9);
   flyTo(tgt.clone().add(off), tgt);
 }
 function viewPlayers() {
@@ -1152,7 +1192,7 @@ function buildRules() {
     ['Expansiones', ruleCanvas(3, 1, [{ id: 'GM1', x: 0, y: 0 }, { id: 'CR1', x: 1, y: 0, r: 1 }, { id: 'CR6', x: 2, y: 0 }]),
       '<p><b>Mercaderes</b>: quien cierra una ciudad se lleva su miel, lana o sal, aunque no tenga seguidores ahí. Al final, +10 al que más tenga de cada una.</p><p><b>Caminos reales</b>: la posada duplica el camino y el mercado vale 3 por ficha, pero <b>no dan nada</b> si quedan sin terminar. El seguidor grande cuenta como dos seguidores.</p>'],
     ['Tabla de puntos', null,
-      '<p>Cada vez que alguien pasa los 50 puntos recibe una <span class="lap">50</span> y sigue dando vueltas. La tabla está en el panel de la derecha, junto con las fichas que quedan en la bolsa.</p><p><b>Controles:</b> clic en una casilla brillante para colocar · <b>R</b>/<b>Q</b> rotar · arrastrar para mover · clic derecho para girar · <b>+</b>/<b>−</b> o rueda para zoom · <b>C</b> ver el tablero · <b>V</b> mirar a los jugadores · <b>Espacio</b> terminar turno.</p>'],
+      '<p>Cada vez que alguien pasa los 50 puntos recibe una <span class="lap">50</span> y sigue dando vueltas. La tabla está en el panel de la derecha, junto con las fichas que quedan en la bolsa.</p><p><b>Controles:</b> clic en una casilla brillante para colocar · <b>R</b>/<b>Q</b> rotar · <b>WASD</b>, flechas o arrastrar para mover · clic derecho para girar · <b>+</b>/<b>−</b> o rueda para zoom · <b>C</b> ver el tablero · <b>V</b> mirar a los jugadores · <b>Espacio</b> terminar turno.</p>'],
   ];
   const body = $('#rulesBody'); body.innerHTML = '';
   for (const [title, cv, html] of S) {
@@ -1530,6 +1570,27 @@ addEventListener('resize', resize); resize();
 
 const clock = new THREE.Clock();
 const _p = new THREE.Vector3();
+// mover la cámara con WASD o las flechas (desliza sobre la mesa en la dirección en que mirás)
+const held = new Set(), _fw = new THREE.Vector3(), _rt = new THREE.Vector3(), _mv = new THREE.Vector3();
+const MOVE_KEYS = { w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
+addEventListener('keydown', e => { const k = e.key.toLowerCase(); if (MOVE_KEYS[k] && e.target.tagName !== 'INPUT' && !e.metaKey && !e.ctrlKey) { held.add(k); if (k.startsWith('arrow')) e.preventDefault(); } });
+addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
+addEventListener('blur', () => held.clear());
+function moveWASD(dt) {
+  if (!held.size) return;
+  let f = 0, r = 0; for (const k of held) { f += MOVE_KEYS[k][1]; r += MOVE_KEYS[k][0]; }
+  if (!f && !r) return;
+  camFly = null; camGoal = null;
+  camera.getWorldDirection(_fw); _fw.y = 0;
+  if (_fw.lengthSq() < 1e-6) _fw.set(0, 0, -1);
+  _fw.normalize(); _rt.crossVectors(_fw, camera.up).normalize();
+  const dist = camera.position.distanceTo(controls.target), speed = Math.max(2, dist * 0.6);
+  _mv.copy(_fw).multiplyScalar(f).addScaledVector(_rt, r).normalize().multiplyScalar(speed * dt);
+  // no dejar que la vista se vaya lejos del tablero
+  const lim = 26, nx = controls.target.x + _mv.x, nz = controls.target.z + _mv.z;
+  if (Math.abs(nx) > lim) _mv.x = 0; if (Math.abs(nz) > lim) _mv.z = 0;
+  controls.target.add(_mv); camera.position.add(_mv);
+}
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
   if (camFly) {
@@ -1551,6 +1612,7 @@ renderer.setAnimationLoop(() => {
     camera.position.copy(controls.target).add(off.multiplyScalar(nd / d));
     if (Math.abs(zoomGoal - nd) < 0.01) zoomGoal = null;
   }
+  moveWASD(dt);
   controls.update();
   updateLife(dt, time);
   sun.target.position.copy(controls.target);
