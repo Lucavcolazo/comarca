@@ -227,6 +227,54 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 #extraAct button.on{border-color:#b07cff;background:rgba(176,124,255,.2)}
 .rc.crown{background:rgba(201,162,39,.25);color:#ffe7a3}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
+
+/* ===== barras de desplazamiento con estilo ===== */
+*{scrollbar-width:thin;scrollbar-color:rgba(233,196,106,.55) rgba(0,0,0,.18)}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:rgba(0,0,0,.22);border-radius:10px}
+*::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#e9c46a,#a8812c);border-radius:10px;border:2px solid rgba(26,20,15,.9)}
+*::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#f3d88c,#c99a33)}
+*::-webkit-scrollbar-corner{background:transparent}
+#players{overflow-x:hidden;padding-right:8px}
+#players .pl{min-width:0}
+/* ===== sonido desde el inicio ===== */
+.sndSetup{position:absolute;top:14px;left:14px}
+.sndSetup.muted .w1,.sndSetup.muted .w2{display:none}
+.sndSetup:not(.muted) .x{display:none}
+#soundPanel.fromSetup{z-index:60;top:70px;right:auto;left:calc(50% - 230px)}
+/* ===== pausa ===== */
+#btnPause .play{display:none}
+#btnPause.on .pz{display:none}
+#btnPause.on .play{display:inline}
+#btnPause.on{border-color:var(--gold);color:var(--gold)}
+#pauseBanner{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:6px;background:rgba(10,7,4,.45);z-index:8;pointer-events:none}
+#pauseBanner b{font:700 46px Cinzel,serif;color:var(--gold);text-shadow:0 4px 20px #000}
+#pauseBanner small{color:var(--ink);font-size:15px;text-shadow:0 1px 4px #000}
+#pauseBanner[hidden]{display:none}
+/* ===== reacciones ===== */
+#reactBar{position:fixed;left:50%;bottom:38px;transform:translateX(-50%);display:flex;gap:4px;padding:5px 8px;border-radius:999px;z-index:5}
+#reactBar button{width:34px;height:34px;padding:0;font-size:19px;line-height:1;border-radius:50%;background:transparent;border-color:transparent;transition:transform .12s}
+#reactBar button:hover{transform:scale(1.25);background:rgba(233,196,106,.12)}
+.pl{position:relative}
+.react-pop{position:absolute;right:10px;top:-6px;font-size:28px;animation:reactUp 2.1s ease-out forwards;pointer-events:none;filter:drop-shadow(0 2px 4px #000)}
+@keyframes reactUp{0%{transform:translateY(8px) scale(.4);opacity:0}15%{transform:translateY(0) scale(1.15);opacity:1}70%{opacity:1}100%{transform:translateY(-26px) scale(1);opacity:0}}
+#skipAway{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:6;background:#8f1d14;color:#fff;border-color:transparent}
+#skipAway[hidden]{display:none}
+/* ===== pantalla final: desglose y revancha ===== */
+#breakdown{overflow-x:auto;margin:4px 0 12px}
+#breakdown table{width:100%;border-collapse:collapse;font-size:12.5px}
+#over .card{width:min(620px,100%)}
+#breakdown th{font-weight:600;color:var(--mute);text-align:center;padding:4px 3px;border-bottom:1px solid var(--line);font-size:11.5px;line-height:1.15}
+#breakdown td{text-align:center;padding:5px;border-bottom:1px solid rgba(233,216,176,.07)}
+#breakdown td:first-child{text-align:left;white-space:nowrap}
+#breakdown td:first-child .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--pc);margin-right:6px}
+#breakdown td:last-child b{color:var(--gold)}
+#rematchBox .rm-list{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0 2px}
+#rematchBox .rm{padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.25);border:1px solid var(--line);font-size:12.5px}
+#rematchBox .rm.yes{border-color:var(--pc);box-shadow:inset 0 0 0 1px var(--pc)}
+#rematchBox .sub{text-align:center;margin:6px 0 10px}
+#rematchBtn[disabled]{opacity:.75}
+@media (max-width:720px){#reactBar{bottom:auto;top:62px}#reactBar button{width:30px;height:30px;font-size:17px}}
 </style>
 </head>
 <body>
@@ -237,6 +285,9 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <div class="brand">Comarca</div>
     <div id="phase"></div>
     <div id="timer" hidden></div>
+    <button id="btnPause" class="icon" hidden title="Pausar el reloj (P)">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><rect class="pz" x="2" y="1.5" width="3.4" height="11" rx="1"/><rect class="pz" x="8.6" y="1.5" width="3.4" height="11" rx="1"/><path class="play" d="M3 1.5l9 5.5-9 5.5z"/></svg>
+    </button>
     <div class="right">
       <span id="left"></span>
       <button id="btnPlayers" class="icon" title="Mirar a los jugadores (V)">
@@ -257,12 +308,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
       </button>
     </div>
   </header>
-  <div id="soundPanel" class="panel" hidden>
-    <div class="sp-row"><label><input type="checkbox" id="sMusic"> Música</label><input type="range" id="sMusicVol" min="0" max="100"></div>
-    <div class="sp-row"><label><input type="checkbox" id="sSfx"> Efectos y avisos</label><input type="range" id="sSfxVol" min="0" max="100"></div>
-    <div id="sNow"></div>
-    <div class="row"><button id="sNext">Siguiente tema</button><button id="sCredits">Créditos</button></div>
-  </div>
   <aside id="players"></aside>
   <section id="track" class="panel">
     <div id="me"></div>
@@ -293,14 +338,27 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <div class="row mrow"><button id="skip" title="Espacio">Terminar turno</button></div>
   </section>
   <div id="log"></div>
+  <div id="reactBar" class="panel" title="Reacciones rápidas"></div>
+  <button id="skipAway" hidden></button>
+  <div id="pauseBanner" hidden><b>⏸ En pausa</b><small></small></div>
   <div id="keys"><kbd>WASD</kbd> o arrastrar: mover · Clic derecho: girar cámara · Rueda: zoom · <kbd>R</kbd> rotar ficha · <kbd>Espacio</kbd> terminar turno</div>
 </div>
 <div id="touchBar" class="panel" hidden><button id="tbL" title="Girar">⟲</button><button id="tbOk" class="ok">✓ Colocar aquí</button><button id="tbR" title="Girar">⟳</button><button id="tbX" title="Cancelar">✕</button></div>
 <div id="pops"></div>
 
+<div id="soundPanel" class="panel" hidden>
+    <div class="sp-row"><label><input type="checkbox" id="sMusic"> Música</label><input type="range" id="sMusicVol" min="0" max="100"></div>
+    <div class="sp-row"><label><input type="checkbox" id="sSfx"> Efectos y avisos</label><input type="range" id="sSfxVol" min="0" max="100"></div>
+    <div id="sNow"></div>
+    <div class="row"><button id="sNext">Siguiente tema</button><button id="sCredits">Créditos</button></div>
+</div>
+
 <div id="setup" class="modal">
   <div class="card">
     <button id="closeSetup" class="icon x" hidden title="Volver a la partida">✕</button>
+    <button id="btnSoundSetup" class="icon sndSetup" title="Música y sonido">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg>
+    </button>
     <h1>Comarca</h1>
     <p class="sub">Armá el paisaje ficha por ficha: ciudades, caminos, monasterios y campos.</p>
     <p class="sub" style="margin-top:-6px"><a href="#losetas" style="color:var(--gold)">Ver todas las fichas</a></p>
@@ -353,7 +411,9 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   <div class="card">
     <h2>Fin de la partida</h2>
     <ol id="ranking"></ol>
-    <button id="again" class="big">Nueva partida</button>
+    <div id="breakdown"></div>
+    <div id="rematchBox"></div>
+    <button id="again" class="ghostbtn">Nueva partida (cambiar opciones)</button>
     <button id="viewMap" class="ghostbtn">Ver el mapa</button>
   </div>
 </div>
@@ -382,6 +442,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=20"></script>
+<script type="module" src="./main.js?v=23"></script>
 </body>
 </html>

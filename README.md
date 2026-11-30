@@ -31,9 +31,29 @@ Si alguien se desconecta en medio de la partida, puede volver a entrar con el mi
 
 Todas las fichas, con qué tienen y cómo puntúan, están en la galería: agregá `#losetas` al final del link.
 
+## En la partida
+
+- **Música y efectos:** el botón de parlante (arriba en la partida, y arriba a la izquierda en la pantalla de inicio) prende o apaga la música y los efectos, cada uno con su volumen. Al empezar una partida una voz dice "Bienvenido a la comarca" (usa el volumen de los efectos).
+- **Pausa:** con reloj por turno, quien lleva la partida puede pausar con ⏸ o la tecla **P**. Mientras está en pausa el reloj se congela y no se puede jugar.
+- **Reacciones rápidas:** la barra de emojis de abajo; aparecen sobre tu personaje en la mesa y en tu tarjeta, para todos.
+- **Fin de la partida:** desglose de puntos de cada jugador (ciudades, caminos, monasterios, jardines, campos, mercancías, Rey y Ladrón, hada).
+- **Revancha:** todos tocan **¡Revancha!**; si aceptan todos arranca enseguida, y si no, al minuto arranca con los que aceptaron (los demás quedan mirando). Mismas opciones y mismos colores.
+- **Si se va quien creó la sala, la partida sigue:** todos tienen el último estado. Cada 2 segundos las compus se avisan que siguen conectadas; si el anfitrión deja de responder, el siguiente jugador conectado registra la misma sala (mismo código y link) y los demás se reconectan solos. Si a quien le toca está desconectado, el nuevo anfitrión puede pasarle el turno. Quien se fue puede volver con el mismo nombre y el mismo link.
+
+## Tests
+
+```bash
+npm test
+```
+
+Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado y 120 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total).
+
+Para probar el online sin jugar una partida entera, con `?debug` en el link el anfitrión puede cargar un estado desde la consola: `comarca.load(estado)`.
+
 ## Archivos
 
-- `rules.js`: reglas puras (fichas, río, expansiones, puntuación). Todo el estado es JSON y cambia solo con `applyAction`.
+- `rules.js`: reglas puras (fichas, río, expansiones, puntuación con desglose). Todo el estado es JSON y cambia solo con `applyAction`.
+- `tests/rules.test.js`: tests del motor de reglas.
 - `main.js`: render 3D, interfaz, tablero vivo y modo online.
 - `index.html`: interfaz y estilos.
 

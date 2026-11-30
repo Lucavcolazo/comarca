@@ -470,6 +470,16 @@ function giveBack(st, ms, why) {
   st.meeples = st.meeples.filter(m => !ms.includes(m));
 }
 
+// Desglose del puntaje: cada punto se anota en una categoría (para la pantalla final)
+export const CATS = ['Ciudades', 'Caminos', 'Monasterios', 'Jardines', 'Campos', 'Mercancías', 'Rey y Ladrón', 'Hada'];
+const CAT_OF = { city: 'Ciudades', road: 'Caminos', monastery: 'Monasterios', garden: 'Jardines', field: 'Campos' };
+export function addPts(st, pl, pts, cat) {
+  const P = st.players[pl];
+  P.score += pts;
+  P.byCat ||= {};
+  P.byCat[cat] = (P.byCat[cat] || 0) + pts;
+}
+
 function award(st, root, pts, label, final, pigBonus = 0) {
   const ms = st.meeples.filter(m => find(st, m.fid) === root);
   if (!ms.length) return;
@@ -482,7 +492,7 @@ function award(st, root, pts, label, final, pigBonus = 0) {
     const lead = ms.find(isFollower) || ms[0];
     for (const p of winners) {
       const extra = pigBonus && ms.some(m => m.pl === p && kindOf(m) === 'pig') ? pigBonus : 0;
-      st.players[p].score += pts + extra;
+      addPts(st, p, pts + extra, CAT_OF[st.feats[root].t] || 'Campos');
       st.events.push({ at: { x: lead.x, y: lead.y, li: lead.li }, pts: pts + extra, players: [p], label: label + (extra ? ' con cerdo' : '') });
       st.log.push(`${st.players[p].name} +${pts + extra} · ${label}${extra ? ' con cerdo' : ''}`);
     }
@@ -490,7 +500,7 @@ function award(st, root, pts, label, final, pigBonus = 0) {
   // hada: el dueño del seguidor que la tiene al lado suma 3
   const fm = st.fairy && ms.find(m => m.id === st.fairy.id);
   if (fm && (pts > 0 || final)) {
-    st.players[fm.pl].score += 3;
+    addPts(st, fm.pl, 3, 'Hada');
     st.events.push({ at: { x: fm.x, y: fm.y, li: fm.li }, pts: 3, players: [fm.pl], label: 'Hada' });
     st.log.push(`${st.players[fm.pl].name} +3 · Hada`);
   }
@@ -582,7 +592,7 @@ function endGame(st) {
       // granero: su dueño cobra 4 por ciudad
       for (const b of st.meeples.filter(q => kindOf(q) === 'barn' && find(st, q.fid) === r)) {
         const bp = 4 * cities.size;
-        if (bp) { st.players[b.pl].score += bp; st.events.push({ at: { x: b.x, y: b.y, li: b.li }, pts: bp, players: [b.pl], label: 'Granero' }); st.log.push(`${st.players[b.pl].name} +${bp} · Granero`); }
+        if (bp) { addPts(st, b.pl, bp, 'Campos'); st.events.push({ at: { x: b.x, y: b.y, li: b.li }, pts: bp, players: [b.pl], label: 'Granero' }); st.log.push(`${st.players[b.pl].name} +${bp} · Granero`); }
       }
     }
     award(st, r, pts, label, true, pig);
@@ -592,7 +602,7 @@ function endGame(st) {
     if (mx <= 0) continue;
     st.players.forEach((p, i) => {
       if ((p.goods[k] || 0) === mx) {
-        p.score += 10;
+        addPts(st, i, 10, 'Mercancías');
         st.log.push(`${p.name} +10 · más ${k}`);
         st.events.push({ at: null, pts: 10, players: [i], label: `Más ${k}` });
       }
@@ -603,7 +613,7 @@ function endGame(st) {
     for (const [k, t, name] of [['king', 'city', 'Rey'], ['robber', 'road', 'Ladrón']]) {
       const h = st[k]; if (h.pl < 0) continue;
       const n = done(t);
-      st.players[h.pl].score += n;
+      addPts(st, h.pl, n, 'Rey y Ladrón');
       st.log.push(`${st.players[h.pl].name} +${n} · ${name} (${n} ${t === 'city' ? 'ciudades' : 'caminos'} terminados)`);
       st.events.push({ at: null, pts: n, players: [h.pl], label: name });
     }
@@ -662,7 +672,7 @@ function finishTurn(st) {
   st.phase = 'place';
   // hada: si arrancás el turno con tu seguidor al lado del hada, +1
   const fm = st.fairy && st.meeples.find(m => m.id === st.fairy.id);
-  if (fm && fm.pl === st.cur) { st.players[st.cur].score += 1; st.events.push({ at: { x: fm.x, y: fm.y, li: fm.li }, pts: 1, players: [st.cur], label: 'Hada' }); }
+  if (fm && fm.pl === st.cur) { addPts(st, st.cur, 1, 'Hada'); st.events.push({ at: { x: fm.x, y: fm.y, li: fm.li }, pts: 1, players: [st.cur], label: 'Hada' }); }
   drawNext(st);
 }
 // el dragón se come todo lo que hay en la casilla
@@ -775,7 +785,7 @@ export function applyAction(st, a) {
     if (!ab) return st;
     const pts = abbotValue(st), P = st.players[st.cur];
     const ft = st.feats[find(st, ab.fid)];
-    P.score += pts;
+    addPts(st, st.cur, pts, ft.t === 'garden' ? 'Jardines' : 'Monasterios');
     st.events.push({ at: { x: ab.x, y: ab.y, li: ab.li }, pts, players: [st.cur], label: `Abad retirado del ${ft.t === 'garden' ? 'jardín' : 'monasterio'}` });
     st.log.push(`${P.name} +${pts} · retira el abad`);
     giveBack(st, [ab]);
