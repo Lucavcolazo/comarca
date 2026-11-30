@@ -254,6 +254,31 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 #povBar[hidden]{display:none}
 #povBar kbd{font:700 11px "Alegreya Sans";padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.12)}
 #povBar button{padding:6px 12px;background:var(--gold);color:#2a1d0c;font-weight:700}
+/* ===== HUD minimal ===== */
+#keys{display:none!important}
+#players{width:210px;gap:5px}
+.pl{padding:7px 10px;cursor:pointer;border-radius:10px}
+.pl .pl-top{gap:7px}
+.pl .pc{font-size:11.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.pl .sc{font-size:17px;margin-left:2px}
+.pl .mini-tag{font-size:10px;padding:1px 5px;border-radius:99px;background:rgba(201,162,39,.22);color:#ffe7a3}
+.pl .pl-more{display:none;margin-top:4px}
+.pl.open .pl-more{display:block}
+.pl.on{transform:none}
+#mine{position:fixed;top:72px;right:12px;width:236px;padding:10px 12px;z-index:4}
+#mine .mine-top{display:flex;align-items:center;gap:8px}
+#mine .mine-top .nm{flex:1;font:700 11px "Alegreya Sans";letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+#mine .mine-top .sc{font:700 22px Cinzel,serif;color:var(--gold)}
+#mine .mine-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;font-size:11.5px;color:var(--mute)}
+.linkbtn{background:none;border:0;padding:0;color:var(--gold);font-size:11.5px;text-decoration:underline;cursor:pointer}
+#track{z-index:6;top:72px}
+#track #me{display:none}
+#log{font-size:11.5px;opacity:.75;width:260px}
+#reactBar{padding:4px;gap:2px;bottom:14px;left:auto;right:auto;transform:none;left:12px;bottom:64px}
+#reactBar .emo{display:none;gap:2px}
+#reactBar.open .emo{display:flex}
+#reactBar #reactToggle{width:34px;height:34px;padding:0;border-radius:50%;display:grid;place-items:center;background:transparent;border-color:transparent;color:var(--ink)}
+@media (max-width:760px){#mine{display:none}#reactBar{left:12px;top:auto;bottom:auto}}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 
 /* ===== barras de desplazamiento con estilo ===== */
@@ -348,7 +373,8 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   <div id="povBar" class="panel" hidden></div>
   <div id="voteBar" class="panel" hidden></div>
   <aside id="players"></aside>
-  <section id="track" class="panel">
+  <aside id="mine" class="panel"></aside>
+  <section id="track" class="panel closed">
     <div id="me"></div>
     <div class="seg sidetabs"><button data-tab="score" class="on">Puntos</button><button data-tab="bag">Fichas que quedan</button></div>
     <div id="trackGrid"></div>
@@ -490,6 +516,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=25"></script>
+<script type="module" src="./main.js?v=27"></script>
 </body>
 </html>

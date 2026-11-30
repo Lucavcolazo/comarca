@@ -1384,9 +1384,12 @@ function sync(animate = true) {
 // ============ reacciones rápidas ============
 const EMOJIS = ['👏', '😂', '😮', '😡', '🤔', '🎉', '👍', '😭'];
 let lastReact = 0;
-$('#reactBar').innerHTML = EMOJIS.map(e => `<button data-e="${e}" title="Reaccionar">${e}</button>`).join('');
+$('#reactBar').innerHTML = `<button id="reactToggle" title="Reacciones"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/></svg></button><span class="emo">${EMOJIS.map(e => `<button data-e="${e}" title="Reaccionar">${e}</button>`).join('')}</span>`;
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#reactBar')) $('#reactBar').classList.remove('open'); });
 $('#reactBar').onclick = ev => {
+  if (ev.target.closest('#reactToggle')) { $('#reactBar').classList.toggle('open'); return; }
   const b = ev.target.closest('button[data-e]'); if (!b || !state) return;
+  $('#reactBar').classList.remove('open');
   if (Date.now() - lastReact < 900) return; lastReact = Date.now();
   const e = b.dataset.e;
   if (net.mode === 'client') { if (net.watching) return; net.host?.open && net.host.send({ t: 'react', e }); }
@@ -1971,19 +1974,28 @@ function followersHTML(p, i) {
     if (r) roles[r] = (roles[r] || 0) + 1;
   }
   const chips = Object.entries(roles).map(([r, n]) => `<span class="rc" ${tipAttr(`r${i}${r}`, ROLE_TIP[r] || r)}>${r === 'Cerdo' ? '' : meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] || r.toLowerCase() : r.toLowerCase()}</span>`).join('');
-  const mini = (p.goldBars ? `<span class="rc" ${tipAttr(`g${i}`, `<b>Lingotes de oro</b>: al final valen 1 punto cada uno si tenés 1 a 3, 2 si tenés 4 a 6, 3 si tenés 7 a 9 y 4 si tenés 10 o más.`)}>🪙 ${p.goldBars}</span>` : '') + (p.robTarget >= 0 ? `<span class="rc" ${tipAttr(`t${i}`, `<b>Ladrón</b> (mini-expansión): está sobre ${esc(state.players[p.robTarget].name)}. La próxima vez que ese jugador cobre, se lleva la mitad. Si sigue ahí al final, +3.`)}>🗡 sobre ${esc(state.players[p.robTarget].name)}</span>` : '') + (state.opts.exp?.includes('messages') && p.track ? `<span class="rc" ${tipAttr(`m${i}`, '<b>Mensajes</b>: dónde están tus dos figuras en el marcador. Si en tu turno una cae en un múltiplo de 5, sacás un mensaje.')}>✉ ${p.track[0]} · ${p.track[1]}</span>` : '');
-  const crowns = mini + (state.king?.pl === i ? `<span class="rc crown" ${tipAttr(`k${i}`, `<b>Rey</b> (premio): lo tiene quien cerró la ciudad más grande hasta ahora (${state.king.size} fichas). Al final suma 1 por cada ciudad terminada del tablero. Lo pierde si alguien cierra una más grande.`)}>👑 Rey</span>` : '') + (state.robber?.pl === i ? `<span class="rc crown" ${tipAttr(`b${i}`, `<b>Barón ladrón</b> (premio): lo tiene quien cerró el camino más largo hasta ahora (${state.robber.size} fichas). Al final suma 1 por cada camino terminado del tablero. Lo pierde si alguien cierra uno más largo.`)}>🛣 Barón ladrón</span>` : '') + (p.abbeyTile > 0 ? `<span class="rc" ${tipAttr(`a${i}`, '<b>Abadía</b>: tenés tu ficha de abadía sin jugar. En tu turno, en vez de la ficha que te tocó, podés ponerla en un hueco rodeado de fichas (botón "Poner tu abadía").')}>⛪ abadía</span>` : '');
+  const mini = (p.goldBars ? `<span class="rc" ${tipAttr(`g${i}`, `<b>Lingotes de oro</b>: al final valen 1 punto cada uno si tenés 1 a 3, 2 si tenés 4 a 6, 3 si tenés 7 a 9 y 4 si tenés 10 o más.`)}>oro ${p.goldBars}</span>` : '') + (p.robTarget >= 0 ? `<span class="rc" ${tipAttr(`t${i}`, `<b>Ladrón</b> (mini-expansión): está sobre ${esc(state.players[p.robTarget].name)}. La próxima vez que ese jugador cobre, se lleva la mitad. Si sigue ahí al final, +3.`)}>ladrón sobre ${esc(state.players[p.robTarget].name)}</span>` : '') + (state.opts.exp?.includes('messages') && p.track ? `<span class="rc" ${tipAttr(`m${i}`, '<b>Mensajes</b>: dónde están tus dos figuras en el marcador. Si en tu turno una cae en un múltiplo de 5, sacás un mensaje.')}>mensajes ${p.track[0]} · ${p.track[1]}</span>` : '');
+  const crowns = mini + (state.king?.pl === i ? `<span class="rc crown" ${tipAttr(`k${i}`, `<b>Rey</b> (premio): lo tiene quien cerró la ciudad más grande hasta ahora (${state.king.size} fichas). Al final suma 1 por cada ciudad terminada del tablero. Lo pierde si alguien cierra una más grande.`)}>Rey</span>` : '') + (state.robber?.pl === i ? `<span class="rc crown" ${tipAttr(`b${i}`, `<b>Barón ladrón</b> (premio): lo tiene quien cerró el camino más largo hasta ahora (${state.robber.size} fichas). Al final suma 1 por cada camino terminado del tablero. Lo pierde si alguien cierra uno más largo.`)}>Barón ladrón</span>` : '') + (p.abbeyTile > 0 ? `<span class="rc" ${tipAttr(`a${i}`, '<b>Abadía</b>: tenés tu ficha de abadía sin jugar. En tu turno, en vez de la ficha que te tocó, podés ponerla en un hueco rodeado de fichas (botón "Poner tu abadía").')}>abadía</span>` : '');
   return `<div class="pw"><span class="hand">${hand}${extra}</span><span class="cnt">${p.meeples}/7</span></div>${chips || crowns ? `<div class="roles">${crowns}${chips}</div>` : ''}`;
 }
+// de quién es "lo tuyo": online tu asiento; en la misma compu, el jugador del turno
+const mySeat = () => (net.mode ? Math.max(0, net.seat) : state.cur);
+const openPl = new Set();
+$('#players').addEventListener('click', e => { const el = e.target.closest('.pl'); if (!el || e.target.closest('[data-tip]')) return; const i = +el.dataset.pl; openPl.has(i) ? openPl.delete(i) : openPl.add(i); el.classList.toggle('open'); });
+$('#mine').addEventListener('click', e => { if (e.target.id === 'btnTrack2') $('#track').classList.toggle('closed'); });
 function updateHUD() {
   if (!state) return;
   const P = state.players, cur = P[state.cur];
+  const goodsHTML = (p, i) => state.opts.exp?.includes('traders') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" ${tipAttr(`d${i}${k}`, `<b>${k[0].toUpperCase() + k.slice(1)}</b>: te la llevás al cerrar una ciudad que la tiene. Al final, quien tenga más de cada mercancía suma +10.`)}>${k} ${p.goods[k] || 0}</span>`).join('')}</div>` : '';
+  const me = mySeat();
   $('#players').innerHTML = P.map((p, i) => `
-    <div class="pl ${i === state.cur && state.phase !== 'over' ? 'on' : ''}" style="--pc:${p.color}">
-      <div class="pl-top ${net.mode && net.lobby[i] && net.lobby[i].online === false ? 'off-line' : ''}"><span class="dot"></span><span class="nm">${esc(p.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="sc">${p.score}</span></div>
-      ${followersHTML(p, i)}
-      ${state.opts.exp?.includes('traders') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" ${tipAttr(`d${i}${k}`, `<b>${k[0].toUpperCase() + k.slice(1)}</b>: te la llevás al cerrar una ciudad que la tiene. Al final, quien tenga más de cada mercancía suma +10.`)}>${k} ${p.goods[k] || 0}</span>`).join('')}</div>` : ''}
+    <div class="pl ${i === state.cur && state.phase !== 'over' ? 'on' : ''} ${openPl.has(i) ? 'open' : ''}" style="--pc:${p.color}" data-pl="${i}">
+      <div class="pl-top ${net.mode && net.lobby[i] && net.lobby[i].online === false ? 'off-line' : ''}"><span class="dot"></span><span class="nm">${esc(p.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="pc">${p.meeples}/7</span>${state.king?.pl === i ? '<span class="mini-tag">Rey</span>' : ''}${state.robber?.pl === i ? '<span class="mini-tag">Barón</span>' : ''}<span class="sc">${p.score}</span></div>
+      <div class="pl-more">${followersHTML(p, i)}${goodsHTML(p, i)}</div>
     </div>`).join('');
+  // a la derecha: solo lo tuyo
+  const mp = P[me];
+  $('#mine').innerHTML = mp ? `<div class="mine-top"><span class="dot" style="--pc:${mp.color}"></span><span class="nm">${net.mode ? 'Lo tuyo' : `Lo de ${esc(mp.name)}`}</span><b class="sc">${mp.score}</b></div>${followersHTML(mp, me)}${goodsHTML(mp, me)}<div class="mine-foot"><button id="btnTrack2" class="linkbtn">Ver tabla de puntos y fichas que quedan</button></div>` : '';
   updateTrack();
   const P0 = state.players[state.cur];
   renderPick();
@@ -2014,7 +2026,7 @@ function updateHUD() {
   $('#meepleInfo').innerHTML = MINI_PHASE[state.phase] ? (canAct() ? MINI_HELP[state.phase] || '' : `Esperá a que ${esc(cur.name)} decida…`) : state.phase === 'dragon' ? (canAct() ? 'Tocá una de las casillas rojas para mover al dragón. Se come las figuras de esa ficha.' : 'Esperá a que muevan al dragón…') : state.phase === 'wagon' ? (canAct() ? 'Tocá dónde querés mudar la carreta, o no la mudes.' : 'Esperá a que muevan la carreta…') : state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleSpots(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
   $('#tileInfo').innerHTML = state.phase === 'place' && state.current ? tileText(state.current, canAct()) : '';
   showOptInfo();
-  $('#log').innerHTML = state.log.slice(-6).map(l => `<div>${esc(l)}</div>`).join('');
+  $('#log').innerHTML = state.log.slice(-3).map(l => `<div>${esc(l)}</div>`).join('');
 }
 function drawPreview(id) {
   const pv = $('#preview'), g = pv.getContext('2d');
