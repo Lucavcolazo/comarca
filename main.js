@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=8';
+import * as R from './rules.js?v=9';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=7';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -140,6 +140,10 @@ function cityShape(sides, S) {
 }
 function pathShape(ft, S) {
   const p = new Path2D(), sd = ft.sides, A = SC[sd[0]];
+  if (sd.length > 2) {
+    for (const k of sd) { const P = SC[k]; p.moveTo(P[0] * S, P[1] * S); p.lineTo(S / 2, S / 2); }
+    return { path: p, spot: [0.5 + (A[0] - 0.5) * 0.5, 0.5 + (A[1] - 0.5) * 0.5], end: null };
+  }
   if (sd.length === 2) {
     const B = SC[sd[1]];
     p.moveTo(A[0] * S, A[1] * S); p.quadraticCurveTo(0.5 * S, 0.5 * S, B[0] * S, B[1] * S);
@@ -162,6 +166,7 @@ function buildInfo(id) {
   d.feats.forEach((ft, i) => { if (ft.cathedral) sh[i].spot = [0.5, 0.8]; });
   const idx = t => d.feats.map((f, i) => (f.t === t ? i : -1)).filter(i => i >= 0);
   const cities = idx('city'), roads = idx('road'), rivers = idx('river'), monks = idx('monastery');
+  const hub = roads.length >= 3 || d.feats.some(f => f.well);
   const W = x => x * S;
   const circle = (p, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(W(p[0]), W(p[1]), W(r), 0, Math.PI * 2); g.fill(); };
   const stroke = (p, c, w, dash) => { g.strokeStyle = c; g.lineWidth = W(w); g.setLineDash(dash ? dash.map(W) : []); g.stroke(p); g.setLineDash([]); };
@@ -193,7 +198,7 @@ function buildInfo(id) {
   for (const i of roads) stroke(sh[i].path, '#6f5a3b', 0.1);
   for (const i of roads) stroke(sh[i].path, '#e4d4aa', 0.07);
   for (const i of roads) stroke(sh[i].path, 'rgba(120,95,60,.25)', 0.006, [0.012, 0.03]);
-  if (roads.length >= 3) { circle([0.5, 0.5], 0.08, '#6f5a3b'); circle([0.5, 0.5], 0.066, '#e4d4aa'); }
+  if (hub) { circle([0.5, 0.5], 0.08, '#6f5a3b'); circle([0.5, 0.5], 0.066, '#e4d4aa'); }
   if (d.bridge) {
     g.save(); if (d.bridge === 'v') { g.translate(S / 2, S / 2); g.rotate(Math.PI / 2); g.translate(-S / 2, -S / 2); }
     g.fillStyle = '#7a4e2a'; g.fillRect(W(0.37), W(0.455), W(0.26), W(0.09));
@@ -215,7 +220,7 @@ function buildInfo(id) {
   // campos rodeados por la ciudad (fichas en anillo)
   const inner = d.feats.map((ft, i) => (ft.t === 'field' && !ft.sides.length ? i : -1)).filter(i => i >= 0);
   const PP = inner.length === 2 ? [[0.3, 0.5], [0.7, 0.5]] : [[0.5, 0.5]];
-  const patches = inner.map((i, k) => ({ i, x: PP[k][0], y: PP[k][1], r: inner.length === 2 ? 0.13 : 0.19 }));
+  const patches = inner.map((i, k) => d.patches ? { i, x: d.patches[k][0], y: d.patches[k][1], r: d.patches[k][2] } : { i, x: PP[k][0], y: PP[k][1], r: inner.length === 2 ? 0.13 : 0.19 });
   const blockers = [];
   for (const pt of patches) {
     circle([pt.x, pt.y], pt.r + 0.03, '#4d3d27'); circle([pt.x, pt.y], pt.r + 0.016, '#dcc89c'); circle([pt.x, pt.y], pt.r, '#7fb446');
@@ -225,6 +230,9 @@ function buildInfo(id) {
   const cathedrals = [];
   d.feats.forEach(ft => { if (ft.cathedral) { cathedrals.push([0.5, 0.42]); blockers.push({ x: 0.5, y: 0.42, r: 0.21 }); } });
   for (const [cx, cy] of cathedrals) { g.fillStyle = '#8c7a5c'; g.fillRect(W(cx - 0.05), W(cy - 0.14), W(0.1), W(0.28)); g.fillRect(W(cx - 0.13), W(cy - 0.04), W(0.26), W(0.08)); }
+  for (const i of roads) if (d.feats[i].tunnel) { stroke(sh[i].path, '#4a3a26', 0.1); stroke(sh[i].path, '#cdb98f', 0.068); stroke(sh[i].path, 'rgba(60,40,20,.4)', 0.01, [0.02, 0.02]); }
+  // la abadía: patio de piedra con muro bajo en el borde
+  if (d.abbeyTile) { g.fillStyle = '#cbb991'; g.fillRect(W(0.06), W(0.06), W(0.88), W(0.88)); g.strokeStyle = '#7d6a4a'; g.lineWidth = W(0.05); g.strokeRect(W(0.05), W(0.05), W(0.9), W(0.9)); for (let k = 0; k < 400; k++) { g.fillStyle = stones[k % 4]; g.globalAlpha = 0.5; g.fillRect(W(0.08 + rnd() * 0.84), W(0.08 + rnd() * 0.84), 4, 3); } g.globalAlpha = 1; }
   const inFill = (p, x, y) => g.isPointInPath(p, W(x), W(y));
   const inFillM = (p, x, y, m) => inFill(p, x, y) && inFill(p, x + m, y) && inFill(p, x - m, y) && inFill(p, x, y + m) && inFill(p, x, y - m);
   // escudos (valen doble)
@@ -271,7 +279,7 @@ function buildInfo(id) {
     g.lineWidth = W(0.23 + 2 * m); for (const i of rivers) if (g.isPointInStroke(sh[i].path, W(x), W(y))) return true;
     for (const p of ponds) if (Math.hypot(x - p.x, y - p.y) < p.r + 0.04 + m) return true;
     for (const i of monks) { const p = d.feats[i].pos || [0.5, 0.5]; if (Math.hypot(x - p[0], y - p[1]) < 0.18 + m) return true; }
-    if (roads.length >= 3 && Math.hypot(x - 0.5, y - 0.5) < 0.09 + m) return true;
+    if (hub && Math.hypot(x - 0.5, y - 0.5) < 0.09 + m) return true;
     return false;
   }
 
@@ -297,6 +305,46 @@ function buildInfo(id) {
     for (let k = 0; k < 18; k++) { g.fillStyle = fl[k % 4]; g.beginPath(); g.arc((rnd() - 0.5) * 1.3 * a, (rnd() - 0.5) * 1.3 * a, a * 0.08, 0, 7); g.fill(); }
     g.restore();
   });
+
+  // lugar libre más cerca del centro (para volcán, portal y marcas)
+  const freeSpot = (m, prefer) => {
+    const C = prefer ? [prefer] : [];
+    for (let x = 0.14; x <= 0.87; x += 0.06) for (let y = 0.14; y <= 0.87; y += 0.06) C.push([x, y]);
+    const c0 = prefer || [0.5, 0.5];
+    C.sort((a, b) => Math.hypot(a[0] - c0[0], a[1] - c0[1]) - Math.hypot(b[0] - c0[0], b[1] - c0[1]));
+    return C.find(c => !busy(c[0], c[1], m)) || C.find(c => !busy(c[0], c[1], 0)) || c0;
+  };
+  let volcano = null, portal = null, dragonMark = null;
+  if (d.volcano) {
+    volcano = freeSpot(0.1);
+    blockers.push({ x: volcano[0], y: volcano[1], r: 0.2 }); gardensP.volcano = volcano;
+    const [vx, vy] = volcano;
+    const grd = g.createRadialGradient(W(vx), W(vy), W(0.02), W(vx), W(vy), W(0.2));
+    grd.addColorStop(0, '#3a2a22'); grd.addColorStop(0.55, '#6b5446'); grd.addColorStop(1, 'rgba(107,84,70,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(W(vx), W(vy), W(0.2), 0, 7); g.fill();
+    g.strokeStyle = '#e8592a'; g.lineWidth = 3; for (let k = 0; k < 5; k++) { const an = k * 1.26 + 0.3; g.beginPath(); g.moveTo(W(vx + Math.cos(an) * 0.05), W(vy + Math.sin(an) * 0.05)); g.lineTo(W(vx + Math.cos(an) * 0.15), W(vy + Math.sin(an) * 0.15)); g.stroke(); }
+  }
+  if (d.portal) {
+    portal = freeSpot(0.07); gardensP.portal = portal;
+    const [px, py] = portal, grd = g.createRadialGradient(W(px), W(py), 0, W(px), W(py), W(0.09));
+    grd.addColorStop(0, 'rgba(200,150,255,.9)'); grd.addColorStop(1, 'rgba(120,60,200,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(W(px), W(py), W(0.09), 0, 7); g.fill();
+  }
+  if (d.dragon) {
+    dragonMark = freeSpot(0.05, [0.82, 0.82]);
+    const [dx, dy] = dragonMark, a = W(0.045);
+    g.save(); g.translate(W(dx), W(dy));
+    g.fillStyle = '#8f1d14'; g.beginPath(); g.arc(0, 0, a * 1.15, 0, 7); g.fill(); g.strokeStyle = '#f0d48a'; g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#f0d48a'; g.beginPath(); g.moveTo(-a * 0.7, a * 0.2); g.lineTo(-a * 0.1, -a * 0.6); g.lineTo(a * 0.15, -a * 0.1); g.lineTo(a * 0.75, -a * 0.35); g.lineTo(a * 0.35, a * 0.3); g.lineTo(-a * 0.2, a * 0.15); g.closePath(); g.fill();
+    g.restore();
+  }
+  for (const i of cities) if (d.feats[i].princess) { // corona de la princesa
+    const sp = sh[i].spot, c = [sp[0] + (sp[0] < 0.5 ? 0.13 : -0.13), sp[1] + 0.02], a = W(0.04);
+    g.save(); g.translate(W(c[0]), W(c[1]));
+    g.fillStyle = '#f1c232'; g.strokeStyle = '#6b4a10'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(-a, a * 0.6); g.lineTo(-a, -a * 0.3); g.lineTo(-a * 0.5, a * 0.1); g.lineTo(0, -a * 0.7); g.lineTo(a * 0.5, a * 0.1); g.lineTo(a, -a * 0.3); g.lineTo(a, a * 0.6); g.closePath(); g.fill(); g.stroke();
+    g.restore(); shieldPts.push(c);
+  }
 
   // dónde se para un seguidor en cada elemento
   const spots = d.feats.map((ft, i) => {
@@ -377,10 +425,13 @@ function buildInfo(id) {
   const topMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
   const extras = grp => {
     for (const i of monks) { const p = d.feats[i].pos || [0.5, 0.5]; const m = monasteryMesh(); m.position.set(p[0] - 0.5, TOP, p[1] - 0.5); grp.add(m); }
-    if (roads.length >= 3) { const w = wellMesh(); w.position.set(0, TOP, 0); grp.add(w); }
+    if (hub) { const w = wellMesh(); w.position.set(0, TOP, 0); grp.add(w); }
     for (const p of inns) { const m = innMesh(); m.position.set(p.x - 0.5, TOP, p.y - 0.5); m.rotation.y = p.a; grp.add(m); }
     for (const p of markets) { const m = marketMesh(); m.position.set(p[0] - 0.5, TOP, p[1] - 0.5); grp.add(m); }
     for (const p of cathedrals) { const m = cathedralMesh(); m.position.set(p[0] - 0.5, TOP, p[1] - 0.5); grp.add(m); }
+    if (volcano) { const m = volcanoMesh(); m.position.set(volcano[0] - 0.5, TOP, volcano[1] - 0.5); grp.add(m); }
+    if (portal) { const m = portalMesh(); m.position.set(portal[0] - 0.5, TOP, portal[1] - 0.5); grp.add(m); }
+    if (d.abbeyTile) { const m = monasteryMesh(); m.scale.setScalar(1.35); m.position.set(0.05, TOP, -0.08); grp.add(m); }
     if (d.spring) for (let k = 0; k < 5; k++) {
       const a = k * 1.3 + 0.4, r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.025 + (k % 3) * 0.008), M('#8d8a82'));
       r.position.set(Math.cos(a) * 0.14, TOP + 0.01, Math.sin(a) * 0.14); r.castShadow = true; grp.add(r);
@@ -504,6 +555,24 @@ function innMesh() {
   const sign = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.022, 0.004), M('#e9b93c')); sign.position.set(0, 0.045, 0.082);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.025, 10), M('#7a4e2a')); barrel.position.set(0.075, 0.0125, 0.03);
   for (const m of [body, r, beam, sign, barrel]) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
+  return g;
+}
+function volcanoMesh() {
+  const g = new THREE.Group();
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.17, 0.16, 14, 1, true), M('#5b4a40')); cone.position.y = 0.08;
+  const lava = new THREE.Mesh(new THREE.CircleGeometry(0.058, 14), new THREE.MeshStandardMaterial({ color: '#ff5a1f', emissive: '#ff4010', emissiveIntensity: 2.4 }));
+  lava.rotation.x = -Math.PI / 2; lava.position.y = 0.15;
+  for (const m of [cone, lava]) { m.castShadow = true; g.add(m); }
+  return g;
+}
+function portalMesh() {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 8, 24), new THREE.MeshStandardMaterial({ color: '#b07cff', emissive: '#8a4dff', emissiveIntensity: 1.8 }));
+  ring.position.y = 0.075; ring.castShadow = true;
+  const veil = new THREE.Mesh(new THREE.CircleGeometry(0.055, 20), new THREE.MeshBasicMaterial({ color: '#d9c2ff', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+  veil.position.y = 0.075;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.015, 10), M('#7d7468')); base.position.y = 0.007;
+  g.add(ring, veil, base);
   return g;
 }
 function cathedralMesh() {
@@ -711,14 +780,29 @@ const pigGeo = (() => {
   add(new THREE.TorusGeometry(0.012, 0.004, 5, 10, Math.PI * 1.5), 0, 0.09, -0.1);
   return mergeGeometries(P);
 })();
+// alcalde (sombrero), carreta y granero
+const mayorHatGeo = (() => { const a = new THREE.CylinderGeometry(0.05, 0.05, 0.006, 16).translate(0, MEEPLE_H + 0.005, 0), b = new THREE.CylinderGeometry(0.03, 0.032, 0.06, 16).translate(0, MEEPLE_H + 0.035, 0); return mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]); })();
+const wagonGeo = (() => { const P = [new THREE.BoxGeometry(0.16, 0.05, 0.1).translate(0, 0.065, 0), new THREE.BoxGeometry(0.16, 0.035, 0.008).translate(0, 0.1, 0.046), new THREE.BoxGeometry(0.16, 0.035, 0.008).translate(0, 0.1, -0.046), new THREE.BoxGeometry(0.1, 0.008, 0.008).translate(0.12, 0.05, 0)]; return mergeGeometries(P.map(g => g.toNonIndexed())); })();
+const wheelsGeo = (() => { const P = []; for (const x of [-0.055, 0.055]) for (const z of [-0.058, 0.058]) P.push(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 12).rotateX(Math.PI / 2).translate(x, 0.032, z).toNonIndexed()); return mergeGeometries(P); })();
+const barnGeo = (() => { const P = [new THREE.BoxGeometry(0.17, 0.09, 0.12).translate(0, 0.045, 0)]; return mergeGeometries(P.map(g => g.toNonIndexed())); })();
+const barnRoofGeo = (() => { const g = GABLE.clone(); g.scale(0.2, 0.08, 0.14); g.translate(0, 0.09, 0); return g; })();
 const ROLE = { road: 'Ladrón', city: 'Caballero', monastery: 'Monje', field: 'Granjero', garden: 'Abad' };
-const KIND_NAME = { normal: 'Seguidor', big: 'Seguidor grande', abbot: 'Abad', builder: 'Constructor', pig: 'Cerdo' };
+const KIND_NAME = { normal: 'Seguidor', big: 'Seguidor grande', abbot: 'Abad', mayor: 'Alcalde', wagon: 'Carreta', builder: 'Constructor', pig: 'Cerdo', barn: 'Granero', princess: 'Princesa', fairy: 'Hada' };
 function makePawn(color, opts = {}) {
   const outer = new THREE.Group(), inner = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color, map: woodTex, roughness: 0.7, metalness: 0, transparent: !!opts.ghost, opacity: opts.ghost ? 0.55 : 1 });
   const kind = opts.kind || (opts.big ? 'big' : 'normal');
-  const m = new THREE.Mesh(kind === 'abbot' ? abbotGeo : kind === 'pig' ? pigGeo : meepleGeo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true;
+  const geo = kind === 'abbot' ? abbotGeo : kind === 'pig' ? pigGeo : kind === 'wagon' ? wagonGeo : kind === 'barn' ? barnGeo : meepleGeo;
+  const m = new THREE.Mesh(geo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true;
   if (kind === 'pig') mat.map = null;
+  if (kind === 'mayor') { // alcalde: sombrero de copa oscuro
+    const hm = new THREE.MeshStandardMaterial({ color: '#2b2420', roughness: 0.6, transparent: !!opts.ghost, opacity: opts.ghost ? 0.55 : 1 });
+    const hat = new THREE.Mesh(mayorHatGeo, hm); hat.castShadow = !opts.ghost; inner.add(hat);
+  }
+  if (kind === 'wagon' || kind === 'barn') { // ruedas o techo en madera oscura
+    const dm = new THREE.MeshStandardMaterial({ color: kind === 'wagon' ? '#4a3220' : '#6d3a24', roughness: 0.8, transparent: !!opts.ghost, opacity: opts.ghost ? 0.55 : 1 });
+    const dd = new THREE.Mesh(kind === 'wagon' ? wheelsGeo : barnRoofGeo, dm); dd.castShadow = !opts.ghost; inner.add(dd);
+  }
   if (kind === 'builder') m.scale.set(0.8, 1.12, 0.9);
   if (opts.farmer) { // el granjero va acostado boca arriba, como en el juego de mesa
     m.rotation.x = -Math.PI / 2; m.position.set(0, MEEPLE_H * MEEPLE_D / 2, MEEPLE_H / 2);
@@ -728,6 +812,55 @@ function makePawn(color, opts = {}) {
   outer.add(inner);
   outer.userData.mat = mat;
   return outer;
+}
+// dragón: cuerpo, cuello, cabeza, cola y alas
+const dragon3d = (() => {
+  const g = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: '#a3241a', roughness: 0.55, metalness: 0.1 }), dark = new THREE.MeshStandardMaterial({ color: '#5e140e', roughness: 0.6, side: THREE.DoubleSide });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), red); body.scale.set(0.09, 0.07, 0.15);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.14, 10), red); neck.position.set(0, 0.06, 0.13); neck.rotation.x = 0.7;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 10), red); head.position.set(0, 0.12, 0.2); head.rotation.x = Math.PI / 2;
+  const eyeM = new THREE.MeshStandardMaterial({ color: '#ffd23c', emissive: '#ffb000', emissiveIntensity: 1.6 });
+  for (const x of [-0.02, 0.02]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), eyeM); e.position.set(x, 0.135, 0.19); g.add(e); }
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.22, 10), red); tail.position.set(0, 0, -0.22); tail.rotation.x = -Math.PI / 2 - 0.2;
+  const wingGeo2 = new THREE.BufferGeometry(); wingGeo2.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.06, 0, 0, -0.08, 0.3, 0.02, -0.12, 0.26, 0, 0.02], 3)); wingGeo2.setIndex([0, 1, 2, 0, 2, 3]); wingGeo2.computeVertexNormals();
+  const wl = new THREE.Mesh(wingGeo2, dark), wr = new THREE.Mesh(wingGeo2, dark); wr.scale.x = -1;
+  wl.position.set(0.05, 0.04, 0); wr.position.set(-0.05, 0.04, 0);
+  for (const m of [body, neck, head, tail, wl, wr]) { m.castShadow = true; g.add(m); }
+  g.userData = { wl, wr }; g.visible = false; g.scale.setScalar(1.6);
+  return g;
+})();
+board.add(dragon3d);
+const fairy3d = (() => {
+  const g = new THREE.Group();
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), new THREE.MeshStandardMaterial({ color: '#c8ffd8', emissive: '#7dffb0', emissiveIntensity: 2.2 }));
+  const wm = new THREE.MeshBasicMaterial({ color: '#e8fff0', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+  const wl = new THREE.Mesh(new THREE.CircleGeometry(0.03, 10), wm), wr = wl.clone();
+  wl.position.set(0.025, 0.01, 0); wr.position.set(-0.025, 0.01, 0);
+  g.add(glow, wl, wr); g.userData = { wl, wr }; g.visible = false;
+  return g;
+})();
+board.add(fairy3d);
+const _dTarget = new THREE.Vector3();
+function updateCreatures(dt, time) {
+  const d = state?.dragon;
+  dragon3d.visible = !!d;
+  if (d) {
+    _dTarget.set(d.x, 0.32 + Math.sin(time * 1.6) * 0.04, d.y);
+    if (dragon3d.position.lengthSq() === 0 || dragon3d.userData.jump) { dragon3d.position.copy(_dTarget); dragon3d.userData.jump = false; }
+    const dir = _dTarget.clone().sub(dragon3d.position); dir.y = 0;
+    if (dir.lengthSq() > 0.0004) dragon3d.rotation.y = Math.atan2(dir.x, dir.z);
+    dragon3d.position.lerp(_dTarget, Math.min(1, dt * 3));
+    const f = Math.sin(time * 7) * 0.55;
+    dragon3d.userData.wl.rotation.z = f; dragon3d.userData.wr.rotation.z = -f;
+  }
+  const fa = state?.fairy;
+  fairy3d.visible = !!fa;
+  if (fa) {
+    const m = fa.id != null && state.meeples.find(q => q.id === fa.id);
+    const base = m ? spotWorld(m.x, m.y, m.li) : new THREE.Vector3(fa.x, TOP, fa.y);
+    fairy3d.position.set(base.x + Math.cos(time * 1.3) * 0.12, 0.3 + Math.sin(time * 2.1) * 0.04, base.z + Math.sin(time * 1.3) * 0.12);
+    const f = Math.sin(time * 22) * 0.9; fairy3d.userData.wl.rotation.y = f; fairy3d.userData.wr.rotation.y = -f;
+  }
 }
 // los seguidores miran hacia la silla de su dueño
 function faceSeat(obj, pl) { const v = seats.viewOffset(pl, state.players.length, 1, 0); obj.rotation.y = Math.atan2(v.x, v.z); }
@@ -748,8 +881,29 @@ const pops = [];
 let pendingProps = false;
 // figura elegida en el panel (seguidor, grande, abad, constructor o cerdo)
 let pickKind = 'normal';
-function availKinds() { const ks = new Set(); for (const sp of R.meepleSpots(state)) sp.kinds.forEach(k => ks.add(k)); return R.KINDS.filter(k => ks.has(k)); }
+function availKinds() {
+  const ks = new Set(); for (const sp of R.meepleSpots(state)) sp.kinds.forEach(k => ks.add(k));
+  const out = R.KINDS.filter(k => ks.has(k));
+  if (R.princessTargets(state).length) out.push('princess');
+  if (R.fairyTargets(state).length) out.push('fairy');
+  return out;
+}
 function selKind() { const ks = availKinds(); return ks.includes(pickKind) ? pickKind : ks[0] || 'normal'; }
+let abbeyMode = false;
+const markerRed = new THREE.MeshBasicMaterial({ color: '#ff7a55', transparent: true, opacity: 0.4, depthWrite: false });
+const markerAbbey = new THREE.MeshBasicMaterial({ color: '#d9c2ff', transparent: true, opacity: 0.45, depthWrite: false });
+// aro clickeable sobre una figura o lugar
+function addOpt(pos, data, pawnOpts) {
+  const grp = new THREE.Group(); grp.position.copy(pos);
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: data.color || '#fff6d8', transparent: true, opacity: 0.9, depthWrite: false }));
+  ring.position.y = 0.003;
+  const pawn = pawnOpts ? makePawn(pawnOpts.color, pawnOpts) : new THREE.Group();
+  if (!pawnOpts) pawn.userData.mat = { opacity: 1 };
+  else faceSeat(pawn, state.cur);
+  const hit = new THREE.Mesh(hitGeo, hitMat); hit.userData = data;
+  grp.add(ring, pawn, hit); grp.userData = { li: data.li, key: data.key, pawn, ring, hit };
+  optGroup.add(grp);
+}
 
 const markerGroup = new THREE.Group(); board.add(markerGroup);
 const markerMat = new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.25, depthWrite: false });
@@ -822,32 +976,34 @@ function sync(animate = true) {
 
   // casillas válidas
   legal.clear(); markerGroup.clear();
-  if (state.phase === 'place' && state.current && canAct()) {
+  if (abbeyMode && !(state.phase === 'place' && canAct() && R.abbeySpots(state).length)) abbeyMode = false;
+  if (state.phase === 'place' && abbeyMode) {
+    for (const s of R.abbeySpots(state)) { const mk = new THREE.Mesh(markerGeo, markerAbbey); mk.position.set(s.x, 0.004, s.y); mk.userData.abbey = s; markerGroup.add(mk); }
+    setGhostTile(null);
+  } else if (state.phase === 'place' && state.current && canAct()) {
     for (const s of R.legalSpots(state, state.current)) {
       legal.set(R.key(s.x, s.y), s);
       const mk = new THREE.Mesh(markerGeo, markerMat); mk.position.set(s.x, 0.004, s.y); markerGroup.add(mk);
     }
     setGhostTile(state.current);
   } else if (!(state.phase === 'place' && state.current)) setGhostTile(null);
+  if (state.phase === 'dragon' && canAct()) for (const s of R.dragonMoves(state)) { const mk = new THREE.Mesh(markerGeo, markerRed); mk.position.set(s.x, 0.006, s.y); mk.userData.dragon = s; markerGroup.add(mk); }
+  if (state.dragon) dragon3d.userData.jump = !dragon3d.visible;
 
   // opciones de seguidor
   optGroup.clear(); hoverOpt = null;
   if (state.phase === 'meeple' && canAct()) {
     const pc = state.players[state.cur].color;
     const kind = selKind();
-    for (const li of R.meepleOptions(state, kind)) {
-      const pos = spotWorld(state.last.x, state.last.y, li);
-      const tl = state.board[R.key(state.last.x, state.last.y)];
-      const farmer = R.DEFS[tl.id].feats[li].t === 'field' && (kind === 'normal' || kind === 'big');
-      const grp = new THREE.Group(); grp.position.copy(pos);
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#fff6d8', transparent: true, opacity: 0.9, depthWrite: false }));
-      ring.position.y = 0.003;
-      const pawn = makePawn(pc, { ghost: true, farmer, kind }); faceSeat(pawn, state.cur);
-      const hit = new THREE.Mesh(hitGeo, hitMat); hit.userData.li = li;
-      grp.add(ring, pawn, hit); grp.userData = { li, pawn, ring, hit };
-      optGroup.add(grp);
+    if (kind === 'princess' || kind === 'fairy') {
+      for (const m of kind === 'princess' ? R.princessTargets(state) : R.fairyTargets(state)) addOpt(spotWorld(m.x, m.y, m.li), { [kind]: m.id, li: -1, color: kind === 'princess' ? '#ffd76b' : '#9dffc4' });
+    } else for (const o of R.meepleOptions(state, kind)) {
+      const tl = state.board[R.key(o.x, o.y)];
+      const farmer = R.DEFS[tl.id].feats[o.li].t === 'field' && (kind === 'normal' || kind === 'big');
+      addOpt(spotWorld(o.x, o.y, o.li), { li: o.li, x: o.x, y: o.y, color: o.portal ? '#d9c2ff' : undefined }, { color: pc, ghost: true, farmer, kind });
     }
   }
+  if (state.phase === 'wagon' && canAct()) for (const o of R.wagonTargets(state)) addOpt(spotWorld(o.x, o.y, o.li), { li: o.li, x: o.x, y: o.y, wagon: true }, { color: state.players[R.actor(state)].color, ghost: true, kind: 'wagon' });
   if (state.last && state.phase === 'meeple') { lastPlacedOutline.visible = true; lastPlacedOutline.position.set(state.last.x, TOP / 2, state.last.y); }
   else lastPlacedOutline.visible = false;
 
@@ -1037,7 +1193,7 @@ function afterState(info) {
   if (info) announceTurn(info.cur);
   if (state.phase === 'over' && (!info || info.phase !== 'over')) { setTimeout(showOver, 1600); setTimeout(() => sfx.fanfare(), 1400); }
 }
-const canAct = () => !!state && (!net.mode || state.cur === net.seat);
+const canAct = () => !!state && (!net.mode || R.actor(state) === net.seat);
 
 function resetRotation() {
   rotTurns = 0;
@@ -1074,12 +1230,12 @@ canvas.addEventListener('pointermove', e => {
     const h = { x: Math.round(p.x), y: Math.round(p.z) };
     if (!hover || hover.x !== h.x || hover.y !== h.y) { hover = h; updateGhost(); }
   }
-  if (state.phase === 'meeple') {
+  if (state.phase === 'meeple' || state.phase === 'wagon') {
     const hits = ray.intersectObjects(optGroup.children.map(g => g.userData.hit), false);
-    const ho = hits.length ? hits[0].object.userData.li : null;
+    const ho = hits.length ? hits[0].object.userData : null;
     if (ho !== hoverOpt) { hoverOpt = ho; showOptInfo(); }
     canvas.style.cursor = hoverOpt != null ? 'pointer' : '';
-  } else canvas.style.cursor = hover && legal.has(R.key(hover.x, hover.y)) ? 'pointer' : '';
+  } else canvas.style.cursor = hover && (legal.has(R.key(hover.x, hover.y)) || (state.phase === 'dragon' && R.dragonMoves(state).some(q => q.x === hover.x && q.y === hover.y)) || (abbeyMode && R.abbeySpots(state).some(q => q.x === hover.x && q.y === hover.y))) ? 'pointer' : '';
 });
 let downAt = null;
 canvas.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY, b: e.button, touch: e.pointerType === 'touch' }; });
@@ -1118,6 +1274,14 @@ canvas.addEventListener('pointerup', e => {
     if (!L.rots.includes(mod4(rotTurns))) rotatePending(1);
     return;
   }
+  if (state.phase === 'dragon' || (state.phase === 'place' && abbeyMode)) {
+    const p = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    const x = Math.round(p.x), y = Math.round(p.z);
+    if (state.phase === 'dragon') { if (R.dragonMoves(state).some(q => q.x === x && q.y === y)) dispatch({ type: 'dragon', x, y }); }
+    else if (R.abbeySpots(state).some(q => q.x === x && q.y === y)) { abbeyMode = false; dispatch({ type: 'abbeyTile', x, y }); }
+    return;
+  }
   if (state.phase === 'place') {
     const p = new THREE.Vector3();
     if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
@@ -1127,9 +1291,16 @@ canvas.addEventListener('pointerup', e => {
     const r = mod4(rotTurns);
     if (L.rots.includes(r)) dispatch({ type: 'place', x, y, rot: r });
     else { for (let k = 1; k < 4; k++) if (L.rots.includes(mod4(r + k))) { rotate(k); break; } }
-  } else if (state.phase === 'meeple' && !hands.busy('tile')) {
+  } else if ((state.phase === 'meeple' || state.phase === 'wagon') && !hands.busy('tile')) {
     const hits = ray.intersectObjects(optGroup.children.map(g => g.userData.hit), false);
-    if (hits.length) { const li = hits[0].object.userData.li, t = optText(li), c = state.players[state.cur].color; dispatch({ type: 'meeple', feat: li, kind: selKind() }); if (t) toast(t.replace(/<[^>]+>/g, ''), c); }
+    if (!hits.length) return;
+    const u = hits[0].object.userData, c = state.players[state.cur].color;
+    if (u.wagon) return dispatch({ type: 'wagon', x: u.x, y: u.y, li: u.li });
+    if (u.princess != null) return dispatch({ type: 'princess', id: u.princess });
+    if (u.fairy != null) return dispatch({ type: 'fairy', id: u.fairy });
+    const t = optText(u.li, u.x, u.y);
+    dispatch({ type: 'meeple', feat: u.li, x: u.x, y: u.y, kind: selKind() });
+    if (t) toast(t.replace(/<[^>]+>/g, ''), c);
   }
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -1188,6 +1359,9 @@ const PAWN_SVG = c => `<svg viewBox="-4 -2 108 104" width="13" height="13"><path
 function roleText(ft, kind = 'normal') {
   if (kind === 'builder') return `<b>Constructor</b> en ${ft.t === 'city' ? 'esta ciudad' : 'este camino'}: cada vez que la agrandes con una ficha jugás otro turno seguido. Vuelve cuando la construcción se cierra.`;
   if (kind === 'pig') return '<b>Cerdo</b> en este campo: al final tu granjero cobra 4 por ciudad completa en vez de 3.';
+  if (kind === 'mayor') return '<b>Alcalde</b> en esta ciudad: para ver quién tiene más cuenta 1 por cada escudo de la ciudad (sin escudos no cuenta).';
+  if (kind === 'wagon') return `<b>Carreta</b> en ${ft.t === 'city' ? 'esta ciudad' : ft.t === 'road' ? 'este camino' : 'este monasterio'}: cobra como un seguidor y, cuando la construcción puntúa, se puede mudar a otra sin terminar de al lado.`;
+  if (kind === 'barn') return '<b>Granero</b> en este campo: los granjeros que haya cobran ya 3 por ciudad y vuelven. Desde ahora el campo es del granero: al final cobra 4 por ciudad completa.';
   if (kind === 'abbot') return `<b>Abad</b> en este ${ft.t === 'garden' ? 'jardín' : 'monasterio'}: cobra 9 cuando lo rodean las 8 fichas. En un turno podés retirarlo en vez de poner seguidor y cobrar 1 por ficha alrededor (él incluido).`;
   const g = kind === 'big' ? ' (cuenta como dos para la mayoría)' : '';
   if (ft.t === 'road') return `<b>Ladrón</b>${g} en este camino: al cerrarlo cobrás 1 punto por ficha${ft.inn ? ', el doble por la posada (0 si queda sin terminar)' : ''}.`;
@@ -1203,48 +1377,80 @@ function tileText(id, mine = true) {
   if (n('road')) out.push((n('road') > 1 ? `un cruce de ${n('road')} caminos` : 'un camino') + (fs.some(f => f.inn) ? ' con posada' : ''));
   if (n('monastery')) out.push('un monasterio');
   if (n('garden')) out.push('un jardín');
+  const dd = R.DEFS[id];
+  if (dd.volcano) out.push('un volcán (aparece el dragón)');
+  if (dd.dragon) out.push('la marca del dragón (el dragón se mueve)');
+  if (dd.portal) out.push('un portal mágico');
+  if (fs.some(f => f.princess)) out.push('una princesa');
   if (n('field')) out.push(n('field') > 1 ? `${n('field')} campos` : 'un campo');
   const roles = [...new Set(fs.map(f => ROLE[f.t]).filter(Boolean))].filter(r => (r !== 'Granjero' || state?.opts.farmers) && (r !== 'Abad' || state?.opts.abbot));
   const list = out.length > 1 ? out.slice(0, -1).join(', ') + ' y ' + out.at(-1) : out[0];
   return `Tiene ${list}.` + (roles.length ? `<br>Después ${mine ? 'podés' : 'puede'} poner un ${roles.map(r => r.toLowerCase()).join(', un ').replace(/, un ([^,]+)$/, ' o un $1')}.` : '');
 }
-function optText(li) {
+function optText(li, x, y) {
+  if (li && typeof li === 'object') {
+    if (li.princess != null) return '<b>Princesa</b>: echa a este caballero de la ciudad (vuelve a la mano de su dueño) y termina tu turno.';
+    if (li.fairy != null) return '<b>Hada</b>: la ponés junto a esta figura tuya. No se la puede comer el dragón, sumás 1 al empezar cada turno y 3 cuando esa construcción puntúe.';
+    if (li.wagon) return '<b>Carreta</b>: se muda a esta construcción sin terminar.';
+    x = li.x; y = li.y; li = li.li;
+  }
   if (li == null || !state?.last) return '';
-  const tl = state.board[R.key(state.last.x, state.last.y)];
+  const tl = state.board[R.key(x ?? state.last.x, y ?? state.last.y)];
   return roleText(R.DEFS[tl.id].feats[li], selKind());
 }
 const KIND_PATH = { abbot: 'M10 100L90 100Q75 70 72 50Q70 43 66 40Q73 25 60 12L50 0L40 12Q27 25 34 40Q30 43 28 50Q25 70 10 100Z' };
+const EXTRA_SVG = {
+  mayor: c => `<svg viewBox="-4 -14 108 116" width="22" height="24"><path d="${MEEPLE_D2}" fill="${c}" stroke="#0006" stroke-width="3"/><rect x="34" y="-12" width="32" height="20" fill="#2b2420"/><rect x="24" y="6" width="52" height="6" fill="#2b2420"/></svg>`,
+  wagon: c => `<svg viewBox="0 0 100 70" width="26" height="19"><rect x="8" y="12" width="74" height="30" rx="4" fill="${c}" stroke="#0006" stroke-width="3"/><path d="M82 30h16" stroke="#4a3220" stroke-width="5"/><circle cx="26" cy="52" r="14" fill="#4a3220"/><circle cx="66" cy="52" r="14" fill="#4a3220"/></svg>`,
+  barn: c => `<svg viewBox="0 0 100 90" width="24" height="22"><path d="M8 40L50 8L92 40Z" fill="#6d3a24"/><rect x="16" y="38" width="68" height="46" fill="${c}" stroke="#0006" stroke-width="3"/><rect x="40" y="56" width="20" height="28" fill="#4a3220"/></svg>`,
+  princess: () => `<svg viewBox="0 0 100 80" width="24" height="20"><path d="M10 70V25L30 45L50 10L70 45L90 25V70Z" fill="#f1c232" stroke="#6b4a10" stroke-width="5"/></svg>`,
+  fairy: () => `<svg viewBox="0 0 100 100" width="22" height="22"><ellipse cx="30" cy="45" rx="24" ry="16" fill="#e8fff0" opacity=".8"/><ellipse cx="70" cy="45" rx="24" ry="16" fill="#e8fff0" opacity=".8"/><circle cx="50" cy="55" r="14" fill="#7dffb0"/></svg>`,
+};
 const PIG_SVG = c => `<svg viewBox="0 0 100 70" width="26" height="20"><ellipse cx="45" cy="38" rx="34" ry="22" fill="${c}" stroke="#0006" stroke-width="3"/><circle cx="80" cy="32" r="15" fill="${c}" stroke="#0006" stroke-width="3"/><ellipse cx="93" cy="34" rx="6" ry="8" fill="${c}" stroke="#0006" stroke-width="3"/><path d="M73 18l4-12 7 12z" fill="${c}"/><rect x="22" y="54" width="8" height="14" fill="${c}"/><rect x="56" y="54" width="8" height="14" fill="${c}"/></svg>`;
-const kindSVG = (c, k, size = 22) => k === 'pig' ? PIG_SVG(c)
+const kindSVG = (c, k, size = 22) => EXTRA_SVG[k] ? EXTRA_SVG[k](c) : k === 'pig' ? PIG_SVG(c)
   : `<svg viewBox="-4 -2 108 104" width="${k === 'big' ? size * 1.35 : size}" height="${k === 'big' ? size * 1.35 : size}"${k === 'builder' ? ' style="transform:scaleX(.8)"' : ''}><path d="${KIND_PATH[k] || MEEPLE_D2}" fill="${c}" stroke="#0006" stroke-width="3"/></svg>`;
 const pickSVG = (c, big) => kindSVG(c, big ? 'big' : 'normal');
-const KIND_NOTE = { normal: P => `te quedan ${P.meeples}`, big: () => 'cuenta como dos', abbot: () => 'monasterio o jardín', builder: () => 'te da turno doble', pig: () => 'granjero cobra 4' };
+const KIND_NOTE = { normal: P => `te quedan ${P.meeples}`, big: () => 'cuenta como dos', abbot: () => 'monasterio o jardín', mayor: () => 'vale por los escudos', wagon: () => 'se muda al puntuar', builder: () => 'te da turno doble', pig: () => 'granjero cobra 4', barn: () => 'cobra los campos', princess: () => 'echa a un caballero', fairy: () => 'junto a una figura tuya' };
+function renderExtra() {
+  const el = $('#extraAct'), P = state.players[R.actor(state)];
+  let h = '';
+  if (state.phase === 'place' && canAct() && R.abbeySpots(state).length) h = `<button id="abbeyBtn" class="${abbeyMode ? 'on' : ''}"><span>${abbeyMode ? 'Elegí el hueco (o tocá de nuevo para cancelar)' : `Poner tu abadía en vez de esta ficha`}</span></button>`;
+  if (state.phase === 'wagon' && canAct()) h = `<button id="wagonSkip"><span>No mudar la carreta</span></button>`;
+  el.innerHTML = h;
+  void P;
+}
+$('#extraAct').onclick = e => {
+  if (e.target.closest('#abbeyBtn')) { abbeyMode = !abbeyMode; sync(false); }
+  else if (e.target.closest('#wagonSkip')) dispatch({ type: 'wagon', skip: true });
+};
 function renderPick() {
   const el = $('#pick');
+  renderExtra();
   if (state.phase !== 'meeple' || !canAct()) { el.innerHTML = ''; return; }
   const P0 = state.players[state.cur], ks = availKinds(), sel = selKind(), ab = R.myAbbot(state);
   el.innerHTML = ks.map(k => `<button data-kind="${k}" class="${k === sel ? 'on' : ''}">${kindSVG(P0.color, k)}<span>${KIND_NAME[k]}<small>${KIND_NOTE[k](P0)}</small></span></button>`).join('') +
     (ab ? `<button data-abbot="1" class="abbotBtn">${kindSVG(P0.color, 'abbot')}<span>Retirar el abad<small>cobrás ${R.abbotValue(state)} y termina el turno</small></span></button>` : '');
 }
 // seguidores de cada jugador: los que tiene en la mano (llenos) y los que están en el tablero (huecos), y qué rol cumple cada uno
-const ROLE_PL = { Ladrón: 'ladrones', Caballero: 'caballeros', Monje: 'monjes', Granjero: 'granjeros', Abad: 'abades', Constructor: 'constructores', Cerdo: 'cerdos' };
+const ROLE_PL = { Ladrón: 'ladrones', Caballero: 'caballeros', Monje: 'monjes', Granjero: 'granjeros', Abad: 'abades', Constructor: 'constructores', Cerdo: 'cerdos', Alcalde: 'alcaldes', Carreta: 'carretas', Granero: 'graneros' };
 const meepleIcon = (c, { off = false, size = 15, lying = false } = {}) =>
   `<svg viewBox="-4 -2 108 104" width="${size}" height="${size}" class="mi${lying ? ' lying' : ''}"><path d="${MEEPLE_D2}" fill="${off ? 'none' : c}" stroke="${off ? lighten(c) : c === '#2a2a30' ? '#8d8d99' : '#0005'}" stroke-width="${off ? 7 : 4}" opacity="${off ? 0.6 : 1}"/></svg>`;
 function followersHTML(p, i) {
   const onBoard = state.meeples.filter(m => m.pl === i), kindOf = m => m.kind || (m.big ? 'big' : 'normal');
   const used = onBoard.filter(m => kindOf(m) === 'normal').length;
   const hand = Array.from({ length: 7 }, (_, k) => meepleIcon(p.color, { off: k >= 7 - used })).join('');
-  const extra = [['big', 'Seguidor grande', 21], ['abbot', 'Abad', 17], ['builder', 'Constructor', 15], ['pig', 'Cerdo', 15]]
+  const extra = [['big', 'Seguidor grande', 21], ['abbot', 'Abad', 17], ['mayor', 'Alcalde', 15], ['wagon', 'Carreta', 15], ['builder', 'Constructor', 15], ['pig', 'Cerdo', 15], ['barn', 'Granero', 15]]
     .filter(([k]) => (p[k === 'big' ? 'big' : k] || 0) + onBoard.filter(m => kindOf(m) === k).length > 0)
     .map(([k, t, sz]) => `<span class="bigp${p[k] > 0 ? '' : ' offk'}" title="${t}${p[k] > 0 ? '' : ' (en el tablero)'}">${k === 'big' ? meepleIcon(p.color, { off: p.big <= 0, size: sz }) : kindSVG(p.color, k, sz)}</span>`).join('');
   const roles = {};
   for (const m of onBoard) {
     const k = kindOf(m), tl = state.board[R.key(m.x, m.y)];
-    const r = k === 'abbot' ? 'Abad' : k === 'builder' ? 'Constructor' : k === 'pig' ? 'Cerdo' : ROLE[R.DEFS[tl.id].feats[m.li].t];
+    const r = { abbot: 'Abad', builder: 'Constructor', pig: 'Cerdo', mayor: 'Alcalde', wagon: 'Carreta', barn: 'Granero' }[k] || ROLE[R.DEFS[tl.id].feats[m.li].t];
     if (r) roles[r] = (roles[r] || 0) + 1;
   }
   const chips = Object.entries(roles).map(([r, n]) => `<span class="rc">${r === 'Cerdo' ? '' : meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] || r.toLowerCase() : r.toLowerCase()}</span>`).join('');
-  return `<div class="pw"><span class="hand">${hand}${extra}</span><span class="cnt">${p.meeples}/7</span></div>${chips ? `<div class="roles">${chips}</div>` : ''}`;
+  const crowns = (state.king?.pl === i ? '<span class="rc crown">👑 Rey</span>' : '') + (state.robber?.pl === i ? '<span class="rc crown">🗡 Ladrón</span>' : '') + (p.abbeyTile > 0 ? '<span class="rc">⛪ abadía</span>' : '');
+  return `<div class="pw"><span class="hand">${hand}${extra}</span><span class="cnt">${p.meeples}/7</span></div>${chips || crowns ? `<div class="roles">${crowns}${chips}</div>` : ''}`;
 }
 function updateHUD() {
   if (!state) return;
@@ -1261,6 +1467,8 @@ function updateHUD() {
   const riverPhase = state.phase === 'place' && state.current && R.DEFS[state.current].river;
   let msg = '';
   if (state.phase === 'over') msg = 'Partida terminada · <a href="#" id="showResults" style="color:var(--gold)">ver resultados</a>';
+  else if (state.phase === 'dragon') { const a = P[R.actor(state)]; msg = `<span class="tag" style="background:#8f1d14">Dragón</span> <b style="color:${lighten(a.color)}">${esc(a.name)}</b> ${canAct() && net.mode ? '(vos) ' : ''}mueve al dragón · quedan ${state.dmove?.left} pasos`; }
+  else if (state.phase === 'wagon') { const a = P[R.actor(state)]; msg = `<b style="color:${lighten(a.color)}">${esc(a.name)}</b> puede mudar su carreta`; }
   else if (!canAct()) msg = `${net.watching ? '<span class="tag" style="background:#6b5638">Mirando</span> ' : ''}<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> está jugando…${net.code ? ` <span class="tag" style="background:#6b5638">Sala ${net.code}</span>` : ''}`;
   else if (state.phase === 'place') msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · colocá la ficha${riverPhase ? ' <span class="tag">Fase del río</span>' : ''}`;
   else msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${R.meepleSpots(state).length ? 'elegí un seguidor y dónde ponerlo, o terminá el turno' : 'terminá el turno'}`;
@@ -1268,7 +1476,8 @@ function updateHUD() {
   $('#left').textContent = `${R.remaining(state)} fichas`;
   const card = $('#tileCard');
   card.style.setProperty('--pc', cur.color);
-  card.dataset.phase = state.phase;
+  card.dataset.phase = state.phase === 'dragon' || state.phase === 'wagon' ? 'meeple' : state.phase;
+  card.classList.toggle('altphase', state.phase === 'dragon' || state.phase === 'wagon');
   if (state.phase === 'place' && state.current) drawPreview(state.current);
   const mine = canAct(), who = `<span class="dot" style="--pc:${cur.color}"></span>`;
   card.classList.toggle('waiting', !mine);
@@ -1277,7 +1486,7 @@ function updateHUD() {
     : mine ? `${who}${net.mode ? 'Tu ficha' : `Ficha de ${esc(cur.name)}`}` : `${who}Ficha de ${esc(cur.name)}`;
   $('#waitInfo').innerHTML = mine ? '' : state.phase === 'place' ? `Esperando a que ${esc(cur.name)} la coloque…` : `Esperando a que ${esc(cur.name)} termine el turno…`;
   $('#bagLeft').textContent = state.phase === 'place' ? `Quedan ${R.remaining(state)} en la bolsa` : '';
-  $('#meepleInfo').innerHTML = state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleSpots(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
+  $('#meepleInfo').innerHTML = state.phase === 'dragon' ? (canAct() ? 'Tocá una de las casillas rojas para mover al dragón. Se come las figuras de esa ficha.' : 'Esperá a que muevan al dragón…') : state.phase === 'wagon' ? (canAct() ? 'Tocá dónde querés mudar la carreta, o no la mudes.' : 'Esperá a que muevan la carreta…') : state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleSpots(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
   $('#tileInfo').innerHTML = state.phase === 'place' && state.current ? tileText(state.current, canAct()) : '';
   showOptInfo();
   $('#log').innerHTML = state.log.slice(-6).map(l => `<div>${esc(l)}</div>`).join('');
@@ -1367,7 +1576,7 @@ $('#closeSetup').onclick = () => { if (state) $('#setup').hidden = true; };
 $('#btnHelp').onclick = () => ($('#help').hidden = false);
 $('#help').onclick = e => { if (e.target.id === 'help' || e.target.dataset.close != null) $('#help').hidden = true; };
 // ============ galería de fichas y ficha explicada ============
-const SETS = [['Juego base', R.BASE], ['El Río', R.RIVER], ['Posadas y Catedrales', R.EXPANSIONS.inns], ['Comerciantes y Constructores', R.EXPANSIONS.traders]];
+const SETS = [['Juego base', R.BASE], ['El Río', R.RIVER], ['Posadas y Catedrales', R.EXPANSIONS.inns], ['Comerciantes y Constructores', R.EXPANSIONS.traders], ['Rey y Ladrón', R.EXPANSIONS.king], ['La Princesa y el Dragón', R.EXPANSIONS.dragon], ['Abadía y Alcalde', [...R.EXPANSIONS.abbey, { ...R.DEFS.AB, count: 1 }]]];
 const setOf = id => SETS.find(([, L]) => L.some(d => d.id === id))?.[0] || '';
 const imgCache = {};
 const tileImg = id => (imgCache[id] ||= tileInfo(id).preview.toDataURL('image/jpeg', 0.75));
@@ -1387,6 +1596,13 @@ function featureLines(id) {
   if (d.spring) out.unshift('<b>Nacimiento del río</b>: es la ficha inicial cuando se juega con el río.');
   if (d.lake) out.unshift('<b>Lago</b>: es la última ficha del río.');
   if (d.bridge) out.push('<b>Puente</b>: el camino cruza sin cortarse.');
+  if (d.volcano) out.unshift('<b>Volcán</b>: al ponerla, el dragón aparece acá. En esta ficha no se puede poner seguidor.');
+  if (d.dragon) out.unshift('<b>Dragón</b>: al ponerla, el dragón se mueve 6 casillas (cada jugador elige un paso, empezando por vos) y se come las figuras de las fichas por las que pasa. No vuelve atrás ni entra donde está el hada.');
+  if (d.portal) out.unshift('<b>Portal mágico</b>: en vez de poner tu seguidor en esta ficha, podés ponerlo en cualquier construcción sin terminar y libre del tablero.');
+  if (d.feats.some(f => f.princess)) out.unshift('<b>Princesa</b>: si esta ficha agranda una ciudad con caballeros, en vez de poner seguidor podés echar a uno de ellos.');
+  if (d.feats.some(f => f.tunnel)) out.push('<b>Túnel</b>: el camino pasa por debajo de la ciudad sin cortarse.');
+  if (d.feats.some(f => f.well)) out.push('<b>Aldea con pozo</b>: el camino sigue para los tres lados, no termina acá.');
+  if (d.abbeyTile) out.unshift('<b>Abadía</b>: cada jugador tiene una. En vez de jugar la ficha que robaste la ponés en un hueco rodeado por las 4 fichas: encaja con todo y cierra los caminos y ciudades que toca.');
   return out;
 }
 function showTileInfo(id) {
@@ -1550,6 +1766,12 @@ function buildRules() {
       '<p><b>Vino, trigo y tela</b>: se las lleva quien cierra la ciudad, aunque no tenga seguidores ahí. Al final, <b>+10</b> al que más tenga de cada una.</p><p><b>Constructor</b>: va en un camino o ciudad donde ya tenés un seguidor. Cada vez que lo agrandás, jugás <b>otro turno</b>.</p><p><b>Cerdo</b>: va en un campo con tu granjero; al final cobrás <b>4 por ciudad</b> en vez de 3.</p>'],
     ['Música', null,
       '<p id="musicCredits">Temas con licencias libres, descargados de chosic.com (lista armada por Patoje para su juego Agartha):</p><ul class="credits">' + TRACKS.map(t => `<li><b>${t.title}</b> · ${t.author} <small>(${t.license})</small></li>`).join('') + '</ul><p><small>Licencias: <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a></small></p>'],
+    ['Rey y Ladrón', ruleCanvas(3, 1, [{ id: 'K1', x: 0, y: 0 }, { id: 'K5', x: 1, y: 0 }, { id: 'K3', x: 2, y: 0 }]),
+      '<p>Quien cierra la <b>ciudad más grande</b> hasta el momento se queda con el <b>Rey</b>; quien cierra el <b>camino más largo</b>, con el <b>Ladrón</b>. Pasan de mano cuando alguien cierra uno más grande.</p><p>Al final, el Rey suma 1 por cada ciudad terminada del tablero y el Ladrón 1 por cada camino terminado.</p>'],
+    ['La Princesa y el Dragón', ruleCanvas(3, 1, [{ id: 'P1', x: 0, y: 0 }, { id: 'P14', x: 1, y: 0 }, { id: 'P11', x: 2, y: 0 }]),
+      '<p><b>Volcán</b>: el dragón aparece ahí. <b>Ficha con dragón</b>: se mueve 6 casillas, un paso por jugador empezando por quien la puso, y se come todas las figuras de las fichas que pisa.</p><p><b>Hada</b>: en vez de poner seguidor, la ponés junto a una figura tuya. La protege del dragón, te da 1 punto al empezar cada turno y 3 cuando esa construcción puntúa.</p><p><b>Princesa</b>: en vez de poner seguidor, echás a un caballero de esa ciudad. <b>Portal mágico</b>: podés poner el seguidor en cualquier lugar libre y sin terminar del tablero.</p>'],
+    ['Abadía y Alcalde', ruleCanvas(3, 1, [{ id: 'AB', x: 0, y: 0 }, { id: 'M1', x: 1, y: 0 }, { id: 'M11', x: 2, y: 0 }]),
+      '<p><b>Abadía</b>: una por jugador. En vez de jugar la ficha robada la ponés en un hueco rodeado por 4 fichas; cierra todo lo que toca y es un monasterio.</p><p><b>Alcalde</b>: solo en ciudades; cuenta 1 por cada escudo. <b>Carreta</b>: en camino, ciudad o monasterio; cuando puntúa se puede mudar a algo sin terminar de al lado.</p><p><b>Granero</b>: en un campo. Los granjeros que haya cobran ya y se van; al final el granero cobra 4 por ciudad completa del campo.</p>'],
     ['Tabla de puntos', null,
       '<p>Cada vez que alguien pasa los 50 puntos recibe una <span class="lap">50</span> y sigue dando vueltas. La tabla está en el panel de la derecha, junto con las fichas que quedan en la bolsa.</p><p><b>Controles:</b> clic en una casilla brillante para colocar · <b>R</b>/<b>Q</b> rotar · <b>WASD</b>, flechas o arrastrar para mover · clic derecho para girar · <b>+</b>/<b>−</b> o rueda para zoom · <b>C</b> ver el tablero · <b>V</b> mirar a los jugadores · <b>Espacio</b> terminar turno.</p>'],
   ];
@@ -1669,7 +1891,7 @@ function hostOnData(conn, m) {
     if (state) updateHUD();
   } else if (m.t === 'action') {
     const seat = net.lobby.findIndex(p => p.id === conn.peer);
-    if (!state || seat !== state.cur || state.phase === 'over' || m.a?.type === 'timeout') return;
+    if (!state || seat !== R.actor(state) || state.phase === 'over' || m.a?.type === 'timeout') return;
     applyHere(m.a);
   }
 }
@@ -1983,6 +2205,7 @@ renderer.setAnimationLoop(() => {
   moveWASD(dt);
   controls.update();
   updateLife(dt, time);
+  updateCreatures(dt, time);
   sun.target.position.copy(controls.target);
   sun.position.copy(controls.target).add(_p.set(3, 18, 2));
 
@@ -1999,7 +2222,7 @@ renderer.setAnimationLoop(() => {
     ghost.rotation.y += (goal - ghost.rotation.y) * Math.min(1, dt * 14);
   } else ghost.rotation.y = -rotTurns * Math.PI / 2;
   for (const o of optGroup.children) {
-    const on = o.userData.li === hoverOpt;
+    const on = o.userData.hit.userData === hoverOpt;
     o.userData.pawn.userData.mat.opacity = on ? 1 : 0.5 + Math.sin(time * 4) * 0.1;
     o.userData.ring.scale.setScalar(on ? 1.25 : 1 + Math.sin(time * 4) * 0.06);
   }

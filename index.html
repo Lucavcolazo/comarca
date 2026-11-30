@@ -221,6 +221,11 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 #touchBar[hidden]{display:none}
 #touchBar button{min-width:52px;height:46px;font-size:18px}
 #touchBar .ok{background:var(--gold);color:#2a1d0c;font-weight:700;padding:0 18px;font-size:15px}
+#tileCard.altphase .mrow{display:none}
+#extraAct:empty{display:none}
+#extraAct button{justify-content:center;padding:8px 10px}
+#extraAct button.on{border-color:#b07cff;background:rgba(176,124,255,.2)}
+.rc.crown{background:rgba(201,162,39,.25);color:#ffe7a3}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 </style>
 </head>
@@ -282,6 +287,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <div id="bagLeft"></div>
     <div id="meepleInfo"></div>
     <div id="pick" class="pick"></div>
+    <div id="extraAct" class="pick"></div>
     <div id="roleInfo"></div>
     <div class="row mrow"><button id="undo" title="Deshacer (Z)">Deshacer</button></div>
     <div class="row mrow"><button id="skip" title="Espacio">Terminar turno</button></div>
@@ -328,6 +334,9 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <div id="pace" class="seg"><button data-t="0" class="on">Sin reloj</button><button data-t="30">30 s</button><button data-t="60">1 min</button><button data-t="120">2 min</button><button data-t="300">5 min</button></div>
     <div class="lbl">Expansiones</div>
     <label class="opt"><input type="checkbox" data-exp="inns"><span>Posadas y Catedrales<small>18 fichas. Posada: el camino cerrado vale 2 por ficha, pero 0 si queda abierto al final. Catedral: la ciudad cerrada vale 3 por ficha, pero 0 si queda abierta.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="king"><span>Rey y Ladrón<small>5 fichas. Premio para quien cierre la ciudad más grande (Rey) y el camino más largo (Ladrón): al final suman 1 por cada ciudad o camino terminado.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="dragon"><span>La Princesa y el Dragón<small>30 fichas. El dragón sale del volcán y se come las figuras; el hada las protege; la princesa echa caballeros; los portales dejan poner un seguidor en cualquier lugar.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="abbey"><span>Abadía y Alcalde<small>12 fichas, una abadía por jugador para tapar huecos, alcalde (vale por los escudos), carreta (se muda al puntuar) y granero (cobra los campos).</small></span></label>
     <label class="opt"><input type="checkbox" data-exp="traders"><span>Comerciantes y Constructores<small>24 fichas con vino, trigo y tela: se las lleva quien cierra la ciudad y el que más tiene de cada una suma 10 al final. Constructor: turno doble. Cerdo: tu granjero cobra 4 por ciudad.</small></span></label>
     <div class="lbl">Opciones</div>
     <label class="opt"><input type="checkbox" id="optRiver" checked><span>Empezar con el río<small>Primero se juegan las 12 fichas del río y después el resto.</small></span></label>
@@ -373,6 +382,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=19"></script>
+<script type="module" src="./main.js?v=20"></script>
 </body>
 </html>

@@ -141,11 +141,70 @@ const EXP_TRADERS = [
   def('TX', 1, [c(fl(N, W), vi), c(fl(E, S)), f([], [0, 1])], { name: 'Vino: dos ciudades en diagonal con campo interior' }),
 ];
 
-export const EXPANSIONS = { inns: EXP_INNS, traders: EXP_TRADERS };
+// ---------- Fichas de expansiones tomadas de JCloisterZone (github.com/farin/JCloisterZone-Client, edición C3) ----------
+// Rey y Ladrón (5): premios a la ciudad y el camino más grandes
+const EXP_KING = [
+  def('K1', 1, [{"t": "monastery", "pos": [0.5, 0.6]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [3, 5, 6, 8, 9, 11, 4, 7, 10], "adj": [1]}], {"name": "Monasterio y ciudad"}), // KR/LC
+  def('K2', 1, [{"t": "garden"}, {"t": "road", "s": [10]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [11], "adj": [2]}, {"t": "field", "s": [3, 5, 6, 8, 9, 4, 7], "adj": [2]}], {"name": "Ciudad y camino hasta la puerta, con jardín"}), // KR/RCG
+  def('K3', 1, [{"t": "road", "s": [10]}, {"t": "road", "s": [7, 4]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [11], "adj": [2]}, {"t": "field", "s": [3, 8, 9], "adj": [2]}, {"t": "field", "s": [6, 5]}], {"name": "Ciudad, camino a la puerta y curva"}), // KR/CRrR
+  def('K4', 1, [{"t": "road", "s": [7]}, {"t": "road", "s": [4]}, {"t": "city", "s": [0, 1, 2, 9, 10, 11]}, {"t": "field", "s": [8], "adj": [2]}, {"t": "field", "s": [6], "adj": [2]}, {"t": "field", "s": [5], "adj": [2]}, {"t": "field", "s": [3], "adj": [2]}], {"name": "Ciudad en esquina con dos caminos a las puertas"}), // KR/CcRR!
+  def('K5', 1, [{"t": "city", "s": [9, 10, 11, 3, 4, 5]}, {"t": "city", "s": [0, 1, 2, 6, 7, 8]}, {"t": "field", "s": [], "adj": [0, 1]}, {"t": "field", "s": [], "adj": [0, 1]}], {"name": "Dos ciudades cruzadas con dos campos", "patches": [[0.78, 0.22, 0.12], [0.22, 0.78, 0.12]]}), // KR/CCcc
+];
+// La Princesa y el Dragón (30): volcanes, dragón, princesa, hada y portales mágicos
+const EXP_DRAGON = [
+  def('P1', 1, [{"t": "field", "s": [0, 2, 3, 5, 6, 8, 9, 11, 1, 4, 7, 10]}], {"volcano": true, "name": "Volcán"}), // DG/F.v
+  def('P2', 1, [{"t": "road", "s": [1, 10]}, {"t": "road", "s": [7, 4]}, {"t": "field", "s": [0, 11]}, {"t": "field", "s": [6, 5]}, {"t": "field", "s": [2, 3, 8, 9]}], {"portal": true, "name": "Portal mágico y dos curvas"}), // DG/RrRr.g
+  def('P3', 1, [{"t": "road", "s": [7]}, {"t": "field", "s": [0, 2, 3, 5, 6, 8, 9, 11, 1, 4, 10]}], {"volcano": true, "name": "Volcán y camino"}), // DG/R.v
+  def('P4', 1, [{"t": "garden"}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [3, 5, 6, 8, 9, 11, 4, 7, 10], "adj": [1]}], {"dragon": true, "name": "Dragón: ciudad en un lado con jardín"}), // DG/C.dG
+  def('P5', 1, [{"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [3, 5, 6, 8, 9, 11, 4, 7, 10], "adj": [0]}], {"volcano": true, "name": "Volcán y ciudad"}), // DG/C.v
+  def('P6', 1, [{"t": "monastery"}, {"t": "road", "s": [4]}, {"t": "road", "s": [7]}, {"t": "road", "s": [10]}, {"t": "field", "s": [11, 0, 2, 3, 1]}, {"t": "field", "s": [5, 6]}, {"t": "field", "s": [9, 8]}], {"dragon": true, "name": "Dragón: monasterio con tres caminos"}), // DG/LRRR.d
+  def('P7', 1, [{"t": "road", "s": [4]}, {"t": "road", "s": [7]}, {"t": "road", "s": [10]}, {"t": "field", "s": [11, 0, 2, 3, 1]}, {"t": "field", "s": [5, 6]}, {"t": "field", "s": [8, 9]}], {"dragon": true, "name": "Dragón: cruce de tres"}), // DG/RRR.d
+  def('P8', 1, [{"t": "road", "s": [4]}, {"t": "road", "s": [7]}, {"t": "road", "s": [10]}, {"t": "field", "s": [11, 0, 2, 3, 1]}, {"t": "field", "s": [5, 6]}, {"t": "field", "s": [8, 9]}], {"portal": true, "name": "Portal mágico: cruce de tres"}), // DG/RRR.g
+  def('P9', 1, [{"t": "road", "s": [4]}, {"t": "road", "s": [7]}, {"t": "road", "s": [10]}, {"t": "city", "s": [0, 1, 2], "princess": 1}, {"t": "field", "s": [11, 3], "adj": [3]}, {"t": "field", "s": [9, 8]}, {"t": "field", "s": [5, 6]}], {"name": "Princesa: ciudad y cruce de tres"}), // DG/CRRR.p
+  def('P10', 1, [{"t": "city", "s": [0, 1, 2], "princess": 1}, {"t": "city", "s": [3, 4, 5, 6, 7, 8], "shield": 1}, {"t": "field", "s": [9, 11, 10], "adj": [0]}, {"t": "field", "s": [], "adj": [0, 1]}], {"name": "Princesa: dos ciudades con campo interior", "patches": [[0.42, 0.6, 0.1]]}), // DG/CCc+.p
+  def('P11', 1, [{"t": "city", "s": [0, 1, 2, 3, 4, 5, 9, 10, 11], "princess": 1}, {"t": "field", "s": [6, 8, 7], "adj": [0]}], {"name": "Princesa: ciudad en tres lados"}), // DG/Ccc.p
+  def('P12', 1, [{"t": "city", "s": [0, 1, 2, 3, 4, 5, 9, 10, 11], "shield": 1}, {"t": "field", "s": [6, 8, 7], "adj": [0]}], {"portal": true, "name": "Portal mágico: ciudad en tres lados con escudo"}), // DG/Ccc+.g
+  def('P13', 1, [{"t": "monastery", "pos": [0.5, 0.62]}, {"t": "city", "s": [0, 1, 2, 3, 4, 5, 9, 10, 11]}, {"t": "field", "s": [6, 8, 7], "adj": [1]}], {"dragon": true, "name": "Dragón: monasterio en ciudad de tres lados"}), // DG/LCcc.d
+  def('P14', 2, [{"t": "road", "s": [10, 7]}, {"t": "field", "s": [11, 0, 2, 3, 5, 6, 1, 4]}, {"t": "field", "s": [8, 9]}], {"dragon": true, "name": "Dragón: camino en curva"}), // DG/Rr.d
+  def('P15', 1, [{"t": "road", "s": [10, 7]}, {"t": "field", "s": [11, 0, 2, 3, 5, 6, 1, 4]}, {"t": "field", "s": [8, 9]}], {"volcano": true, "name": "Volcán y curva"}), // DG/Rr.v
+  def('P16', 1, [{"t": "road", "s": [10, 4]}, {"t": "field", "s": [11, 0, 2, 3, 1]}, {"t": "field", "s": [9, 6, 8, 5, 7]}], {"dragon": true, "name": "Dragón: camino recto"}), // DG/RFr.d
+  def('P17', 1, [{"t": "road", "s": [10, 4]}, {"t": "field", "s": [11, 0, 2, 3, 1]}, {"t": "field", "s": [9, 6, 8, 5, 7]}], {"volcano": true, "name": "Volcán y camino recto"}), // DG/RFr.v
+  def('P18', 1, [{"t": "city", "s": [0, 1, 2, 9, 10, 11], "princess": 1}, {"t": "field", "s": [3, 5, 4], "adj": [0]}, {"t": "field", "s": [6, 8, 7], "adj": [0]}], {"name": "Princesa: ciudad en esquina con campos separados"}), // DG/Cc!.p
+  def('P19', 1, [{"t": "city", "s": [0, 1, 2, 9, 10, 11]}, {"t": "field", "s": [6, 8, 3, 5, 4, 7], "adj": [0]}], {"dragon": true, "name": "Dragón: ciudad en esquina"}), // DG/Cc.d
+  def('P20', 1, [{"t": "garden"}, {"t": "city", "s": [0, 1, 2, 9, 10, 11], "princess": 1}, {"t": "field", "s": [6, 8, 3, 5, 4, 7], "adj": [1]}], {"name": "Princesa: ciudad en esquina con jardín"}), // DG/Cc.pG
+  def('P21', 1, [{"t": "city", "s": [3, 4, 5]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [9, 11, 6, 8, 7, 10], "adj": [0, 1]}], {"volcano": true, "name": "Volcán y dos ciudades"}), // DG/CC.v
+  def('P22', 1, [{"t": "city", "s": [9, 10, 11, 3, 4, 5], "shield": 1}, {"t": "field", "s": [0, 2, 1], "adj": [0]}, {"t": "field", "s": [6, 8, 7], "adj": [0]}], {"dragon": true, "name": "Dragón: ciudad que cruza con escudo"}), // DG/CFc+.d
+  def('P23', 1, [{"t": "road", "s": [4, 7]}, {"t": "city", "s": [0, 1, 2, 9, 10, 11], "princess": 1}, {"t": "field", "s": [3, 8], "adj": [1]}, {"t": "field", "s": [5, 6]}], {"name": "Princesa: ciudad en esquina y curva"}), // DG/CcRr.p
+  def('P24', 1, [{"t": "road", "s": [4, 7]}, {"t": "city", "s": [0, 1, 2, 9, 10, 11]}, {"t": "field", "s": [3, 8], "adj": [1]}, {"t": "field", "s": [5, 6]}], {"portal": true, "name": "Portal mágico: ciudad en esquina y curva"}), // DG/CcRr.g
+  def('P25', 1, [{"t": "city", "s": [3, 4, 5, 9, 10, 11]}, {"t": "road", "s": [1, 7], "tunnel": 1}, {"t": "field", "s": [0, 2], "adj": [0]}, {"t": "field", "s": [6, 8], "adj": [0]}], {"dragon": true, "name": "Dragón: ciudad que cruza y túnel"}), // DG/CRcr.d
+  def('P26', 1, [{"t": "road", "s": [7, 10]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [11, 3, 5, 6, 4], "adj": [1]}, {"t": "field", "s": [9, 8]}], {"dragon": true, "name": "Dragón: ciudad y curva"}), // DG/RrC.d
+  def('P27', 1, [{"t": "road", "s": [7, 10]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [11, 3, 5, 6, 4], "adj": [1]}, {"t": "field", "s": [9, 8]}], {"portal": true, "name": "Portal mágico: ciudad y curva"}), // DG/RrC.g
+  def('P28', 1, [{"t": "road", "s": [4, 7]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [3, 9, 11, 8, 10], "adj": [1]}, {"t": "field", "s": [5, 6]}], {"dragon": true, "name": "Dragón: ciudad y curva a la derecha"}), // DG/CRr.d
+  def('P29', 1, [{"t": "road", "s": [4, 7]}, {"t": "city", "s": [0, 1, 2]}, {"t": "field", "s": [3, 9, 11, 8, 10], "adj": [1]}, {"t": "field", "s": [5, 6]}], {"portal": true, "name": "Portal mágico: ciudad y curva a la derecha"}), // DG/CRr.g
+];
+// Abadía y Alcalde (12 + una abadía por jugador): alcalde, carreta y granero
+const EXP_ABBEY = [
+  def('M1', 1, [{"t": "city", "s": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "shield": 2}], {"name": "Ciudad completa con dos escudos"}), // AM/C++
+  def('M2', 1, [{"t": "city", "s": [0, 1, 2, 6, 7, 8], "shield": 1}, {"t": "city", "s": [9, 10, 11, 3, 4, 5]}, {"t": "field", "s": [], "adj": [0, 1]}, {"t": "field", "s": [], "adj": [0, 1]}], {"name": "Dos ciudades cruzadas con escudo", "patches": [[0.78, 0.22, 0.12], [0.22, 0.78, 0.12]]}), // AM/CCcc+
+  def('M3', 1, [{"t": "city", "s": [0, 1, 2], "shield": 1}, {"t": "city", "s": [9, 10, 11, 3, 4, 5]}, {"t": "field", "s": [], "adj": [0, 1]}, {"t": "field", "s": [6, 8, 7], "adj": [0, 1]}], {"name": "Ciudad con escudo y ciudad que cruza", "patches": [[0.5, 0.31, 0.08]]}), // AM/CCc+
+  def('M4', 1, [{"t": "city", "s": [0, 1, 2]}, {"t": "city", "s": [9, 10, 11]}, {"t": "road", "s": [4]}, {"t": "road", "s": [7]}, {"t": "field", "s": [3], "adj": [0]}, {"t": "field", "s": [8], "adj": [1]}, {"t": "field", "s": [5, 6], "adj": [0, 1]}], {"name": "Dos ciudades y dos caminos a las puertas"}), // AM/CCRR
+  def('M5', 1, [{"t": "monastery"}, {"t": "road", "s": [1]}, {"t": "road", "s": [10]}, {"t": "road", "s": [7]}, {"t": "road", "s": [4]}, {"t": "field", "s": [11, 0]}, {"t": "field", "s": [2, 3]}, {"t": "field", "s": [5, 6]}, {"t": "field", "s": [8, 9]}], {"name": "Monasterio con cuatro caminos"}), // AM/LRRRR
+  def('M6', 1, [{"t": "city", "s": [0, 1, 2]}, {"t": "road", "s": [10]}, {"t": "field", "s": [11], "adj": [0]}, {"t": "field", "s": [3, 5, 6, 8, 9, 4, 7], "adj": [0]}], {"name": "Ciudad y camino hasta la puerta"}), // AM/RC
+  def('M7', 1, [{"t": "city", "s": [0, 1, 2]}, {"t": "road", "s": [7, 4]}, {"t": "field", "s": [9, 11, 8, 10], "adj": [0]}, {"t": "field", "s": [3], "adj": [0]}, {"t": "field", "s": [5, 6]}], {"name": "Ciudad y curva"}), // AM/CRr
+  def('M8', 1, [{"t": "city", "s": [0, 1, 2]}, {"t": "road", "s": [10, 7]}, {"t": "field", "s": [3, 5, 6, 4], "adj": [0]}, {"t": "field", "s": [11], "adj": [0]}, {"t": "field", "s": [8, 9]}], {"name": "Ciudad y curva a la izquierda"}), // AM/RrC
+  def('M9', 1, [{"t": "city", "s": [9, 10, 11], "shield": 1}, {"t": "field", "s": [0, 2, 1], "adj": [0]}, {"t": "field", "s": [3, 5, 4], "adj": [0]}, {"t": "field", "s": [6, 8, 7], "adj": [0]}], {"name": "Ciudad con escudo y tres campos"}), // AM/C!+
+  def('M10', 1, [{"t": "garden"}, {"t": "road", "s": [7]}, {"t": "field", "s": [0, 2, 3, 5, 6, 8, 9, 11, 1, 4, 10]}], {"name": "Camino sin salida con jardín"}), // AM/RG
+  def('M11', 1, [{"t": "road", "s": [1, 10, 4], "well": 1}, {"t": "field", "s": [11, 0]}, {"t": "field", "s": [2, 3]}, {"t": "field", "s": [5, 6, 8, 9, 7]}], {"name": "Aldea con pozo: tres caminos que siguen"}), // AM/Rrr
+  def('M12', 1, [{"t": "city", "s": [9, 10, 11, 3, 4, 5], "shield": 1}, {"t": "road", "s": [1, 7], "tunnel": 1}, {"t": "field", "s": [6, 8], "adj": [0]}, {"t": "field", "s": [0], "adj": [0]}, {"t": "field", "s": [2], "adj": [0]}], {"name": "Ciudad que cruza con escudo y túnel"}), // AM/CRcr+
+];
+// La abadía: se pone en un hueco rodeado por 4 fichas y cierra todo lo que toca
+export const ABBEY = def('AB', 0, [{ t: 'monastery' }, { t: 'wall', s: ALL }], { name: 'Abadía', abbeyTile: true });
+
+export const EXPANSIONS = { inns: EXP_INNS, traders: EXP_TRADERS, king: EXP_KING, dragon: EXP_DRAGON, abbey: EXP_ABBEY };
 export const GOODS = ['vino', 'trigo', 'tela'];
 
 export const DEFS = {};
-for (const d of [...BASE, ...RIVER, ...EXP_INNS, ...EXP_TRADERS]) DEFS[d.id] = d;
+for (const d of [...BASE, ...RIVER, ...EXP_INNS, ...EXP_TRADERS, ...EXP_KING, ...EXP_DRAGON, ...EXP_ABBEY, ABBEY]) DEFS[d.id] = d;
 
 // ---------- utilidades ----------
 function rand(st) {
@@ -174,7 +233,7 @@ function union(st, a, b) {
   for (const t of B.tiles) if (!A.tiles.includes(t)) A.tiles.push(t);
   A.open += B.open; A.shields += B.shields; A.adj.push(...B.adj);
   A.done = A.done || B.done;
-  A.inn = A.inn || B.inn; A.cathedral = A.cathedral || B.cathedral;
+  A.inn = A.inn || B.inn; A.cathedral = A.cathedral || B.cathedral; A.barn = A.barn ?? B.barn;
   for (const g in B.goods) A.goods[g] = (A.goods[g] || 0) + B.goods[g];
   B.goods = {};
   B.tiles = []; B.adj = [];
@@ -235,18 +294,38 @@ export function legalSpots(st, id) {
   return out;
 }
 
+// huecos rodeados por las 4 fichas (para la abadía)
+export function abbeySpots(st) {
+  if (st.river || st.phase !== 'place' || !(st.players[st.cur].abbeyTile > 0)) return [];
+  const out = [], seen = new Set();
+  for (const k in st.board) {
+    const t = st.board[k];
+    for (const [dx, dy] of DIRS) {
+      const x = t.x + dx, y = t.y + dy, kk = key(x, y);
+      if (st.board[kk] || seen.has(kk)) continue;
+      seen.add(kk);
+      if (DIRS.every(([ex, ey]) => st.board[key(x + ex, y + ey)])) out.push({ x, y });
+    }
+  }
+  return out;
+}
 function placeRaw(st, id, x, y, rot) {
   const d = DEFS[id], k = key(x, y), base = st.feats.length;
   d.feats.forEach((ft, i) => st.feats.push({
     p: base + i, t: ft.t, tiles: [k],
     open: (ft.t === 'city' || ft.t === 'road' || ft.t === 'river') ? ft.sides.length : 0,
-    shields: ft.shield ? 1 : 0, adj: (ft.adj || []).map(j => base + j), done: false,
+    shields: ft.shield || 0, adj: (ft.adj || []).map(j => base + j), done: false,
     inn: !!ft.inn, cathedral: !!ft.cathedral, goods: ft.good ? { [ft.good]: 1 } : {},
   }));
   st.board[k] = { id, rot, base, x, y };
   for (let s = 0; s < 4; s++) {
     const nb = st.board[key(x + DIRS[s][0], y + DIRS[s][1])];
     if (!nb) continue;
+    if (d.abbeyTile || DEFS[nb.id].abbeyTile) {
+      const other = d.abbeyTile ? nb : null;
+      if (other) { const fi = find(st, other.base + featAt(other.id, other.rot, ((s + 2) % 4) * 3 + 1)), g = st.feats[fi]; if (g.t === 'city' || g.t === 'road') g.open -= 1; }
+      continue;
+    }
     for (let kk = 0; kk < 3; kk++) {
       const a = base + featAt(id, rot, s * 3 + kk);
       const b = nb.base + featAt(nb.id, nb.rot, ((s + 2) % 4) * 3 + 2 - kk);
@@ -280,55 +359,114 @@ function drawNext(st) {
 export function remaining(st) { return st.deck.length + st.riverDeck.length + (st.current ? 1 : 0); }
 
 // ---------- seguidores y puntuación ----------
-// Tipos de figura: seguidor, seguidor grande (cuenta 2), abad (monasterios y jardines),
-// constructor (turno doble) y cerdo (el granjero cobra 4 por ciudad). Constructor y cerdo no cuentan para la mayoría.
-export const KINDS = ['normal', 'big', 'abbot', 'builder', 'pig'];
-const STRENGTH = { normal: 1, big: 2, abbot: 1, builder: 0, pig: 0 };
-const SUPPLY = { normal: 'meeples', big: 'big', abbot: 'abbot', builder: 'builder', pig: 'pig' };
+// Figuras: seguidor, seguidor grande (cuenta 2), abad (monasterios y jardines), alcalde (ciudades; cuenta 1 por escudo),
+// carreta (camino, ciudad o monasterio; al puntuar puede mudarse), constructor (turno doble), cerdo (granjero cobra 4)
+// y granero (en un campo: cobra a los granjeros ahí y al final da 4 por ciudad). Constructor, cerdo y granero no cuentan para la mayoría.
+export const KINDS = ['normal', 'big', 'abbot', 'mayor', 'wagon', 'builder', 'pig', 'barn'];
+const STRENGTH = { normal: 1, big: 2, abbot: 1, mayor: 1, wagon: 1, builder: 0, pig: 0, barn: 0 };
+const SUPPLY = { normal: 'meeples', big: 'big', abbot: 'abbot', mayor: 'mayor', wagon: 'wagon', builder: 'builder', pig: 'pig', barn: 'barn' };
 export const supplyOf = (P, k) => P[SUPPLY[k]] || 0;
-const kindOf = m => m.kind || (m.big ? 'big' : 'normal');
+export const kindOf = m => m.kind || (m.big ? 'big' : 'normal');
 const isFollower = m => STRENGTH[kindOf(m)] > 0;
+const strength = (st, m) => kindOf(m) === 'mayor' ? st.feats[find(st, m.fid)].shields : STRENGTH[kindOf(m)];
+const has = (st, e) => !!(st.opts.exp && st.opts.exp.includes(e));
+/** De quién es la jugada ahora (el dragón y la carreta pueden pedirle algo a otro jugador). */
+export function actor(st) {
+  if (st.phase === 'dragon' && st.dmove) return st.dmove.mover;
+  if (st.phase === 'wagon' && st.wagons && st.wagons.length) return st.wagons[0].pl;
+  return st.cur;
+}
 
-/** Lugares de la ficha recién puesta donde el jugador actual puede poner cada tipo de figura. */
+function openFeature(st, root) { const g = st.feats[root]; return !g.done && (g.t === 'field' || ((g.t === 'city' || g.t === 'road') ? g.open > 0 : true)); }
+function kindsFor(st, ft, here, me, P) {
+  let kinds;
+  if (here.length) {
+    // ya ocupado: constructor (camino/ciudad), cerdo o granero (campo), si corresponde
+    const mine = here.some(m => m.pl === me && ['normal', 'big', 'mayor', 'wagon'].includes(kindOf(m)));
+    kinds = [];
+    if ((ft.t === 'city' || ft.t === 'road') && mine && !here.some(m => m.pl === me && kindOf(m) === 'builder')) kinds.push('builder');
+    if (ft.t === 'field' && mine && !here.some(m => m.pl === me && kindOf(m) === 'pig')) kinds.push('pig');
+    if (ft.t === 'field' && !here.some(m => kindOf(m) === 'barn')) kinds.push('barn');
+  } else if (ft.t === 'city') kinds = ['normal', 'big', 'mayor', 'wagon'];
+  else if (ft.t === 'road') kinds = ['normal', 'big', 'wagon'];
+  else if (ft.t === 'field') kinds = st.opts.farmers ? ['normal', 'big', 'barn'] : ['barn'];
+  else if (ft.t === 'monastery') kinds = ['normal', 'big', 'abbot', 'wagon'];
+  else if (ft.t === 'garden') kinds = ['abbot'];
+  else kinds = [];
+  return kinds.filter(k => supplyOf(P, k) > 0);
+}
+/** Lugares donde el jugador actual puede poner cada figura: en la ficha recién puesta (o en todo el tablero con un portal mágico). */
 export function meepleSpots(st) {
   if (st.phase !== 'meeple' || !st.last) return [];
   const P = st.players[st.cur], me = st.cur;
-  const t = st.board[key(st.last.x, st.last.y)];
+  const t = st.board[key(st.last.x, st.last.y)], d = DEFS[t.id];
   const out = [];
-  DEFS[t.id].feats.forEach((ft, i) => {
-    if (ft.t === 'river') return;
-    const root = find(st, t.base + i);
+  const scan = (tt, portal) => DEFS[tt.id].feats.forEach((ft, i) => {
+    if (ft.t === 'river' || ft.t === 'wall') return;
+    if (st.dragon && st.dragon.x === tt.x && st.dragon.y === tt.y) return; // nadie se para donde está el dragón
+    const root = find(st, tt.base + i);
+    if (portal && !openFeature(st, root)) return;
     const here = st.meeples.filter(m => find(st, m.fid) === root);
-    let kinds;
-    if (here.length) {
-      // ya ocupado: solo constructor (camino o ciudad) o cerdo (campo), donde tengas un seguidor tuyo
-      const mine = here.some(m => m.pl === me && (kindOf(m) === 'normal' || kindOf(m) === 'big'));
-      const helper = ft.t === 'city' || ft.t === 'road' ? 'builder' : ft.t === 'field' ? 'pig' : null;
-      kinds = mine && helper && !here.some(m => m.pl === me && kindOf(m) === helper) ? [helper] : [];
-    } else if (ft.t === 'city' || ft.t === 'road') kinds = ['normal', 'big'];
-    else if (ft.t === 'field') kinds = st.opts.farmers ? ['normal', 'big'] : [];
-    else if (ft.t === 'monastery') kinds = ['normal', 'big', 'abbot'];
-    else if (ft.t === 'garden') kinds = ['abbot'];
-    else kinds = [];
-    kinds = kinds.filter(k => supplyOf(P, k) > 0);
-    if (kinds.length) out.push({ li: i, kinds });
+    if (portal && here.length) return;
+    if (ft.t === 'field' && st.feats[root].barn != null && !here.length) { if (supplyOf(P, 'barn') <= 0) return; }
+    let kinds = kindsFor(st, ft, here, me, P);
+    if (ft.t === 'field' && st.feats[root].barn != null) kinds = kinds.filter(k => k !== 'normal' && k !== 'big' && k !== 'barn');
+    if (portal) kinds = kinds.filter(k => ['normal', 'big', 'abbot', 'mayor', 'wagon'].includes(k));
+    if (kinds.length) out.push({ x: tt.x, y: tt.y, li: i, kinds, portal: !!portal && (tt.x !== t.x || tt.y !== t.y) });
   });
+  if (!d.volcano) scan(t, false);
+  if (d.portal) for (const k in st.board) { const tt = st.board[k]; if (tt !== t) scan(tt, true); }
   return out;
 }
-/** Índices de la ficha donde puede ir una figura del tipo `kind` (por defecto, un seguidor común). */
-export function meepleOptions(st, kind = 'normal') { return meepleSpots(st).filter(s => s.kinds.includes(kind)).map(s => s.li); }
+/** Lugares donde puede ir una figura del tipo `kind`. */
+export function meepleOptions(st, kind = 'normal') { return meepleSpots(st).filter(s => s.kinds.includes(kind)); }
 export const myAbbot = st => st.phase === 'meeple' && st.meeples.find(m => m.pl === st.cur && kindOf(m) === 'abbot');
-/** Lo que valdría retirar ahora el abad del jugador actual. */
 export function abbotValue(st) {
   const a = myAbbot(st); if (!a) return 0;
   const g = st.feats[find(st, a.fid)], tt = st.board[g.tiles[0]];
   return countAround(st, tt.x, tt.y);
 }
+/** Princesa: caballeros que se pueden echar de la ciudad de la ficha recién puesta. */
+export function princessTargets(st) {
+  if (st.phase !== 'meeple' || !st.last) return [];
+  const t = st.board[key(st.last.x, st.last.y)];
+  const roots = new Set(DEFS[t.id].feats.map((ft, i) => (ft.princess ? find(st, t.base + i) : -1)).filter(r => r >= 0));
+  return st.meeples.filter(m => roots.has(find(st, m.fid)) && isFollower(m));
+}
+/** Hada: tus figuras en el tablero junto a las que la podés mover. */
+export function fairyTargets(st) {
+  if (st.phase !== 'meeple' || !has(st, 'dragon')) return [];
+  return st.meeples.filter(m => m.pl === st.cur && (!st.fairy || st.fairy.id !== m.id));
+}
+/** Dragón: casillas a las que puede ir en este paso. */
+export function dragonMoves(st) {
+  if (st.phase !== 'dragon' || !st.dragon || !st.dmove) return [];
+  return DIRS.map(([dx, dy]) => ({ x: st.dragon.x + dx, y: st.dragon.y + dy })).filter(p => st.board[key(p.x, p.y)] && !st.dmove.visited.includes(key(p.x, p.y)) && !(st.fairy && st.fairy.x === p.x && st.fairy.y === p.y));
+}
+/** Carreta: adónde se puede mudar la carreta que está esperando. */
+export function wagonTargets(st) {
+  if (st.phase !== 'wagon' || !st.wagons?.length) return [];
+  const w = st.wagons[0], out = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const tt = st.board[key(w.x + dx, w.y + dy)]; if (!tt) continue;
+    DEFS[tt.id].feats.forEach((ft, i) => {
+      if (!['road', 'city', 'monastery'].includes(ft.t)) return;
+      const root = find(st, tt.base + i);
+      if (!openFeature(st, root) || st.meeples.some(m => find(st, m.fid) === root)) return;
+      if (!out.some(o => find(st, st.board[key(o.x, o.y)].base + o.li) === root)) out.push({ x: tt.x, y: tt.y, li: i });
+    });
+  }
+  return out;
+}
 
 const LABEL = { city: 'Ciudad', road: 'Camino', monastery: 'Monasterio', garden: 'Jardín', field: 'Campo' };
 
-function giveBack(st, ms) {
-  for (const m of ms) { const P = st.players[m.pl], k = SUPPLY[kindOf(m)]; P[k] = (P[k] || 0) + 1; }
+function giveBack(st, ms, why) {
+  for (const m of ms) {
+    const P = st.players[m.pl], k = SUPPLY[kindOf(m)]; P[k] = (P[k] || 0) + 1;
+    if (st.fairy && st.fairy.id === m.id) st.fairy.id = null;
+    if (why === 'scored' && kindOf(m) === 'wagon') (st.wagons ||= []).push({ pl: m.pl, x: m.x, y: m.y });
+  }
   st.meeples = st.meeples.filter(m => !ms.includes(m));
 }
 
@@ -336,7 +474,7 @@ function award(st, root, pts, label, final, pigBonus = 0) {
   const ms = st.meeples.filter(m => find(st, m.fid) === root);
   if (!ms.length) return;
   const cnt = {};
-  ms.forEach(m => { const s = STRENGTH[kindOf(m)]; if (s) cnt[m.pl] = (cnt[m.pl] || 0) + s; });
+  ms.forEach(m => { const s = strength(st, m); if (s) cnt[m.pl] = (cnt[m.pl] || 0) + s; });
   const vals = Object.values(cnt);
   if (pts > 0 && vals.length) {
     const mx = Math.max(...vals);
@@ -349,7 +487,14 @@ function award(st, root, pts, label, final, pigBonus = 0) {
       st.log.push(`${st.players[p].name} +${pts + extra} · ${label}${extra ? ' con cerdo' : ''}`);
     }
   }
-  if (!final) giveBack(st, ms);
+  // hada: el dueño del seguidor que la tiene al lado suma 3
+  const fm = st.fairy && ms.find(m => m.id === st.fairy.id);
+  if (fm && (pts > 0 || final)) {
+    st.players[fm.pl].score += 3;
+    st.events.push({ at: { x: fm.x, y: fm.y, li: fm.li }, pts: 3, players: [fm.pl], label: 'Hada' });
+    st.log.push(`${st.players[fm.pl].name} +3 · Hada`);
+  }
+  if (!final) giveBack(st, ms.filter(m => kindOf(m) !== 'barn'), 'scored');
 }
 
 // constructor y cerdo vuelven a la mano si su dueño ya no tiene seguidores en esa construcción
@@ -363,19 +508,37 @@ function cityValue(g, done) {
   if (done) return (g.cathedral ? 3 : 2) * (g.tiles.length + g.shields);
   return g.cathedral ? 0 : g.tiles.length + g.shields;
 }
+function citiesOfField(st, g) { return new Set(g.adj.map(c => find(st, c)).filter(c => st.feats[c].open === 0)); }
+
+// Rey y Ladrón: quien cierra la ciudad (o el camino) más grande hasta ahora se queda con el premio
+function crown(st, g) {
+  if (!has(st, 'king')) return;
+  const k = g.t === 'city' ? 'king' : 'robber', cur = st[k];
+  if (g.tiles.length > cur.size) {
+    const changed = cur.pl !== st.cur;
+    st[k] = { pl: st.cur, size: g.tiles.length };
+    if (changed) {
+      st.log.push(`${st.players[st.cur].name} se queda con ${k === 'king' ? 'el Rey (ciudad más grande)' : 'el Ladrón (camino más largo)'}`);
+      st.events.push({ at: null, pts: 0, players: [st.cur], label: k === 'king' ? 'Rey' : 'Ladrón', crown: k });
+    }
+  }
+}
 
 function scoreTurn(st) {
   const { x, y } = st.last;
   const t = st.board[key(x, y)];
   const d = DEFS[t.id];
   const roots = new Set();
-  d.feats.forEach((ft, i) => { if (ft.t === 'city' || ft.t === 'road') roots.add(find(st, t.base + i)); });
+  const near = [];
+  for (let s = 0; s < 4; s++) { const nb = st.board[key(x + DIRS[s][0], y + DIRS[s][1])]; if (nb) near.push(nb); }
+  for (const tt of [t, ...(d.abbeyTile ? near : [])]) DEFS[tt.id].feats.forEach((ft, i) => { if (ft.t === 'city' || ft.t === 'road') roots.add(find(st, tt.base + i)); });
   for (const r of roots) {
     const g = st.feats[r];
     if (g.open === 0 && !g.done) {
       g.done = true;
       const pts = g.t === 'city' ? cityValue(g, true) : (g.inn ? 2 : 1) * g.tiles.length;
       award(st, r, pts, LABEL[g.t] + (g.t === 'city' ? ' completa' : ' completo') + (g.cathedral ? ' con catedral' : g.inn ? ' con posada' : ''), false);
+      crown(st, g);
       if (g.t === 'city') {
         const got = GOODS.filter(k => g.goods[k]).map(k => `${g.goods[k]} ${k}`);
         if (got.length) {
@@ -414,12 +577,17 @@ function endGame(st) {
     else if (g.t === 'city') { pts = cityValue(g, false); label = g.cathedral ? 'Catedral sin terminar' : 'Ciudad sin terminar'; }
     else if (g.t === 'monastery' || g.t === 'garden') { const tt = st.board[g.tiles[0]]; pts = countAround(st, tt.x, tt.y); label = LABEL[g.t] + ' sin terminar'; }
     else if (g.t === 'field') {
-      const cities = new Set(g.adj.map(c => find(st, c)).filter(c => st.feats[c].open === 0));
-      pts = 3 * cities.size; pig = cities.size; label = `Campo (${cities.size} ciudad${cities.size === 1 ? '' : 'es'})`;
+      const cities = citiesOfField(st, g);
+      pts = (g.barn != null ? 1 : 3) * cities.size; pig = cities.size; label = `Campo (${cities.size} ciudad${cities.size === 1 ? '' : 'es'})`;
+      // granero: su dueño cobra 4 por ciudad
+      for (const b of st.meeples.filter(q => kindOf(q) === 'barn' && find(st, q.fid) === r)) {
+        const bp = 4 * cities.size;
+        if (bp) { st.players[b.pl].score += bp; st.events.push({ at: { x: b.x, y: b.y, li: b.li }, pts: bp, players: [b.pl], label: 'Granero' }); st.log.push(`${st.players[b.pl].name} +${bp} · Granero`); }
+      }
     }
     award(st, r, pts, label, true, pig);
   }
-  if (st.opts.exp && st.opts.exp.includes('traders')) for (const k of GOODS) {
+  if (has(st, 'traders')) for (const k of GOODS) {
     const mx = Math.max(...st.players.map(p => p.goods[k] || 0));
     if (mx <= 0) continue;
     st.players.forEach((p, i) => {
@@ -430,17 +598,31 @@ function endGame(st) {
       }
     });
   }
+  if (has(st, 'king')) {
+    const done = t => new Set(st.feats.map((g, i) => (g.p === i && g.t === t && g.open === 0 ? i : -1)).filter(i => i >= 0)).size;
+    for (const [k, t, name] of [['king', 'city', 'Rey'], ['robber', 'road', 'Ladrón']]) {
+      const h = st[k]; if (h.pl < 0) continue;
+      const n = done(t);
+      st.players[h.pl].score += n;
+      st.log.push(`${st.players[h.pl].name} +${n} · ${name} (${n} ${t === 'city' ? 'ciudades' : 'caminos'} terminados)`);
+      st.events.push({ at: null, pts: n, players: [h.pl], label: name });
+    }
+  }
 }
 
 // ---------- API ----------
 export function newGame({ players, river = true, farmers = true, abbot = true, big = true, exp = [], size = 'full', timer = 0, seed = (Date.now() & 0x7fffffff) }) {
-  const traders = exp.includes('traders');
+  const traders = exp.includes('traders'), abbey = exp.includes('abbey');
   const st = {
     v: 2, rng: seed | 0,
-    players: players.map(p => ({ name: p.name, color: p.color, score: 0, meeples: 7, big: big ? 1 : 0, abbot: abbot ? 1 : 0, builder: traders ? 1 : 0, pig: traders ? 1 : 0, goods: {} })),
+    players: players.map(p => ({
+      name: p.name, color: p.color, score: 0, meeples: 7, big: big ? 1 : 0, abbot: abbot ? 1 : 0,
+      builder: traders ? 1 : 0, pig: traders ? 1 : 0, mayor: abbey ? 1 : 0, wagon: abbey ? 1 : 0, barn: abbey ? 1 : 0, abbeyTile: abbey ? 1 : 0, goods: {},
+    })),
     cur: 0, board: {}, feats: [], meeples: [], nextId: 1,
     deck: [], riverDeck: [], current: null, phase: 'place', last: null, river: null,
     opts: { river, farmers, abbot, big, exp, size, timer }, log: [], events: [], turn: 1, undo: null, bonus: false, inBonus: false,
+    king: { pl: -1, size: 0 }, robber: { pl: -1, size: 0 }, dragon: null, dmove: null, fairy: null, wagons: [],
   };
   const base = [];
   for (const d of [...BASE, ...exp.flatMap(e => EXPANSIONS[e] || [])]) for (let i = 0; i < d.count; i++) base.push(d.id);
@@ -462,36 +644,86 @@ export function newGame({ players, river = true, farmers = true, abbot = true, b
   return st;
 }
 
+// fin del turno: puntúa; si alguna carreta quiere mudarse se espera; si no, pasa al siguiente
 function endTurn(st) {
   st.undo = null;
+  st.wagons = [];
   scoreTurn(st);
+  st.wagons = (st.wagons || []).filter(w => { st.phase = 'wagon'; const ok = wagonTargets({ ...st, wagons: [w] }).length > 0; return ok; });
+  if (st.wagons.length) { st.phase = 'wagon'; return; }
+  finishTurn(st);
+}
+function finishTurn(st) {
+  st.wagons = [];
   if (st.bonus && !st.inBonus) { st.inBonus = true; st.log.push(`${st.players[st.cur].name} juega otra ficha gracias a su constructor.`); }
   else { st.inBonus = false; st.cur = (st.cur + 1) % st.players.length; }
   st.bonus = false;
   st.turn++;
   st.phase = 'place';
+  // hada: si arrancás el turno con tu seguidor al lado del hada, +1
+  const fm = st.fairy && st.meeples.find(m => m.id === st.fairy.id);
+  if (fm && fm.pl === st.cur) { st.players[st.cur].score += 1; st.events.push({ at: { x: fm.x, y: fm.y, li: fm.li }, pts: 1, players: [st.cur], label: 'Hada' }); }
   drawNext(st);
 }
+// el dragón se come todo lo que hay en la casilla
+function dragonEat(st) {
+  const k = key(st.dragon.x, st.dragon.y);
+  const eaten = st.meeples.filter(m => key(m.x, m.y) === k && !(st.fairy && st.fairy.id === m.id));
+  if (eaten.length) {
+    giveBack(st, eaten);
+    st.log.push(`El dragón se comió ${eaten.length === 1 ? 'una figura' : `${eaten.length} figuras`} de ${[...new Set(eaten.map(m => st.players[m.pl].name))].join(' y ')}.`);
+    st.events.push({ at: { x: st.dragon.x, y: st.dragon.y, li: -1 }, pts: 0, players: [...new Set(eaten.map(m => m.pl))], label: 'El dragón ataca', dragon: true });
+  }
+  sweepHelpers(st);
+}
+function dragonStep(st, x, y) {
+  st.dragon = { x, y };
+  st.dmove.visited.push(key(x, y));
+  dragonEat(st);
+  st.dmove.left--;
+  st.dmove.mover = (st.dmove.mover + 1) % st.players.length;
+  if (st.dmove.left <= 0 || !dragonMoves(st).length) { st.dmove = null; st.phase = 'meeple'; }
+}
 
-// Acciones: {type:'place',x,y,rot} | {type:'meeple',feat:índice|null, kind} | {type:'abbot'} (retirar el abad) | {type:'undo'}
+// Acciones: place · meeple {feat, x, y, kind} · abbot (retirar) · abbeyTile {x,y} · princess {id} · fairy {id}
+//           dragon {x,y} · wagon {x,y,li} o {skip:true} · timeout · undo
 export function applyAction(st, a) {
   st = JSON.parse(JSON.stringify(st));
   st.events = [];
   if (st.phase === 'over') return st;
-  if (a.type === 'place') {
-    if (st.phase !== 'place' || !st.current || !canPlace(st, st.current, a.x, a.y, a.rot)) return st;
+  if (a.type === 'place' || a.type === 'abbeyTile') {
+    if (st.phase !== 'place') return st;
     const snap = JSON.stringify({ ...st, undo: null, events: [] });
-    placeRaw(st, st.current, a.x, a.y, a.rot);
+    if (a.type === 'abbeyTile') {
+      if (!abbeySpots(st).some(p => p.x === a.x && p.y === a.y)) return st;
+      // la ficha que había robado vuelve al mazo
+      if (st.current) st.deck.splice(Math.floor(rand(st) * (st.deck.length + 1)), 0, st.current);
+      placeRaw(st, 'AB', a.x, a.y, 0);
+      st.players[st.cur].abbeyTile--;
+      st.log.push(`${st.players[st.cur].name} pone su abadía.`);
+    } else {
+      if (!st.current || !canPlace(st, st.current, a.x, a.y, a.rot)) return st;
+      placeRaw(st, st.current, a.x, a.y, a.rot);
+    }
     st.last = { x: a.x, y: a.y };
+    const t = st.board[key(a.x, a.y)], d = DEFS[t.id];
     // constructor: si la ficha agranda una construcción donde está tu constructor, jugás otra vez
     if (!st.inBonus) {
-      const t = st.board[key(a.x, a.y)];
       const mine = new Set(st.meeples.filter(m => m.pl === st.cur && kindOf(m) === 'builder').map(m => find(st, m.fid)));
-      st.bonus = mine.size > 0 && DEFS[t.id].feats.some((_, i) => mine.has(find(st, t.base + i)));
+      st.bonus = mine.size > 0 && d.feats.some((_, i) => mine.has(find(st, t.base + i)));
     }
     st.current = null;
     st.phase = 'meeple';
     st.undo = snap;
+    if (has(st, 'dragon')) {
+      if (d.volcano) { st.dragon = { x: a.x, y: a.y }; st.log.push('¡Apareció el dragón en el volcán!'); st.events.push({ at: { x: a.x, y: a.y, li: -1 }, pts: 0, players: [st.cur], label: 'Volcán', dragon: true }); }
+      else if (d.dragon && st.dragon) {
+        st.undo = null;
+        st.dmove = { left: 6, mover: st.cur, visited: [key(st.dragon.x, st.dragon.y)] };
+        st.phase = 'dragon';
+        if (!dragonMoves(st).length) { st.dmove = null; st.phase = 'meeple'; }
+      }
+    }
     return st;
   }
   if (a.type === 'undo') {
@@ -500,19 +732,44 @@ export function applyAction(st, a) {
     s.events = [];
     return s;
   }
-  // modo en vivo: se acabó el tiempo. Si no colocó la ficha, va sola a un lugar válido al azar; no pone seguidor y pasa el turno.
-  if (a.type === 'timeout') {
-    const name = st.players[st.cur].name;
-    let s2 = st;
-    if (s2.phase === 'place' && s2.current) {
-      const L = legalSpots(s2, s2.current), sp = L[Math.floor(rand(s2) * L.length)];
-      s2 = applyAction(s2, { type: 'place', x: sp.x, y: sp.y, rot: sp.rots[Math.floor(rand(s2) * sp.rots.length)] });
+  if (a.type === 'dragon') {
+    if (!dragonMoves(st).some(p => p.x === a.x && p.y === a.y)) return st;
+    dragonStep(st, a.x, a.y);
+    return st;
+  }
+  if (a.type === 'wagon') {
+    if (st.phase !== 'wagon' || !st.wagons.length) return st;
+    const w = st.wagons[0];
+    if (!a.skip) {
+      const tg = wagonTargets(st).find(o => o.x === a.x && o.y === a.y && o.li === a.li);
+      if (!tg) return st;
+      const tt = st.board[key(a.x, a.y)], P = st.players[w.pl];
+      if (P.wagon > 0) { st.meeples.push({ id: st.nextId++, pl: w.pl, fid: tt.base + a.li, x: a.x, y: a.y, li: a.li, kind: 'wagon', big: false, farmer: false }); P.wagon--; st.log.push(`${P.name} muda su carreta.`); }
     }
-    s2.log.push(`${name} se quedó sin tiempo${st.phase === 'place' ? ': la ficha se colocó sola' : ''}.`);
-    if (s2.phase === 'meeple') s2 = applyAction(s2, { type: 'meeple', feat: null });
+    st.wagons.shift();
+    while (st.wagons.length && !wagonTargets(st).length) st.wagons.shift();
+    if (!st.wagons.length) finishTurn(st);
+    return st;
+  }
+  // modo en vivo: se acabó el tiempo. Lo pendiente se resuelve al azar, la ficha va sola y no se pone seguidor.
+  if (a.type === 'timeout') {
+    const name = st.players[st.cur].name, wasPlace = st.phase === 'place';
+    let s2 = st, guard = 0;
+    while (s2.phase !== 'over' && guard++ < 40) {
+      if (s2.phase === 'dragon') { const mv = dragonMoves(s2), p = mv[Math.floor(rand(s2) * mv.length)]; s2 = applyAction(s2, { type: 'dragon', x: p.x, y: p.y }); continue; }
+      if (s2.phase === 'wagon') { s2 = applyAction(s2, { type: 'wagon', skip: true }); break; }
+      if (s2.phase === 'place' && s2.current && s2.turn === st.turn) {
+        const L = legalSpots(s2, s2.current), sp = L[Math.floor(rand(s2) * L.length)];
+        s2 = applyAction(s2, { type: 'place', x: sp.x, y: sp.y, rot: sp.rots[Math.floor(rand(s2) * sp.rots.length)] });
+        continue;
+      }
+      if (s2.phase === 'meeple') { s2.log.push(`${name} se quedó sin tiempo${wasPlace ? ': la ficha se colocó sola' : ''}.`); s2 = applyAction(s2, { type: 'meeple', feat: null }); continue; }
+      break;
+    }
     s2.events.push({ at: null, pts: 0, players: [st.cur], label: 'Sin tiempo', timeout: true });
     return s2;
   }
+  if (st.phase !== 'meeple') return st;
   if (a.type === 'abbot') {
     const ab = myAbbot(st);
     if (!ab) return st;
@@ -525,18 +782,49 @@ export function applyAction(st, a) {
     endTurn(st);
     return st;
   }
+  if (a.type === 'princess') {
+    const m = princessTargets(st).find(q => q.id === a.id);
+    if (!m) return st;
+    giveBack(st, [m]); sweepHelpers(st);
+    st.log.push(`La princesa echa de la ciudad a un caballero de ${st.players[m.pl].name}.`);
+    st.events.push({ at: { x: m.x, y: m.y, li: m.li }, pts: 0, players: [m.pl], label: 'La princesa lo echa' });
+    endTurn(st);
+    return st;
+  }
+  if (a.type === 'fairy') {
+    const m = fairyTargets(st).find(q => q.id === a.id);
+    if (!m) return st;
+    st.fairy = { id: m.id, x: m.x, y: m.y };
+    st.log.push(`${st.players[st.cur].name} mueve el hada.`);
+    endTurn(st);
+    return st;
+  }
   if (a.type === 'meeple') {
-    if (st.phase !== 'meeple') return st;
     if (a.feat != null) {
       const kind = a.kind || (a.big ? 'big' : 'normal');
       const P = st.players[st.cur];
-      // compatibilidad: si pidió un seguidor común y no le quedan, usa el grande
       const k = kind === 'normal' && P.meeples <= 0 && P.big > 0 ? 'big' : kind;
-      if (!meepleOptions(st, k).includes(a.feat)) return st;
-      const t = st.board[key(st.last.x, st.last.y)];
+      const x = a.x ?? st.last.x, y = a.y ?? st.last.y;
+      const sp = meepleOptions(st, k).find(o => o.x === x && o.y === y && o.li === a.feat);
+      if (!sp) return st;
+      const t = st.board[key(x, y)];
       const ft = DEFS[t.id].feats[a.feat];
-      st.meeples.push({ id: st.nextId++, pl: st.cur, fid: t.base + a.feat, x: t.x, y: t.y, li: a.feat, kind: k, big: k === 'big', farmer: ft.t === 'field' && (k === 'normal' || k === 'big') });
+      const m = { id: st.nextId++, pl: st.cur, fid: t.base + a.feat, x, y, li: a.feat, kind: k, big: k === 'big', farmer: ft.t === 'field' && (k === 'normal' || k === 'big') };
+      st.meeples.push(m);
       P[SUPPLY[k]]--;
+      // granero: los granjeros de ese campo cobran ya (3 por ciudad) y vuelven
+      if (k === 'barn') {
+        const r = find(st, m.fid), g = st.feats[r];
+        const n = citiesOfField(st, g).size;
+        if (st.meeples.some(q => find(st, q.fid) === r && q.farmer)) {
+          const tmp = st.meeples.filter(q => q !== m);
+          const keep = st.meeples; st.meeples = tmp;
+          award(st, r, 3 * n, `Campo cobrado por el granero (${n} ciudad${n === 1 ? '' : 'es'})`, false, n);
+          st.meeples = [...st.meeples, m];
+          void keep;
+        }
+        st.feats[r].barn = st.cur;
+      }
     }
     endTurn(st);
     return st;

@@ -44,10 +44,14 @@ Todas las fichas, con qué tienen y cómo puntúan, están en la galería: agreg
 - **El río** (12 fichas), **granjeros**, **el Abad** (monasterios y jardines) y **seguidor grande**.
 - **Posadas y Catedrales** (18 fichas): posadas (camino ×2, 0 si queda abierto) y catedrales (ciudad ×3, 0 si queda abierta).
 - **Comerciantes y Constructores** (24 fichas): vino, trigo y tela (+10 al que más tenga de cada una), constructor (turno doble) y cerdo (granjero cobra 4 por ciudad).
+- **Rey y Ladrón** (5 fichas): el Rey para quien cierra la ciudad más grande y el Ladrón para el camino más largo; al final suman 1 por cada ciudad o camino terminado.
+- **La Princesa y el Dragón** (30 fichas): volcanes, dragón que se mueve 6 casillas y se come las figuras, hada, princesa y portales mágicos.
+- **Abadía y Alcalde** (12 fichas + una abadía por jugador): alcalde (cuenta por los escudos), carreta (se muda al puntuar) y granero (cobra los campos; versión simplificada: va en un campo de la ficha que ponés).
 
 ## Créditos
 
 - Las fichas oficiales del río, el base con jardines y las dos expansiones, y la lista de música, vienen del juego [Agartha](https://github.com/Patoje/Agartha) de Patoje.
+- Las fichas de Rey y Ladrón, La Princesa y el Dragón y Abadía y Alcalde se convirtieron de las definiciones de [JCloisterZone](https://github.com/farin/JCloisterZone-Client).
 - Música descargada de chosic.com, con licencias libres:
   - Alexander Nakarada: One Bard Band, Tavern Brawl (ft. Kevin MacLeod), Forest Walk, Adventure, Now We Ride (CC BY 4.0)
   - RandomMind: The Old Tower Inn, King's Feast, Market Day, Exploration, Rejoicing (CC0)
