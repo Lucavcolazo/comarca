@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 
 const FLOOR = -17;
-const CHAND_I = 110, FIRE_I = 260;
+const CHAND_I = 150, FIRE_I = 260;
 export const TABLE_R = { x: 24, z: 18 };
 const SEAT_R = { x: TABLE_R.x + 7, z: TABLE_R.z + 7 };
 
@@ -334,7 +334,7 @@ export class Seats {
 // ---------- manos que colocan fichas y aldeanos ----------
 const ease = t => t * t * (3 - 2 * t);
 export class Hands {
-  constructor(scene, seats) { this.scene = scene; this.seats = seats; this.queues = {}; this.arms = {}; }
+  constructor(scene, seats) { this.scene = scene; this.seats = seats; this.queues = {}; this.arms = {}; this.hidden = -1; this.drops = []; }
   arm(pl) {
     if (this.arms[pl]) return this.arms[pl];
     const s = this.seats.list[pl];
@@ -347,13 +347,25 @@ export class Hands {
   }
   carry(pl, obj, target, kind, onLand) {
     if (!this.seats.list[pl]) { onLand && onLand(); return; }
+    if (+pl === this.hidden) {
+      // tu propia mano no se ve: la pieza baja sola a su lugar
+      this.drops.push({ obj, kind, onLand, t: 0, y: obj.position.y });
+      obj.position.y += 0.6;
+      return;
+    }
     (this.queues[pl] ||= []).push({ obj, target: target.clone(), kind, onLand, t: 0, landed: false, finalPos: obj.position.clone(), finalQuat: obj.quaternion.clone() });
     obj.visible = false;
   }
-  busy(kind) { return Object.values(this.queues).some(q => q.some(a => !a.landed && (!kind || a.kind === kind))); }
-  clear() { for (const q of Object.values(this.queues)) q.length = 0; for (const a of Object.values(this.arms)) a.g.visible = false; for (const s of this.seats.list) { s.arms[1].visible = true; } }
+  busy(kind) { return this.drops.some(d => !kind || d.kind === kind) || Object.values(this.queues).some(q => q.some(a => !a.landed && (!kind || a.kind === kind))); }
+  clear() { this.drops.length = 0; for (const q of Object.values(this.queues)) q.length = 0; for (const a of Object.values(this.arms)) a.g.visible = false; for (const s of this.seats.list) { s.arms[1].visible = true; } }
   reset() { for (const a of Object.values(this.arms)) this.scene.remove(a.g); this.arms = {}; this.queues = {}; }
   update(dt) {
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i]; d.t += dt / 0.28;
+      const k = Math.min(1, d.t);
+      if (d.obj.parent) d.obj.position.y = d.y + 0.6 * (1 - k) * (1 - k);
+      if (k >= 1) { this.drops.splice(i, 1); d.onLand && d.onLand(); }
+    }
     for (const pl in this.queues) {
       const q = this.queues[pl], a = q[0], arm = this.arms[pl] || (a && this.arm(pl)), seat = this.seats.list[pl];
       if (!a) { if (arm) arm.g.visible = false; if (seat) seat.arms[1].visible = true; continue; }

@@ -37,7 +37,7 @@ controls.screenSpacePanning = false;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
-scene.add(new THREE.HemisphereLight(0xffe6c4, 0x1a120a, 0.45));
+scene.add(new THREE.HemisphereLight(0xffe6c4, 0x2a1c10, 0.7));
 const sun = new THREE.DirectionalLight(0xffd8a8, 1.25);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -724,7 +724,8 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 'r' || k === 'e') rotate(1);
   else if (k === 'q') rotate(-1);
-  else if (k === 'c') centerCamera();
+  else if (k === 'c') viewBoard();
+  else if (k === 'v') viewPlayers();
   else if ((k === ' ' || k === 'enter') && state.phase === 'meeple') { e.preventDefault(); dispatch({ type: 'meeple', feat: null }); }
   else if ((k === 'z' || k === 'backspace') && state.phase === 'meeple') dispatch({ type: 'undo' });
 });
@@ -732,16 +733,38 @@ $('#rotL').onclick = () => rotate(-1);
 $('#rotR').onclick = () => rotate(1);
 $('#skip').onclick = () => dispatch({ type: 'meeple', feat: null });
 $('#undo').onclick = () => dispatch({ type: 'undo' });
-$('#btnCenter').onclick = () => centerCamera();
+$('#btnCenter').onclick = () => viewBoard();
+$('#btnPlayers').onclick = () => viewPlayers();
 
 let camGoal = null;
-function centerCamera(instant) {
+function boardCenter() {
   const ks = Object.values(state.board);
-  let x = 0, y = 0; for (const t of ks) { x += t.x; y += t.y; } x /= ks.length; y /= ks.length;
+  let x = 0, y = 0; for (const t of ks) { x += t.x; y += t.y; }
+  return new THREE.Vector3(x / ks.length, 0, y / ks.length);
+}
+function centerCamera(instant) {
   const off = camera.position.clone().sub(controls.target);
-  const tgt = new THREE.Vector3(x, 0, y);
+  const tgt = boardCenter();
   if (instant) { controls.target.copy(tgt); camera.position.copy(tgt).add(off); }
   else camGoal = tgt;
+}
+// vuelo suave de cámara (posición + objetivo)
+let camFly = null;
+function flyTo(pos, target, dur = 1.1, fov = 42) { camGoal = null; zoomGoal = null; camFly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: target, t: 0, dur, f0: camera.fov, f1: fov }; }
+function viewBoard() {
+  if (!state) return;
+  const tgt = boardCenter(), seat = Math.max(0, viewerSeat());
+  const ks = Object.values(state.board);
+  const span = Math.max(4, ...ks.map(t => Math.hypot(t.x - tgt.x, t.y - tgt.z)));
+  const off = seats.viewOffset(seat, state.players.length, 3 + span * 0.55, 5 + span * 1.05);
+  flyTo(tgt.clone().add(off), tgt);
+}
+function viewPlayers() {
+  if (!state) return;
+  const seat = Math.max(0, viewerSeat()), n = state.players.length;
+  // como si estuvieras sentado: a la altura de los ojos, mirando la mesa y a los demás
+  const eye = seats.viewOffset(seat, n, 29, 14), tgt = new THREE.Vector3(0, 8, 0).add(seats.viewOffset(seat, n, -8, 0));
+  flyTo(eye, tgt, 1.3, 78);
 }
 
 // ============ HUD ============
@@ -900,7 +923,7 @@ function zoomBy(f) {
 }
 $('#zoomIn').onclick = () => zoomBy(0.6);
 $('#zoomOut').onclick = () => zoomBy(1.65);
-controls.addEventListener('start', () => (zoomGoal = null));
+controls.addEventListener('start', () => { zoomGoal = null; camFly = null; });
 controls.zoomSpeed = 1.6;
 addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === '+' || e.key === '=') zoomBy(0.6); if (e.key === '-' || e.key === '_') zoomBy(1.65); });
 
@@ -989,7 +1012,7 @@ function buildRules() {
     ['Expansiones', ruleCanvas(3, 1, [{ id: 'GM1', x: 0, y: 0 }, { id: 'CR1', x: 1, y: 0, r: 1 }, { id: 'CR6', x: 2, y: 0 }]),
       '<p><b>Mercaderes</b>: quien cierra una ciudad se lleva su miel, lana o sal, aunque no tenga aldeanos ahí. Al final, +10 al que más tenga de cada una.</p><p><b>Caminos reales</b>: la posada duplica el camino y el mercado vale 3 por ficha, pero <b>no dan nada</b> si quedan sin terminar. El capataz cuenta como dos aldeanos.</p>'],
     ['Tabla de puntos', null,
-      '<p>Cada vez que alguien pasa los 50 puntos recibe una <span class="lap">50</span> y sigue dando vueltas. La tabla está en el panel de la derecha, junto con las fichas que quedan en la bolsa.</p><p><b>Controles:</b> clic en una casilla brillante para colocar · <b>R</b>/<b>Q</b> rotar · arrastrar para mover · clic derecho para girar · <b>+</b>/<b>−</b> o rueda para zoom · <b>C</b> centrar · <b>Espacio</b> terminar turno.</p>'],
+      '<p>Cada vez que alguien pasa los 50 puntos recibe una <span class="lap">50</span> y sigue dando vueltas. La tabla está en el panel de la derecha, junto con las fichas que quedan en la bolsa.</p><p><b>Controles:</b> clic en una casilla brillante para colocar · <b>R</b>/<b>Q</b> rotar · arrastrar para mover · clic derecho para girar · <b>+</b>/<b>−</b> o rueda para zoom · <b>C</b> ver el tablero · <b>V</b> mirar a los jugadores · <b>Espacio</b> terminar turno.</p>'],
   ];
   const body = $('#rulesBody'); body.innerHTML = '';
   for (const [title, cv, html] of S) {
@@ -1133,6 +1156,7 @@ function begin(st) {
   $('#closeSetup').hidden = false;
   seats.setPlayers(state.players);
   hands.reset();
+  hands.hidden = viewerSeat();
   sync(false);
   centerCamera(true);
   const off = seats.viewOffset(Math.max(0, viewerSeat()), state.players.length);
@@ -1290,6 +1314,14 @@ const clock = new THREE.Clock();
 const _p = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
+  if (camFly) {
+    camFly.t += dt / camFly.dur;
+    const k = Math.min(1, camFly.t), e = k * k * (3 - 2 * k);
+    camera.position.lerpVectors(camFly.p0, camFly.p1, e);
+    controls.target.lerpVectors(camFly.t0, camFly.t1, e);
+    camera.fov = camFly.f0 + (camFly.f1 - camFly.f0) * e; camera.updateProjectionMatrix();
+    if (k >= 1) camFly = null;
+  }
   if (camGoal) {
     const d = camGoal.clone().sub(controls.target).multiplyScalar(Math.min(1, dt * 6));
     controls.target.add(d); camera.position.add(d);
