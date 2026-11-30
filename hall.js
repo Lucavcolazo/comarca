@@ -543,7 +543,8 @@ export class Hands {
       obj.position.y += 0.6;
       return;
     }
-    (this.queues[pl] ||= []).push({ obj, target: target.clone(), kind, onLand, t: 0, landed: false, finalPos: obj.position.clone(), finalQuat: obj.quaternion.clone() });
+    obj.updateMatrixWorld(true);
+    (this.queues[pl] ||= []).push({ obj, target: target.clone(), kind, onLand, t: 0, landed: false, finalPos: obj.position.clone(), finalQuat: obj.quaternion.clone(), finalWorldY: obj.getWorldPosition(new THREE.Vector3()).y });
     obj.visible = false;
   }
   busy(kind) { return this.drops.some(d => !kind || d.kind === kind) || Object.values(this.queues).some(q => q.some(a => !a.landed && (!kind || a.kind === kind))); }
@@ -580,8 +581,9 @@ export class Hands {
           a.onLand && a.onLand();
         } else {
           a.obj.visible = true;
-          a.obj.position.copy(p).add(new THREE.Vector3(0, a.kind === 'tile' ? -0.95 : -1.35, 0));
-          a.obj.position.y += a.finalPos.y;
+          // la mano se mueve en el mundo; la pieza puede estar dentro del tablero (que tiene otra escala)
+          const wp = p.clone().add(new THREE.Vector3(0, (a.kind === 'tile' ? -0.95 : -1.35) + a.finalWorldY, 0));
+          a.obj.position.copy(a.obj.parent.worldToLocal(wp));
           a.obj.quaternion.copy(a.finalQuat);
         }
       }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=5';
-import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=6';
+import * as R from './rules.js?v=6';
+import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=7';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -44,13 +44,17 @@ controls.screenSpacePanning = false;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
+// el tablero vive en su propio grupo, agrandado respecto de la mesa: 1 unidad = 1 ficha adentro del grupo
+const BS = 1.6;
+const board = new THREE.Group(); board.scale.setScalar(BS); scene.add(board);
+const toWorld = v => v.multiplyScalar(BS); // posición del tablero → mundo (el grupo está en el origen)
 scene.add(new THREE.HemisphereLight(0xffe6c4, 0x2a1c10, 0.45));
 // luz de entorno (IBL) suave: da reflejos al oro, metal y copas sin iluminar de más
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.13; pm.dispose(); }
 const sun = new THREE.DirectionalLight(0xffd8a8, 1.25);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 50 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
@@ -482,7 +486,7 @@ function drawGood(g, kind, x, y, r) {
 
 // ============ props instanciados (casas, árboles) ============
 const MAXH = 6000, MAXT = 2500;
-function inst(geo, mat, n) { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); return m; }
+function inst(geo, mat, n) { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; board.add(m); return m; }
 const houseMesh = inst(boxGeo, new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.85 }), MAXH);
 const roofMesh = inst(GABLE, new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.7 }), MAXH);
 const WALL_H = 0.065, WALL_T = 0.03;
@@ -508,7 +512,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vect
 // fichas apoyadas: todas las bases en una sola llamada y las caras de arriba agrupadas por tipo
 const tileBodyGeo = new THREE.BoxGeometry(0.985, TOP, 0.985); tileBodyGeo.translate(0, TOP / 2 - 0.0008, 0);
 const tileTopGeo = new THREE.PlaneGeometry(0.985, 0.985); tileTopGeo.rotateX(-Math.PI / 2); tileTopGeo.translate(0, TOP, 0);
-const tileBodies = new THREE.InstancedMesh(tileBodyGeo, sideMat, 200); tileBodies.count = 0; tileBodies.castShadow = tileBodies.receiveShadow = true; scene.add(tileBodies);
+const tileBodies = new THREE.InstancedMesh(tileBodyGeo, sideMat, 200); tileBodies.count = 0; tileBodies.castShadow = tileBodies.receiveShadow = true; board.add(tileBodies);
 const tileTops = {};
 function rebuildTiles() {
   const byType = {};
@@ -527,7 +531,7 @@ function rebuildTiles() {
     let im = tileTops[id];
     if (!im) {
       im = tileTops[id] = new THREE.InstancedMesh(tileTopGeo, tileInfo(id).mats[2], 16);
-      im.receiveShadow = true; scene.add(im);
+      im.receiveShadow = true; board.add(im);
     }
     byType[id].forEach((m, i) => im.setMatrixAt(i, m));
     im.count = byType[id].length; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
@@ -650,15 +654,15 @@ let pendingProps = false;
 let useBig = false;
 function bigMode() { const P = state && state.players[state.cur]; return !!P && P.big > 0 && (useBig || P.meeples <= 0); }
 
-const markerGroup = new THREE.Group(); scene.add(markerGroup);
+const markerGroup = new THREE.Group(); board.add(markerGroup);
 const markerMat = new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.25, depthWrite: false });
 const markerGeo = new THREE.PlaneGeometry(0.92, 0.92); markerGeo.rotateX(-Math.PI / 2);
-const optGroup = new THREE.Group(); scene.add(optGroup);
+const optGroup = new THREE.Group(); board.add(optGroup);
 const ringGeo = new THREE.RingGeometry(0.085, 0.105, 32); ringGeo.rotateX(-Math.PI / 2);
 const hitGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.4, 12); hitGeo.translate(0, 0.2, 0);
 const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
-const ghost = new THREE.Group(); ghost.visible = false; scene.add(ghost);
+const ghost = new THREE.Group(); ghost.visible = false; board.add(ghost);
 let ghostTop = null, ghostId = null;
 const ghostSide = new THREE.MeshStandardMaterial({ color: '#557a32', transparent: true, opacity: 0.8 });
 function setGhostTile(id) {
@@ -676,7 +680,7 @@ function setGhostTile(id) {
 const lastPlacedOutline = new THREE.LineSegments(
   new THREE.EdgesGeometry(new THREE.BoxGeometry(1.0, TOP + 0.01, 1.0)),
   new THREE.LineBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.9 }));
-lastPlacedOutline.visible = false; scene.add(lastPlacedOutline);
+lastPlacedOutline.visible = false; board.add(lastPlacedOutline);
 
 function makeTile(t) {
   const info = tileInfo(t.id), g = new THREE.Group();
@@ -688,8 +692,8 @@ function makeTile(t) {
 }
 
 function clearScene() {
-  for (const k in tileObjs) { scene.remove(tileObjs[k]); delete tileObjs[k]; }
-  for (const k in meepleObjs) { scene.remove(meepleObjs[k]); delete meepleObjs[k]; }
+  for (const k in tileObjs) { board.remove(tileObjs[k]); delete tileObjs[k]; }
+  for (const k in meepleObjs) { board.remove(meepleObjs[k]); delete meepleObjs[k]; }
   hands.clear();
   for (const p of pops) p.el.remove();
   pops.length = 0;
@@ -699,24 +703,24 @@ function clearScene() {
 
 function sync(animate = true) {
   let changed = false;
-  for (const k in tileObjs) if (!state.board[k]) { scene.remove(tileObjs[k]); delete tileObjs[k]; changed = true; }
+  for (const k in tileObjs) if (!state.board[k]) { board.remove(tileObjs[k]); delete tileObjs[k]; changed = true; }
   for (const k in state.board) if (!tileObjs[k]) {
-    const g = makeTile(state.board[k]); g.userData.tag = 'ficha'; scene.add(g); tileObjs[k] = g; changed = true;
+    const g = makeTile(state.board[k]); g.userData.tag = 'ficha'; board.add(g); tileObjs[k] = g; changed = true;
     if (animate) {
       const n = state.players.length, placer = state.phase === 'meeple' ? state.cur : (state.cur - 1 + n) % n;
-      hands.carry(placer, g, g.position, 'tile');
+      hands.carry(placer, g, toWorld(g.position.clone()), 'tile');
     }
   }
   if (changed) { if (animate && hands.busy('tile')) pendingProps = true; else rebuildProps(); }
 
   const ids = new Set(state.meeples.map(m => m.id));
-  for (const id in meepleObjs) if (!ids.has(+id)) { scene.remove(meepleObjs[id]); delete meepleObjs[id]; }
+  for (const id in meepleObjs) if (!ids.has(+id)) { board.remove(meepleObjs[id]); delete meepleObjs[id]; }
   for (const m of state.meeples) if (!meepleObjs[m.id]) {
     const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, big: m.big }); g.userData.tag = 'seguidor';
     g.position.copy(spotWorld(m.x, m.y, m.li));
     faceSeat(g, m.pl);
-    scene.add(g); meepleObjs[m.id] = g;
-    if (animate) hands.carry(m.pl, g, g.position, 'pawn');
+    board.add(g); meepleObjs[m.id] = g;
+    if (animate) hands.carry(m.pl, g, toWorld(g.position.clone()), 'pawn');
   }
 
   // casillas válidas
@@ -858,7 +862,7 @@ canvas.addEventListener('pointermove', e => {
   if (!state) return;
   setPtr(e);
   const p = new THREE.Vector3();
-  if (ray.ray.intersectPlane(ground, p)) {
+  if (ray.ray.intersectPlane(ground, p)) { p.divideScalar(BS);
     const h = { x: Math.round(p.x), y: Math.round(p.z) };
     if (!hover || hover.x !== h.x || hover.y !== h.y) { hover = h; updateGhost(); }
   }
@@ -879,7 +883,7 @@ canvas.addEventListener('pointerup', e => {
   setPtr(e);
   if (state.phase === 'place') {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return;
+    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
     const x = Math.round(p.x), y = Math.round(p.z), L = legal.get(R.key(x, y));
     hover = { x, y };
     if (!L) return;
@@ -913,7 +917,7 @@ let camGoal = null;
 function boardCenter() {
   const ks = Object.values(state.board);
   let x = 0, y = 0; for (const t of ks) { x += t.x; y += t.y; }
-  return new THREE.Vector3(x / ks.length, 0, y / ks.length);
+  return toWorld(new THREE.Vector3(x / ks.length, 0, y / ks.length));
 }
 function centerCamera(instant) {
   const off = camera.position.clone().sub(controls.target);
@@ -928,8 +932,8 @@ function viewBoard() {
   if (!state) return;
   const tgt = boardCenter(), seat = Math.max(0, viewerSeat());
   const ks = Object.values(state.board);
-  const span = Math.max(4, ...ks.map(t => Math.hypot(t.x - tgt.x, t.y - tgt.z)));
-  const off = seats.viewOffset(seat, state.players.length, 2.5 + span * 0.5, 4 + span * 0.9);
+  const span = BS * Math.max(4, ...ks.map(t => Math.hypot(t.x * BS - tgt.x, t.y * BS - tgt.z) / BS));
+  const off = seats.viewOffset(seat, state.players.length, 3 + span * 0.6, 5 + span * 1.05);
   flyTo(tgt.clone().add(off), tgt);
 }
 function viewPlayers() {
@@ -1046,6 +1050,7 @@ function popup(ev) {
   else if (ev.at.li < 0) pos = new THREE.Vector3(ev.at.x, TOP, ev.at.y);
   else { try { pos = spotWorld(ev.at.x, ev.at.y, ev.at.li); } catch { pos = new THREE.Vector3(ev.at.x, 0, ev.at.y); } }
   if (ev.goods) el.innerHTML = `<small style="font-size:14px">${esc(ev.label)}</small>`;
+  if (ev.at) toWorld(pos);
   pos.y += 0.3;
   pops.push({ el, pos, t: 0 });
 }
@@ -1461,11 +1466,11 @@ window.comarca = {
   previewURL(id) { return tileInfo(id).preview.toDataURL('image/jpeg', 0.7); },
   ghostTest(id) { setGhostTile(id); ghost.visible = true; ghost.position.set(0, 0.12, 0); return ghost.children.length; },
   options() { return optGroup.children.map(g => ({ li: g.userData.li, scr: this.toScreen(g.position.x, g.position.z, TOP + 0.1) })); },
-  toScreen(x, y, z = TOP) { const v = new THREE.Vector3(x, z, y).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)]; },
+  toScreen(x, y, z = TOP) { const v = toWorld(new THREE.Vector3(x, z, y)).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)]; },
 };
 
 // ============ tablero vivo: animales, gente, peces y pájaros ============
-function lifeInst(geo, mat, n, shadow = true) { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.castShadow = shadow; m.frustumCulled = false; scene.add(m); return m; }
+function lifeInst(geo, mat, n, shadow = true) { const m = new THREE.InstancedMesh(geo, mat, n); m.count = 0; m.castShadow = shadow; m.frustumCulled = false; board.add(m); return m; }
 const LMAX = 500;
 const lBody = lifeInst(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: '#fff', roughness: 1 }), LMAX);
 const lHead = lifeInst(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#fff', roughness: 1 }), LMAX);
@@ -1481,6 +1486,8 @@ const wingGeo = new THREE.BufferGeometry();
 wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0.35, 0, 0, -0.35, 0, 0, -0.1, 0, 1.2], 3)); wingGeo.computeVertexNormals();
 const wingMat = new THREE.MeshStandardMaterial({ color: '#2f2a26', side: THREE.DoubleSide, roughness: 1 });
 const lWingL = lifeInst(wingGeo, wingMat, 20), lWingR = lifeInst(wingGeo, wingMat, 20);
+const birdBodyGeo = new THREE.SphereGeometry(1, 8, 6); birdBodyGeo.scale(0.32, 0.28, 1); 
+const lBird = lifeInst(birdBodyGeo, wingMat, 20);
 const life = { byTile: {}, ripples: [], birds: Array.from({ length: 9 }, (_, i) => ({ r: 2.5 + Math.random() * 4, h: 1.3 + Math.random() * 1.2, sp: (0.15 + Math.random() * 0.15) * (i % 3 ? 1 : -1), ph: Math.random() * 6.28 })) };
 const CLOTHES = ['#8a3b2c', '#3b5f8a', '#5f7d3a', '#a27a3a', '#6d4b7a', '#c9b48a', '#3d3d3d'];
 
@@ -1491,7 +1498,7 @@ function spawnTile(t) {
   const A = [];
   if (info.fieldPts.length >= 5 && rnd() < 0.42) {
     const pts = info.fieldPts.map(toW), cow = rnd() < 0.3, n = cow ? 1 + Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 3);
-    for (let k = 0; k < n; k++) A.push({ k: 'herd', pts, p: [...pick(pts)], tg: null, wait: rnd() * 4, cow, s: cow ? 0.03 : 0.024, yaw: rnd() * 6, ph: rnd() * 6, sp: 0.03 });
+    for (let k = 0; k < n; k++) A.push({ k: 'herd', pts, p: [...pick(pts)], tg: null, wait: rnd() * 4, cow, s: cow ? 0.04 : 0.032, yaw: rnd() * 6, ph: rnd() * 6, sp: 0.03 });
   }
   for (const L of info.roadLines) if (rnd() < 0.45) A.push({ k: 'walker', line: L.map(toW), t: rnd(), dir: rnd() < 0.5 ? 1 : -1, sp: 0.06 + rnd() * 0.05, side: (rnd() < 0.5 ? 1 : -1) * 0.016, c: pick(CLOTHES), ph: rnd() * 6, yaw: 0 });
   if (info.cityPts.length > 6) {
@@ -1547,12 +1554,12 @@ function updateLife(dt, time) {
       const [x, z, yaw0] = lineAt(a.line, a.t), yaw = a.dir > 0 ? yaw0 : yaw0 + Math.PI;
       const ox = -Math.sin(yaw0) * a.side, oz = -Math.cos(yaw0) * a.side;
       _lq.setFromAxisAngle(UP, yaw);
-      const bob = Math.abs(Math.sin(time * 11 + a.ph)) * 0.004, sc = 0.011;
+      const bob = Math.abs(Math.sin(time * 11 + a.ph)) * 0.005, sc = 0.015;
       put(lPBody, p, x + ox, TOP + bob, z + oz, _lq, sc, sc, sc, a.c); put(lPHead, p, x + ox, TOP + bob, z + oz, _lq, sc, sc, sc); p++;
     } else if (a.k === 'citizen' && p < LMAX) {
       const moving = wander(a, dt, a.sp, 1, 4);
       _lq.setFromAxisAngle(UP, a.yaw);
-      const bob = moving ? Math.abs(Math.sin(time * 11 + a.ph)) * 0.004 : 0, sc = 0.011;
+      const bob = moving ? Math.abs(Math.sin(time * 11 + a.ph)) * 0.005 : 0, sc = 0.015;
       put(lPBody, p, a.p[0], TOP + bob, a.p[1], _lq, sc, sc, sc, a.c); put(lPHead, p, a.p[0], TOP + bob, a.p[1], _lq, sc, sc, sc); p++;
     } else if (a.k === 'fish') {
       if (a.j < 0) { a.timer -= dt; if (a.timer <= 0) { a.j = 0; a.t0 = 0.1 + Math.random() * 0.8; } }
@@ -1563,7 +1570,7 @@ function updateLife(dt, time) {
         else if (f < 200) {
           if (a.j < 0.05) life.ripples.push({ x, z, t: 0 });
           _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_az, Math.cos(a.j * Math.PI) * 0.9); _lq.multiply(_lq2);
-          put(lFish, f++, x, TOP + 0.005 + Math.sin(a.j * Math.PI) * 0.09, z, _lq, 0.018, 0.018, 0.018, a.c);
+          put(lFish, f++, x, TOP + 0.005 + Math.sin(a.j * Math.PI) * 0.09, z, _lq, 0.026, 0.026, 0.026, a.c);
         }
       }
     }
@@ -1577,20 +1584,21 @@ function updateLife(dt, time) {
   // pájaros
   let w = 0;
   if (state) {
-    const c = controls.target;
+    const c = controls.target.clone().divideScalar(BS);
     for (const bd of life.birds) {
       const ang = bd.ph + time * bd.sp, x = c.x + Math.cos(ang) * bd.r, z = c.z + Math.sin(ang) * bd.r;
       const yaw = Math.atan2(-(Math.cos(ang) * bd.sp), -Math.sin(ang) * bd.sp);
       const flap = Math.sin(time * 9 + bd.ph * 5) * 0.7, y = bd.h + Math.sin(time * 0.7 + bd.ph) * 0.15;
       _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, -flap); _lq.multiply(_lq2);
-      put(lWingL, w, x, y, z, _lq, 0.06, 0.06, 0.06);
+      put(lWingL, w, x, y, z, _lq, 0.15, 0.15, 0.15);
       _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, Math.PI + flap); _lq.multiply(_lq2);
-      put(lWingR, w, x, y, z, _lq, 0.06, 0.06, 0.06);
+      put(lWingR, w, x, y, z, _lq, 0.15, 0.15, 0.15);
+      _lq.setFromAxisAngle(UP, yaw); put(lBird, w, x, y, z, _lq, 0.15, 0.15, 0.15);
       w++;
     }
   }
-  lBody.count = lHead.count = b; lPBody.count = lPHead.count = p; lFish.count = f; lRipple.count = r; lWingL.count = lWingR.count = w;
-  for (const m of [lBody, lHead, lPBody, lPHead, lFish, lRipple, lWingL, lWingR]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  lBody.count = lHead.count = b; lPBody.count = lPHead.count = p; lFish.count = f; lRipple.count = r; lWingL.count = lWingR.count = lBird.count = w;
+  for (const m of [lBody, lHead, lPBody, lPHead, lFish, lRipple, lWingL, lWingR, lBird]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }
 
 // ============ loop ============
