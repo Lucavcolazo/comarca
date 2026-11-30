@@ -7,7 +7,7 @@ Juego de fichas en 3D (Three.js) para 2 a 5 jugadores: primero se arma el río y
 Hay que servir la carpeta (no abrir el HTML con doble clic):
 
 ```bash
-python3 -m http.server 8123
+python3 serve.py
 ```
 
 Y abrir http://localhost:8123

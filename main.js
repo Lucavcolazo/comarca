@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js';
+import * as R from './rules.js?v=3';
+import { buildHall, Seats, Hands } from './hall.js?v=3';
 
 const $ = s => document.querySelector(s);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
@@ -15,15 +16,15 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#1a1410');
-scene.fog = new THREE.Fog('#1a1410', 18, 48);
+scene.background = new THREE.Color('#0b0806');
+scene.fog = new THREE.Fog('#0b0806', 80, 190);
 
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
 camera.position.set(0, 7, 6.5);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
@@ -31,13 +32,13 @@ controls.dampingFactor = 0.12;
 controls.target.set(0, 0, 0.8);
 controls.maxPolarAngle = 1.3;
 controls.minDistance = 2;
-controls.maxDistance = 28;
+controls.maxDistance = 75;
 controls.screenSpacePanning = false;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
-scene.add(new THREE.HemisphereLight(0xfff1dc, 0x2a1c10, 1.15));
-const sun = new THREE.DirectionalLight(0xffe2b8, 2.3);
+scene.add(new THREE.HemisphereLight(0xffe6c4, 0x1a120a, 0.45));
+const sun = new THREE.DirectionalLight(0xffd8a8, 1.25);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
@@ -67,10 +68,11 @@ function woodTexture() {
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO;
   return t;
 }
-const table = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.6 }));
-table.rotation.x = -Math.PI / 2;
-table.receiveShadow = true;
-scene.add(table);
+const tableWood = woodTexture(); tableWood.repeat.set(1, 1.6);
+const hall = buildHall(scene, tableWood);
+const seats = new Seats(scene);
+const hands = new Hands(scene, seats);
+const viewerSeat = () => (state ? (net.mode ? net.seat : 0) : -1);
 
 // ============ utilidades ============
 function mulberry(a) {
@@ -523,7 +525,7 @@ let hover = null;
 let hoverOpt = null;
 const legal = new Map();
 const tileObjs = {}, meepleObjs = {};
-const drops = [], pops = [];
+const pops = [];
 let pendingProps = false;
 let useBig = false;
 function bigMode() { const P = state && state.players[state.cur]; return !!P && P.big > 0 && (useBig || P.meeples <= 0); }
@@ -567,7 +569,7 @@ function makeTile(t) {
 function clearScene() {
   for (const k in tileObjs) { scene.remove(tileObjs[k]); delete tileObjs[k]; }
   for (const k in meepleObjs) { scene.remove(meepleObjs[k]); delete meepleObjs[k]; }
-  drops.length = 0;
+  hands.clear();
   for (const p of pops) p.el.remove();
   pops.length = 0;
   setGhostTile(null);
@@ -579,9 +581,12 @@ function sync(animate = true) {
   for (const k in tileObjs) if (!state.board[k]) { scene.remove(tileObjs[k]); delete tileObjs[k]; changed = true; }
   for (const k in state.board) if (!tileObjs[k]) {
     const g = makeTile(state.board[k]); scene.add(g); tileObjs[k] = g; changed = true;
-    if (animate) { g.position.y = 0.5; drops.push({ g, t: 0 }); }
+    if (animate) {
+      const n = state.players.length, placer = state.phase === 'meeple' ? state.cur : (state.cur - 1 + n) % n;
+      hands.carry(placer, g, g.position, 'tile');
+    }
   }
-  if (changed) { if (animate && drops.length) pendingProps = true; else rebuildProps(); }
+  if (changed) { if (animate && hands.busy('tile')) pendingProps = true; else rebuildProps(); }
 
   const ids = new Set(state.meeples.map(m => m.id));
   for (const id in meepleObjs) if (!ids.has(+id)) { scene.remove(meepleObjs[id]); delete meepleObjs[id]; }
@@ -590,6 +595,7 @@ function sync(animate = true) {
     g.position.copy(spotWorld(m.x, m.y, m.li));
     g.rotation.y = (m.id * 2.4) % 6.28;
     scene.add(g); meepleObjs[m.id] = g;
+    if (animate) hands.carry(m.pl, g, g.position, 'pawn');
   }
 
   // casillas válidas
@@ -707,7 +713,7 @@ canvas.addEventListener('pointerup', e => {
     const r = mod4(rotTurns);
     if (L.rots.includes(r)) dispatch({ type: 'place', x, y, rot: r });
     else { for (let k = 1; k < 4; k++) if (L.rots.includes(mod4(r + k))) { rotate(k); break; } }
-  } else if (state.phase === 'meeple') {
+  } else if (state.phase === 'meeple' && !hands.busy('tile')) {
     const hits = ray.intersectObjects(optGroup.children.map(g => g.userData.hit), false);
     if (hits.length) dispatch({ type: 'meeple', feat: hits[0].object.userData.li, big: bigMode() });
   }
@@ -1125,8 +1131,12 @@ function begin(st) {
   resetRotation();
   $('#setup').hidden = true; $('#over').hidden = true; $('#hud').hidden = false;
   $('#closeSetup').hidden = false;
+  seats.setPlayers(state.players);
+  hands.reset();
   sync(false);
   centerCamera(true);
+  const off = seats.viewOffset(Math.max(0, viewerSeat()), state.players.length);
+  camera.position.copy(controls.target).add(off);
   if (net.mode !== 'client') save();
   if (state.phase === 'over') showOver();
 }
@@ -1294,15 +1304,13 @@ renderer.setAnimationLoop(() => {
   controls.update();
   updateLife(dt, time);
   sun.target.position.copy(controls.target);
-  sun.position.copy(controls.target).add(_p.set(6, 12, 5));
+  sun.position.copy(controls.target).add(_p.set(3, 18, 2));
 
-  for (let i = drops.length - 1; i >= 0; i--) {
-    const d = drops[i]; d.t += dt / 0.28;
-    const k = Math.min(1, d.t);
-    d.g.position.y = 0.5 * (1 - k) * (1 - k);
-    if (k >= 1) drops.splice(i, 1);
-  }
-  if (pendingProps && !drops.length) { pendingProps = false; rebuildProps(); }
+  hands.update(dt);
+  if (pendingProps && !hands.busy('tile')) { pendingProps = false; rebuildProps(); }
+  hall.update(dt, time);
+  if (state) seats.update(dt, time, camera, state.phase === 'over' ? -1 : state.cur, viewerSeat());
+  optGroup.visible = !hands.busy('tile');
 
   markerMat.opacity = 0.3 + Math.sin(time * 3) * 0.1;
   if (ghost.visible) {
