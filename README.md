@@ -46,7 +46,7 @@ Todas las fichas, con qué tienen y cómo puntúan, están en la galería: agreg
 npm test
 ```
 
-Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado y 120 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total).
+Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total).
 
 Para probar el online sin jugar una partida entera, con `?debug` en el link el anfitrión puede cargar un estado desde la consola: `comarca.load(estado)`.
 
@@ -67,6 +67,16 @@ Para probar el online sin jugar una partida entera, con `?debug` en el link el a
 - **Rey y Ladrón** (5 fichas): el Rey para quien cierra la ciudad más grande y el Ladrón para el camino más largo; al final suman 1 por cada ciudad o camino terminado.
 - **La Princesa y el Dragón** (30 fichas): volcanes, dragón que se mueve 6 casillas y se come las figuras, hada, princesa y portales mágicos.
 - **Abadía y Alcalde** (12 fichas + una abadía por jugador): alcalde (cuenta por los escudos), carreta (se muda al puntuar) y granero (cobra los campos; versión simplificada: va en un campo de la ficha que ponés).
+- **Mini-expansiones de la Big Box** (se activan sueltas):
+  - **Máquinas voladoras** (8 fichas): en vez de poner un seguidor, lo lanzás; se tira un dado de 1 a 3 y vuela en la dirección del aparato. Aterriza en cualquier construcción sin terminar de esa ficha (aunque tenga dueño); si no hay lugar, vuelve a la mano.
+  - **Mensajes** (sin fichas): si en tu turno tu marcador cae en un múltiplo de 5, sacás un mensaje (8 distintos: puntuar el camino o la ciudad más chica, contar el monasterio, el doble de tu próximo cierre, puntuar tu granjero, etc.) o tomás 2 puntos.
+  - **Transbordadores** (8 fichas de lago): al poner un lago elegís qué dos muelles une la balsa.
+  - **Minas de oro** (8 fichas): pone un lingote en la ficha y otro en una vecina; quien gana una construcción se lleva los lingotes de sus fichas. Al final: 1 punto por lingote (1-3), 2 (4-6), 3 (7-9) o 4 (10+).
+  - **Mago y bruja** (8 fichas): al poner una ficha con sombrero movés el mago (+1 por ficha) o la bruja (la construcción vale la mitad) a una construcción abierta.
+  - **Ladrones** (8 fichas con bolsa): ponés tu ladrón sobre otro jugador; la próxima vez que cobre te llevás la mitad (para arriba). Si sigue puesto al final, +3.
+  - **Círculos en el trigo** (6 fichas): según el símbolo (camino, campo o ciudad) todos agregan un seguidor donde ya tienen uno de ese tipo o sacan uno.
+
+  Simplificaciones: en Mensajes la figura que avanza se elige sola y hay un mensaje por turno; las balsas no se reubican; el ladrón apunta a un jugador (no a una casilla del marcador); en los círculos cada jugador agrega o saca automáticamente donde más le conviene; si mago y bruja caen en la misma construcción, la bruja vuelve a la caja.
 
 ## Créditos
 

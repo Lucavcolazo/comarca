@@ -275,6 +275,10 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 #rematchBox .sub{text-align:center;margin:6px 0 10px}
 #rematchBtn[disabled]{opacity:.75}
 @media (max-width:720px){#reactBar{bottom:auto;top:62px}#reactBar button{width:30px;height:30px;font-size:17px}}
+
+/* ===== mini-expansiones ===== */
+.msgcard{padding:10px 12px;border-radius:10px;background:rgba(233,196,106,.12);border:1px solid rgba(233,196,106,.4);margin-bottom:6px;line-height:1.35}
+#extraAct button{justify-content:flex-start;text-align:left}
 </style>
 </head>
 <body>
@@ -396,6 +400,14 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <label class="opt"><input type="checkbox" data-exp="dragon"><span>La Princesa y el Dragón<small>30 fichas. El dragón sale del volcán y se come las figuras; el hada las protege; la princesa echa caballeros; los portales dejan poner un seguidor en cualquier lugar.</small></span></label>
     <label class="opt"><input type="checkbox" data-exp="abbey"><span>Abadía y Alcalde<small>12 fichas, una abadía por jugador para tapar huecos, alcalde (vale por los escudos), carreta (se muda al puntuar) y granero (cobra los campos).</small></span></label>
     <label class="opt"><input type="checkbox" data-exp="traders"><span>Comerciantes y Constructores<small>24 fichas con vino, trigo y tela: se las lleva quien cierra la ciudad y el que más tiene de cada una suma 10 al final. Constructor: turno doble. Cerdo: tu granjero cobra 4 por ciudad.</small></span></label>
+    <div class="lbl">Mini-expansiones</div>
+    <label class="opt"><input type="checkbox" data-exp="flier"><span>Máquinas Voladoras<small>8 fichas. En vez de poner un seguidor normal, lo lanzás: se tira un dado (1 a 3) y vuela en la dirección del aparato hasta una construcción sin terminar, aunque esté ocupada.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="messages"><span>Los Mensajes<small>Cada uno tiene dos figuras en el marcador. Si en tu turno una cae en 0, 5, 10, 15… sacás un mensaje: hacés lo que dice o sumás 2. (La figura que avanza se elige sola.)</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="ferries"><span>Los Transbordadores<small>8 fichas con lago. Al ponerla elegís qué dos caminos une la balsa; los otros terminan en el muelle. (Las balsas quedan fijas.)</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="gold"><span>Las Minas de Oro<small>8 fichas. Ponés un lingote en la ficha y otro en una vecina. Quien gana la construcción se lleva el oro de sus fichas; al final cada lingote vale 1 a 4 según cuántos juntaste.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="magic"><span>Mago y Bruja<small>8 fichas. Hay que mover al mago o a la bruja a una ciudad o camino sin terminar. Mago: +1 por ficha. Bruja: la mitad de los puntos.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="robbers"><span>Los Ladrones<small>8 fichas con bolsa: ponés tu ladrón sobre otro jugador y te llevás la mitad de lo próximo que sume. Si sigue puesto al final, +3.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="crop"><span>Círculos en el Trigo<small>6 fichas. Quien la pone elige: todos agregan un seguidor (ladrón, granjero o caballero, según el círculo) donde ya tienen uno, o todos sacan uno.</small></span></label>
     <div class="lbl">Opciones</div>
     <label class="opt"><input type="checkbox" id="optRiver" checked><span>Empezar con el río<small>Primero se juegan las 12 fichas del río y después el resto.</small></span></label>
     <label class="opt"><input type="checkbox" id="optFarmers" checked><span>Granjeros<small>Seguidores en los campos que puntúan al final por ciudades completas.</small></span></label>
@@ -442,6 +454,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=23"></script>
+<script type="module" src="./main.js?v=25"></script>
 </body>
 </html>
