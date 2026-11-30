@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=10';
-import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=8';
+import * as R from './rules.js?v=11';
+import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from './hall.js?v=8';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -47,7 +47,42 @@ controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 // el tablero vive en su propio grupo, agrandado respecto de la mesa: 1 unidad = 1 ficha adentro del grupo
 const BS = 1.6;
 const board = new THREE.Group(); board.scale.setScalar(BS); scene.add(board);
-const toWorld = v => v.multiplyScalar(BS); // posición del tablero → mundo (el grupo está en el origen)
+// El tablero se corre (y si hace falta se achica) para quedar siempre centrado sobre la mesa.
+const toWorld = v => v.multiplyScalar(board.scale.x).add(board.position); // posición del tablero → mundo
+const toBoard = v => v.sub(board.position).divideScalar(board.scale.x);   // mundo → posición del tablero
+const boardGoal = { s: BS, x: 0, z: 0 };
+/** Calcula dónde tiene que quedar el tablero: el centro del mapa en el centro de la mesa, y entero adentro del óvalo. */
+function fitBoard(instant) {
+  const ts = Object.values(state.board); if (!ts.length) return;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const t of ts) { x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); z0 = Math.min(z0, t.y); z1 = Math.max(z1, t.y); }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  // lugar libre en la mesa (dejando borde para las velas y los lugares donde se puede poner la próxima ficha)
+  const ax = TABLE_R.x - 3, az = TABLE_R.z - 3, pad = 1.5;
+  let need = 0;
+  for (const t of ts) {
+    const dx = Math.abs(t.x - cx) + pad, dz = Math.abs(t.y - cz) + pad;
+    need = Math.max(need, Math.hypot(dx / ax, dz / az));
+  }
+  const sc = Math.min(BS, 1 / need);
+  Object.assign(boardGoal, { s: sc, x: -cx * sc, z: -cz * sc });
+  if (instant) { board.scale.setScalar(sc); board.position.set(boardGoal.x, 0, boardGoal.z); }
+}
+const _bt = new THREE.Vector3();
+/** Acerca el tablero a su lugar de a poco; la cámara se mueve con él para que la vista no salte. */
+function slideBoard(dt) {
+  const k = Math.min(1, dt * 3), s0 = board.scale.x;
+  if (Math.abs(s0 - boardGoal.s) < 1e-4 && Math.abs(board.position.x - boardGoal.x) < 1e-3 && Math.abs(board.position.z - boardGoal.z) < 1e-3) return;
+  toBoard(_bt.copy(controls.target));
+  const off = camera.position.clone().sub(controls.target);
+  board.scale.setScalar(s0 + (boardGoal.s - s0) * k);
+  board.position.x += (boardGoal.x - board.position.x) * k;
+  board.position.z += (boardGoal.z - board.position.z) * k;
+  const nt = toWorld(_bt);
+  if (camFly) { camFly.t1.add(nt.clone().sub(controls.target)); }
+  if (camGoal) camGoal.add(nt.clone().sub(controls.target));
+  controls.target.copy(nt); camera.position.copy(nt).add(off.multiplyScalar(board.scale.x / s0));
+}
 scene.add(new THREE.HemisphereLight(0xffe6c4, 0x2a1c10, 0.45));
 // luz de entorno (IBL) suave: da reflejos al oro, metal y copas sin iluminar de más
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.13; pm.dispose(); }
@@ -255,13 +290,13 @@ function buildInfo(id) {
   // mercancías y mercados (expansiones)
   const OFFS = [[0.16, 0.04], [-0.16, 0.04], [0.04, 0.17], [0.04, -0.16], [0.14, 0.14], [-0.14, -0.13], [-0.13, 0.14], [0.14, -0.13]];
   const freeIn = (i, m) => OFFS.map(o => [sh[i].spot[0] + o[0], sh[i].spot[1] + o[1]]).find(c => inFillM(sh[i].fill, c[0], c[1], m) && !shieldPts.some(p => Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.12) && !blockers.some(b => Math.hypot(c[0] - b.x, c[1] - b.y) < b.r));
-  const markets = [];
+  const markets = [], goodPts = [];
   for (const i of cities) {
     const ft = d.feats[i];
     if (ft.good) {
       const p = freeIn(i, 0.05) || [sh[i].spot[0] + 0.1, sh[i].spot[1]];
       shieldPts.push(p);
-      drawGood(g, ft.good, W(p[0]), W(p[1]), W(0.042));
+      goodPts.push({ li: i, kind: ft.good, p });
     }
     if (ft.market) {
       const p = freeIn(i, 0.09) || [sh[i].spot[0], sh[i].spot[1] + 0.14];
@@ -336,6 +371,47 @@ function buildInfo(id) {
     g.save(); g.translate(W(dx), W(dy));
     g.fillStyle = '#8f1d14'; g.beginPath(); g.arc(0, 0, a * 1.15, 0, 7); g.fill(); g.strokeStyle = '#f0d48a'; g.lineWidth = 3; g.stroke();
     g.fillStyle = '#f0d48a'; g.beginPath(); g.moveTo(-a * 0.7, a * 0.2); g.lineTo(-a * 0.1, -a * 0.6); g.lineTo(a * 0.15, -a * 0.1); g.lineTo(a * 0.75, -a * 0.35); g.lineTo(a * 0.35, a * 0.3); g.lineTo(-a * 0.2, a * 0.15); g.closePath(); g.fill();
+    g.restore();
+  }
+  // ── mini-expansiones: marcas en la ficha ──
+  if (d.ferryLake) { // lago en el centro, con los caminos llegando a muelles
+    blockers.push({ x: 0.5, y: 0.5, r: 0.26 });
+    g.fillStyle = '#557f39'; g.beginPath(); g.ellipse(W(0.5), W(0.5), W(0.24), W(0.21), 0.3, 0, 7); g.fill();
+    g.fillStyle = '#2c73b3'; g.beginPath(); g.ellipse(W(0.5), W(0.5), W(0.21), W(0.18), 0.3, 0, 7); g.fill();
+    g.fillStyle = '#4c97d4'; g.beginPath(); g.ellipse(W(0.51), W(0.49), W(0.15), W(0.12), 0.3, 0, 7); g.fill();
+    for (const i of roads) { const sd = d.feats[i].sides[0], v = [[0, -1], [1, 0], [0, 1], [-1, 0]][sd]; g.fillStyle = '#8a6a44'; g.fillRect(W(0.5 + v[0] * 0.2) - W(0.035), W(0.5 + v[1] * 0.2) - W(0.035), W(0.07), W(0.07)); }
+  }
+  const markAt = (pos, draw) => { const [x, y] = pos; g.save(); g.translate(W(x), W(y)); draw(W(0.05)); g.restore(); blockers.push({ x, y, r: 0.08 }); };
+  if (d.flier != null) markAt(freeSpot(0.07, [0.72, 0.28]), a => { // aparato volador con flecha
+    g.rotate((d.flier * Math.PI) / 4);
+    g.fillStyle = '#efe0bd'; g.strokeStyle = '#6b4a2a'; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(0, 0, a * 1.3, a * 0.55, 0, 0, 7); g.fill(); g.stroke();
+    g.strokeStyle = '#e8592a'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, a * 1.4); g.lineTo(0, -a * 1.6); g.stroke();
+    g.fillStyle = '#e8592a'; g.beginPath(); g.moveTo(-a * 0.55, -a * 1.1); g.lineTo(0, -a * 2); g.lineTo(a * 0.55, -a * 1.1); g.fill();
+  });
+  if (d.gold) markAt(freeSpot(0.07, [0.28, 0.75]), a => { // lingote
+    g.fillStyle = '#a8812c'; g.beginPath(); g.moveTo(-a * 1.2, a * 0.5); g.lineTo(-a * 0.8, -a * 0.5); g.lineTo(a * 0.8, -a * 0.5); g.lineTo(a * 1.2, a * 0.5); g.closePath(); g.fill();
+    g.fillStyle = '#f1c232'; g.beginPath(); g.moveTo(-a * 0.75, -a * 0.45); g.lineTo(a * 0.75, -a * 0.45); g.lineTo(a * 0.55, a * 0.1); g.lineTo(-a * 0.55, a * 0.1); g.closePath(); g.fill();
+  });
+  if (d.magic) markAt(freeSpot(0.07, [0.25, 0.78]), a => { // sombrero de mago
+    g.fillStyle = '#6d3fb0'; g.beginPath(); g.moveTo(-a * 1.2, a * 0.6); g.quadraticCurveTo(0, a * 0.95, a * 1.2, a * 0.6); g.lineTo(a * 0.3, a * 0.3); g.lineTo(-a * 0.1, -a * 1.5); g.lineTo(-a * 0.5, a * 0.3); g.closePath(); g.fill();
+    g.fillStyle = '#f1c232'; for (const [sx, sy] of [[-0.1, -0.2], [0.15, 0.2]]) { g.beginPath(); g.arc(a * sx, a * sy, a * 0.13, 0, 7); g.fill(); }
+  });
+  if (d.bag) markAt(freeSpot(0.07, [0.78, 0.78]), a => { // bolsa del ladrón
+    g.fillStyle = '#8a5a2c'; g.beginPath(); g.ellipse(0, a * 0.25, a * 0.85, a * 0.75, 0, 0, 7); g.fill();
+    g.fillStyle = '#6b4320'; g.fillRect(-a * 0.35, -a * 0.7, a * 0.7, a * 0.35);
+    g.fillStyle = '#f1c232'; g.font = `700 ${a * 0.9}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', 0, a * 0.3);
+  });
+  if (d.crop) { // círculo en el trigo: parcela dorada con el símbolo
+    const [cx, cy] = [0.5, 0.5], a = W(0.13);
+    blockers.push({ x: cx, y: cy, r: 0.2 });
+    g.save(); g.translate(W(cx), W(cy));
+    g.fillStyle = '#d9b44a'; g.fillRect(-a, -a * 1.15, 2 * a, 2.3 * a);
+    g.strokeStyle = 'rgba(120,90,30,.35)'; g.lineWidth = 1; for (let k = -a; k < a; k += a / 5) { g.beginPath(); g.moveTo(k, -a * 1.15); g.lineTo(k, a * 1.15); g.stroke(); }
+    g.strokeStyle = '#8a6420'; g.lineWidth = 4;
+    if (d.crop === 'road') { g.beginPath(); g.arc(0, -a * 0.35, a * 0.4, 0, 7); g.moveTo(0, a * 0.05); g.lineTo(0, a * 0.85); g.stroke(); }
+    else if (d.crop === 'field') { g.beginPath(); g.moveTo(0, a * 0.9); g.lineTo(0, -a * 0.6); g.moveTo(-a * 0.5, -a * 0.6); g.lineTo(-a * 0.5, -a * 0.1); g.lineTo(a * 0.5, -a * 0.1); g.lineTo(a * 0.5, -a * 0.6); g.stroke(); }
+    else { g.beginPath(); g.moveTo(-a * 0.55, -a * 0.55); g.lineTo(a * 0.55, -a * 0.55); g.lineTo(a * 0.55, a * 0.1); g.quadraticCurveTo(a * 0.5, a * 0.65, 0, a * 0.85); g.quadraticCurveTo(-a * 0.5, a * 0.65, -a * 0.55, a * 0.1); g.closePath(); g.stroke(); }
     g.restore();
   }
   for (const i of cities) if (d.feats[i].princess) { // corona de la princesa
@@ -449,7 +525,7 @@ function buildInfo(id) {
     }
     for (const t of [0.07, 0.5, 0.93]) { const q = bez(c, t); towers.push({ x: q[0], y: q[1], big: t === 0.5 }); }
   }
-  return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds, wallSegs, towers };
+  return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds, wallSegs, towers, goodPts };
 }
 
 // Versión "vista desde arriba" con casas, árboles y monasterio dibujados (para la tarjeta de la ficha)
@@ -877,6 +953,32 @@ let hover = null;
 let hoverOpt = null;
 const legal = new Map();
 const tileObjs = {}, meepleObjs = {};
+// Flechita sobre cada figura puesta, del color de su jugador, para encontrarlas en el mapa (se ve a través de las casas)
+const arrowGeo = (() => { const c = new THREE.ConeGeometry(0.05, 0.1, 20); c.rotateX(Math.PI); c.translate(0, 0.05, 0); return c; })();
+const arrowRimGeo = (() => { const c = new THREE.ConeGeometry(0.064, 0.126, 20); c.rotateX(Math.PI); c.translate(0, 0.055, 0); return c; })();
+const arrowRim = new THREE.MeshBasicMaterial({ color: '#1a120b', side: THREE.BackSide, depthTest: false, transparent: true, opacity: 0.85 });
+const arrowMats = {};
+let showArrows = localStorage.getItem('comarca.arrows') !== '0';
+function pinArrow(color) {
+  const mat = (arrowMats[color] ||= new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.25), depthTest: false, transparent: true, toneMapped: false }));
+  const g = new THREE.Group(); g.position.y = 0.3; g.visible = showArrows;
+  const rim = new THREE.Mesh(arrowRimGeo, arrowRim), cone = new THREE.Mesh(arrowGeo, mat);
+  rim.renderOrder = 6; cone.renderOrder = 7; g.add(rim, cone);
+  return g;
+}
+const _camB = new THREE.Vector3();
+function animArrows(time) {
+  toBoard(_camB.copy(camera.position));
+  for (const id in meepleObjs) {
+    const g = meepleObjs[id], ar = g.userData.arrow; if (!ar) continue;
+    ar.visible = showArrows; if (!showArrows) continue;
+    // de lejos se agranda un poco para que se siga viendo
+    const d = _camB.distanceTo(g.position), k = THREE.MathUtils.clamp(d / 6, 0.8, 2.6);
+    ar.scale.setScalar(k / (g.scale.x || 1));
+    ar.position.y = (0.26 + 0.06 * k + Math.sin(time * 3 + g.userData.ph) * 0.02) / (g.scale.y || 1);
+    ar.rotation.y = time * 1.5;
+  }
+}
 const pops = [];
 let pendingProps = false;
 // figura elegida en el panel (seguidor, grande, abad, constructor o cerdo)
@@ -901,7 +1003,14 @@ function addOpt(pos, data, pawnOpts) {
   if (!pawnOpts) pawn.userData.mat = { opacity: 1 };
   else faceSeat(pawn, state.cur);
   const hit = new THREE.Mesh(hitGeo, hitMat); hit.userData = data;
-  grp.add(ring, pawn, hit); grp.userData = { li: data.li, key: data.key, pawn, ring, hit };
+  let icon = null;
+  if (data.princess != null || data.fairy != null) { // apunta a una figura que ya está: aro grande y un ícono flotando encima
+    ring.geometry = bigRingGeo; hit.scale.set(1.7, 1.3, 1.7);
+    icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: targetIcon(data.princess != null ? 'princess' : 'fairy'), depthTest: false, transparent: true }));
+    icon.scale.set(0.2, 0.2, 1); icon.position.y = 0.38; icon.renderOrder = 5;
+    grp.add(icon);
+  }
+  grp.add(ring, pawn, hit); grp.userData = { li: data.li, key: data.key, pawn, ring, hit, icon };
   optGroup.add(grp);
 }
 
@@ -910,6 +1019,23 @@ const markerMat = new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: t
 const markerGeo = new THREE.PlaneGeometry(0.92, 0.92); markerGeo.rotateX(-Math.PI / 2);
 const optGroup = new THREE.Group(); board.add(optGroup);
 const ringGeo = new THREE.RingGeometry(0.085, 0.105, 32); ringGeo.rotateX(-Math.PI / 2);
+const bigRingGeo = new THREE.RingGeometry(0.13, 0.17, 40); bigRingGeo.rotateX(-Math.PI / 2);
+const targetIcons = {};
+function targetIcon(kind) { // corona dorada (princesa) o chispa verde (hada) para marcar a quién se elige
+  if (targetIcons[kind]) return targetIcons[kind];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(20,14,6,.78)'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill();
+  g.lineWidth = 6; g.strokeStyle = kind === 'princess' ? '#ffd76b' : '#9dffc4'; g.stroke();
+  if (kind === 'princess') {
+    g.fillStyle = '#f1c232'; g.strokeStyle = '#6b4a10'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(26, 88); g.lineTo(26, 46); g.lineTo(45, 64); g.lineTo(64, 34); g.lineTo(83, 64); g.lineTo(102, 46); g.lineTo(102, 88); g.closePath(); g.fill(); g.stroke();
+  } else {
+    g.fillStyle = '#9dffc4';
+    g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, r = k % 2 ? 14 : 38; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.closePath(); g.fill();
+  }
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  return (targetIcons[kind] = tx);
+}
 const hitGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.4, 12); hitGeo.translate(0, 0.2, 0);
 const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
@@ -962,7 +1088,7 @@ function sync(animate = true) {
       hands.carry(placer, g, toWorld(g.position.clone()), 'tile', () => sfx.place());
     }
   }
-  if (changed) { if (animate && hands.busy('tile')) pendingProps = true; else rebuildProps(); }
+  if (changed) { if (animate && hands.busy('tile')) pendingProps = true; else rebuildProps(); fitBoard(!animate); }
 
   const ids = new Set(state.meeples.map(m => m.id));
   for (const id in meepleObjs) if (!ids.has(+id)) { board.remove(meepleObjs[id]); delete meepleObjs[id]; }
@@ -970,6 +1096,7 @@ function sync(animate = true) {
     const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, kind: m.kind || (m.big ? 'big' : 'normal') }); g.userData.tag = 'seguidor';
     g.position.copy(spotWorld(m.x, m.y, m.li));
     faceSeat(g, m.pl);
+    const ar = pinArrow(state.players[m.pl].color); g.add(ar); g.userData.arrow = ar; g.userData.ph = m.id * 1.7;
     board.add(g); meepleObjs[m.id] = g;
     if (animate) hands.carry(m.pl, g, toWorld(g.position.clone()), 'pawn', () => sfx.meeple());
   }
@@ -988,6 +1115,8 @@ function sync(animate = true) {
     setGhostTile(state.current);
   } else if (!(state.phase === 'place' && state.current)) setGhostTile(null);
   if (state.phase === 'dragon' && canAct()) for (const s of R.dragonMoves(state)) { const mk = new THREE.Mesh(markerGeo, markerRed); mk.position.set(s.x, 0.006, s.y); mk.userData.dragon = s; markerGroup.add(mk); }
+  if (state.phase === 'gold' && canAct()) for (const s of R.goldTargets(state)) { const mk = new THREE.Mesh(markerGeo, markerGold); mk.position.set(s.x, 0.006, s.y); markerGroup.add(mk); }
+  syncMinis();
   if (state.dragon) dragon3d.userData.jump = !dragon3d.visible;
 
   // opciones de seguidor
@@ -1002,7 +1131,11 @@ function sync(animate = true) {
       const farmer = R.DEFS[tl.id].feats[o.li].t === 'field' && (kind === 'normal' || kind === 'big');
       addOpt(spotWorld(o.x, o.y, o.li), { li: o.li, x: o.x, y: o.y, color: o.portal ? '#d9c2ff' : undefined }, { color: pc, ghost: true, farmer, kind });
     }
+    // la princesa se puede usar tocando directo al caballero con corona, sin elegirla antes en el panel
+    if (kind !== 'princess' && kind !== 'fairy') for (const m of R.princessTargets(state)) addOpt(spotWorld(m.x, m.y, m.li), { princess: m.id, li: -1, color: '#ffd76b' });
   }
+  if (state.phase === 'magic' && canAct()) for (const o of R.magicTargets(state, magicFig())) addOpt(spotWorld(o.x, o.y, o.li), { ...o, magic: magicFig(), color: magicFig() === 'mage' ? '#b07cff' : '#ff9d3c' });
+  if (state.phase === 'flier' && canAct()) for (const o of R.flySpots(state)) addOpt(spotWorld(o.x, o.y, o.li), { ...o, land: true, color: '#9fd8ff' }, { color: state.players[state.cur].color, ghost: true, kind: 'normal' });
   if (state.phase === 'wagon' && canAct()) for (const o of R.wagonTargets(state)) addOpt(spotWorld(o.x, o.y, o.li), { li: o.li, x: o.x, y: o.y, wagon: true }, { color: state.players[R.actor(state)].color, ghost: true, kind: 'wagon' });
   if (state.last && state.phase === 'meeple') { lastPlacedOutline.visible = true; lastPlacedOutline.position.set(state.last.x, TOP / 2, state.last.y); }
   else lastPlacedOutline.visible = false;
@@ -1042,16 +1175,27 @@ function dispatch(a) {
 }
 // aplica una acción en esta compu (partida local o anfitrión online) y reparte el estado
 function applyHere(a) {
-  const info = snapInfo(), prevTurn = state.turn;
+  const info = snapInfo(), prevTurn = state.turn, prevPhase = state.phase, prevLeft = state.dmove?.left;
   state = R.applyAction(state, a);
-  stampTurn(prevTurn);
+  stampTurn(prevTurn, prevPhase, prevLeft);
+  if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(info);
   if (net.mode === 'host') broadcastState();
 }
 // modo en vivo: cada turno nuevo arranca el reloj (lo lleva la compu que manda)
-function stampTurn(prevTurn) {
-  if (state.paused != null) return;
-  if (state.opts.timer && state.phase !== 'over' && (state.turn !== prevTurn || !state.deadline)) state.deadline = Date.now() + state.opts.timer * 1000;
+// Mover el dragón no gasta el reloj del turno: cada paso le da su propio tiempo a quien lo mueve,
+// y cuando el dragón termina, quien jugó la ficha recupera lo que le quedaba.
+const DRAGON_STEP_MS = 20000;
+function stampTurn(prevTurn, prevPhase, prevLeft) {
+  if (state.paused != null || !state.opts.timer || state.phase === 'over') return;
+  const T = state.opts.timer * 1000, now = Date.now();
+  if (state.phase === 'dragon' && state.dmove) {
+    if (prevPhase !== 'dragon') state.turnLeft = Math.max(0, (state.deadline || now + T) - now);
+    if (prevPhase !== 'dragon' || state.dmove.left !== prevLeft) { state.deadline = now + DRAGON_STEP_MS; state.clockMs = DRAGON_STEP_MS; }
+  } else if (prevPhase === 'dragon' && state.turn === prevTurn) {
+    const back = Math.max(15000, state.turnLeft ?? T);
+    state.deadline = now + back; state.clockMs = Math.max(back, T); state.turnLeft = null;
+  } else if (state.turn !== prevTurn || !state.deadline) { state.deadline = now + T; state.clockMs = T; }
 }
 function timeLeft() {
   if (!state || !state.opts.timer || state.phase === 'over') return null;
@@ -1063,8 +1207,8 @@ function timeLeft() {
 const canPause = () => !!state && !!state.opts.timer && state.phase !== 'over' && net.mode !== 'client';
 function togglePause() {
   if (!canPause()) return;
-  if (state.paused != null) { state.deadline = Date.now() + state.paused; state.paused = null; toast('Sigue la partida', '#2e9d58', false); }
-  else { state.paused = Math.max(1000, (state.deadline || Date.now()) - Date.now()); state.deadline = null; toast('Partida en pausa', '#c9a227', false); }
+  if (state.paused != null) { state.deadline = Date.now() + state.paused; state.paused = null; state.pausedMs = (state.pausedMs || 0) + (Date.now() - (state.pauseAt || Date.now())); state.pauseAt = null; toast('Sigue la partida', '#2e9d58', false); }
+  else { state.paused = Math.max(1000, (state.deadline || Date.now()) - Date.now()); state.deadline = null; state.pauseAt = Date.now(); toast('Partida en pausa', '#c9a227', false); }
   if (net.mode === 'host') broadcastState();
   save(); updatePause();
 }
@@ -1076,21 +1220,38 @@ function updatePause() {
 }
 $('#btnPause').onclick = togglePause;
 document.addEventListener('keydown', e => { if ((e.key === 'p' || e.key === 'P') && !e.target.closest('input')) togglePause(); });
-let lastTick = -1, timedOut = 0;
+function toggleArrows() { showArrows = !showArrows; localStorage.setItem('comarca.arrows', showArrows ? '1' : '0'); $('#btnArrows').classList.toggle('on', showArrows); }
+$('#btnArrows').onclick = toggleArrows; $('#btnArrows').classList.toggle('on', showArrows);
+document.addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input') && !e.ctrlKey && !e.metaKey) toggleArrows(); });
+let lastTick = -1, timedOut = '';
+/** Cuánto lleva (o duró) la partida, sin contar las pausas. */
+function gameElapsed() {
+  if (!state?.startedAt) return null;
+  const skew = net.mode === 'client' ? net.skew || 0 : 0;
+  const end = state.endedAt ? state.endedAt + skew : state.pauseAt ? state.pauseAt + skew : Date.now();
+  return Math.max(0, end - (state.startedAt + skew) - (state.pausedMs || 0));
+}
+const fmtDur = ms => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
+const longDur = ms => { const m = Math.round(ms / 60000); return m < 1 ? 'menos de un minuto' : m < 60 ? `${m} minuto${m === 1 ? '' : 's'}` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+setInterval(() => { const e = gameElapsed(), el = $('#gameClock'); if (!el) return; el.hidden = e == null; if (e != null) el.textContent = fmtDur(e); }, 500);
 setInterval(() => {
   const left = timeLeft(), el = $('#timer'), bar = $('#timeBar');
   if (left == null) { el.hidden = true; bar.hidden = true; return; }
   const sec = Math.max(0, Math.ceil(left / 1000));
   el.hidden = false; bar.hidden = false;
-  el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  el.textContent = `${state.phase === 'dragon' ? '🐉 ' : ''}${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   el.classList.toggle('warn', sec <= 10);
-  bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, left / (state.opts.timer * 10)))}%`;
+  bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, 100 * left / (state.clockMs || state.opts.timer * 1000)))}%`;
   bar.classList.toggle('warn', sec <= 10);
   if (sec <= 10 && sec > 0 && sec !== lastTick && canAct()) { lastTick = sec; sfx.tick(sec); }
-  if (left <= 0 && timedOut !== state.turn && state.paused == null) {
-    timedOut = state.turn;
+  const tk = `${state.turn}:${state.phase}:${state.dmove?.left ?? ''}`;
+  if (left <= 0 && timedOut !== tk && state.paused == null) {
+    timedOut = tk;
     if (canAct() || net.mode !== 'client') sfx.timeout();
-    if (net.mode !== 'client') applyHere({ type: 'timeout' });
+    if (net.mode !== 'client') {
+      const mv = state.phase === 'dragon' ? R.dragonMoves(state) : [];
+      applyHere(mv.length ? { type: 'dragon', ...mv[Math.floor(Math.random() * mv.length)] } : { type: 'timeout' });
+    }
   }
 }, 200);
 // ============ sonido: música de fondo + efectos sintetizados ============
@@ -1281,7 +1442,7 @@ canvas.addEventListener('pointermove', e => {
   if (!state) return;
   setPtr(e);
   const p = new THREE.Vector3();
-  if (ray.ray.intersectPlane(ground, p)) { p.divideScalar(BS);
+  if (ray.ray.intersectPlane(ground, p)) { toBoard(p);
     const h = { x: Math.round(p.x), y: Math.round(p.z) };
     if (!hover || hover.x !== h.x || hover.y !== h.y) { hover = h; updateGhost(); }
   }
@@ -1321,7 +1482,7 @@ canvas.addEventListener('pointerup', e => {
   setPtr(e);
   if (state.phase === 'place' && touch && canAct()) {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
     const x = Math.round(p.x), y = Math.round(p.z), L = legal.get(R.key(x, y));
     if (!L) return setPending(null);
     if (pending && pending.x === x && pending.y === y) { $('#tbOk').click(); return; }
@@ -1329,9 +1490,16 @@ canvas.addEventListener('pointerup', e => {
     if (!L.rots.includes(mod4(rotTurns))) rotatePending(1);
     return;
   }
+  if (state.phase === 'gold') {
+    const p = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
+    const x = Math.round(p.x), y = Math.round(p.z);
+    if (R.goldTargets(state).some(q => q.x === x && q.y === y)) dispatch({ type: 'gold', x, y });
+    return;
+  }
   if (state.phase === 'dragon' || (state.phase === 'place' && abbeyMode)) {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
     const x = Math.round(p.x), y = Math.round(p.z);
     if (state.phase === 'dragon') { if (R.dragonMoves(state).some(q => q.x === x && q.y === y)) dispatch({ type: 'dragon', x, y }); }
     else if (R.abbeySpots(state).some(q => q.x === x && q.y === y)) { abbeyMode = false; dispatch({ type: 'abbeyTile', x, y }); }
@@ -1339,17 +1507,19 @@ canvas.addEventListener('pointerup', e => {
   }
   if (state.phase === 'place') {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
     const x = Math.round(p.x), y = Math.round(p.z), L = legal.get(R.key(x, y));
     hover = { x, y };
     if (!L) return;
     const r = mod4(rotTurns);
     if (L.rots.includes(r)) dispatch({ type: 'place', x, y, rot: r });
     else { for (let k = 1; k < 4; k++) if (L.rots.includes(mod4(r + k))) { rotate(k); break; } }
-  } else if ((state.phase === 'meeple' || state.phase === 'wagon') && !hands.busy('tile')) {
+  } else if (['meeple', 'wagon', 'magic', 'flier'].includes(state.phase) && !hands.busy('tile')) {
     const hits = ray.intersectObjects(optGroup.children.map(g => g.userData.hit), false);
     if (!hits.length) return;
     const u = hits[0].object.userData, c = state.players[state.cur].color;
+    if (u.magic) return dispatch({ type: 'magic', fig: u.magic, x: u.x, y: u.y, li: u.li });
+    if (u.land) return dispatch({ type: 'land', li: u.li });
     if (u.wagon) return dispatch({ type: 'wagon', x: u.x, y: u.y, li: u.li });
     if (u.princess != null) return dispatch({ type: 'princess', id: u.princess });
     if (u.fairy != null) return dispatch({ type: 'fairy', id: u.fairy });
@@ -1395,7 +1565,7 @@ function viewBoard() {
   if (!state) return;
   const tgt = boardCenter(), seat = Math.max(0, viewerSeat());
   const ks = Object.values(state.board);
-  const span = BS * Math.max(4, ...ks.map(t => Math.hypot(t.x * BS - tgt.x, t.y * BS - tgt.z) / BS));
+  const S = board.scale.x, span = S * Math.max(4, ...ks.map(t => toWorld(new THREE.Vector3(t.x, 0, t.y)).distanceTo(tgt) / S));
   const off = seats.viewOffset(seat, state.players.length, 3 + span * 0.6, 5 + span * 1.05);
   flyTo(tgt.clone().add(off), tgt);
 }
@@ -1436,6 +1606,12 @@ function tileText(id, mine = true) {
   if (dd.volcano) out.push('un volcán (aparece el dragón)');
   if (dd.dragon) out.push('la marca del dragón (el dragón se mueve)');
   if (dd.portal) out.push('un portal mágico');
+  if (dd.flier != null) out.push('una máquina voladora');
+  if (dd.ferryLake) out.push('un lago con balsa');
+  if (dd.gold) out.push('oro');
+  if (dd.magic) out.push('magia (movés al mago o a la bruja)');
+  if (dd.bag) out.push('la bolsa del ladrón');
+  if (dd.crop) out.push(`un círculo en el trigo (${{ road: 'ladrones', field: 'granjeros', city: 'caballeros' }[dd.crop]})`);
   if (fs.some(f => f.princess)) out.push('una princesa');
   if (n('field')) out.push(n('field') > 1 ? `${n('field')} campos` : 'un campo');
   const roles = [...new Set(fs.map(f => ROLE[f.t]).filter(Boolean))].filter(r => (r !== 'Granjero' || state?.opts.farmers) && (r !== 'Abad' || state?.opts.abbot));
@@ -1471,10 +1647,22 @@ function renderExtra() {
   let h = '';
   if (state.phase === 'place' && canAct() && R.abbeySpots(state).length) h = `<button id="abbeyBtn" class="${abbeyMode ? 'on' : ''}"><span>${abbeyMode ? 'Elegí el hueco (o tocá de nuevo para cancelar)' : `Poner tu abadía en vez de esta ficha`}</span></button>`;
   if (state.phase === 'wagon' && canAct()) h = `<button id="wagonSkip"><span>No mudar la carreta</span></button>`;
+  h += miniButtons();
   el.innerHTML = h;
   void P;
 }
 $('#extraAct').onclick = e => {
+  const b = e.target.closest('[data-mini]');
+  if (b) {
+    const v = b.dataset.mini, [k, x, y] = v.split(':');
+    if (k === 'ferry') dispatch({ type: 'ferry', a: +x, b: +y });
+    else if (k === 'fig') { magicPick = x; sync(false); }
+    else if (k === 'fly') dispatch({ type: 'fly' });
+    else if (k === 'rob') dispatch({ type: 'robber', target: +x });
+    else if (k === 'msg') dispatch({ type: 'message', take: x === '1' });
+    else if (k === 'crop') dispatch({ type: 'crop', mode: x });
+    return;
+  }
   if (e.target.closest('#abbeyBtn')) { abbeyMode = !abbeyMode; sync(false); }
   else if (e.target.closest('#wagonSkip')) dispatch({ type: 'wagon', skip: true });
 };
@@ -1504,7 +1692,8 @@ function followersHTML(p, i) {
     if (r) roles[r] = (roles[r] || 0) + 1;
   }
   const chips = Object.entries(roles).map(([r, n]) => `<span class="rc">${r === 'Cerdo' ? '' : meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] || r.toLowerCase() : r.toLowerCase()}</span>`).join('');
-  const crowns = (state.king?.pl === i ? '<span class="rc crown">👑 Rey</span>' : '') + (state.robber?.pl === i ? '<span class="rc crown">🗡 Ladrón</span>' : '') + (p.abbeyTile > 0 ? '<span class="rc">⛪ abadía</span>' : '');
+  const mini = (p.goldBars ? `<span class="rc" title="Lingotes de oro">🪙 ${p.goldBars}</span>` : '') + (p.robTarget >= 0 ? `<span class="rc" title="Su ladrón está sobre ${esc(state.players[p.robTarget].name)}">🗡 sobre ${esc(state.players[p.robTarget].name)}</span>` : '') + (state.opts.exp?.includes('messages') && p.track ? `<span class="rc" title="Las dos figuras en el marcador">✉ ${p.track[0]} · ${p.track[1]}</span>` : '');
+  const crowns = mini + (state.king?.pl === i ? '<span class="rc crown">👑 Rey</span>' : '') + (state.robber?.pl === i ? '<span class="rc crown">🗡 Ladrón</span>' : '') + (p.abbeyTile > 0 ? '<span class="rc">⛪ abadía</span>' : '');
   return `<div class="pw"><span class="hand">${hand}${extra}</span><span class="cnt">${p.meeples}/7</span></div>${chips || crowns ? `<div class="roles">${crowns}${chips}</div>` : ''}`;
 }
 function updateHUD() {
@@ -1524,6 +1713,7 @@ function updateHUD() {
   if (state.phase === 'over') msg = 'Partida terminada · <a href="#" id="showResults" style="color:var(--gold)">ver resultados</a>';
   else if (state.phase === 'dragon') { const a = P[R.actor(state)]; msg = `<span class="tag" style="background:#8f1d14">Dragón</span> <b style="color:${lighten(a.color)}">${esc(a.name)}</b> ${canAct() && net.mode ? '(vos) ' : ''}mueve al dragón · quedan ${state.dmove?.left} pasos`; }
   else if (state.phase === 'wagon') { const a = P[R.actor(state)]; msg = `<b style="color:${lighten(a.color)}">${esc(a.name)}</b> puede mudar su carreta`; }
+  else if (MINI_PHASE[state.phase]) msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${MINI_PHASE[state.phase]}`;
   else if (!canAct()) msg = `${net.watching ? '<span class="tag" style="background:#6b5638">Mirando</span> ' : ''}<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> está jugando…${net.code ? ` <span class="tag" style="background:#6b5638">Sala ${net.code}</span>` : ''}`;
   else if (state.phase === 'place') msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · colocá la ficha${riverPhase ? ' <span class="tag">Fase del río</span>' : ''}`;
   else msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${R.meepleSpots(state).length ? 'elegí un seguidor y dónde ponerlo, o terminá el turno' : 'terminá el turno'}`;
@@ -1531,8 +1721,9 @@ function updateHUD() {
   $('#left').textContent = `${R.remaining(state)} fichas`;
   const card = $('#tileCard');
   card.style.setProperty('--pc', cur.color);
-  card.dataset.phase = state.phase === 'dragon' || state.phase === 'wagon' ? 'meeple' : state.phase;
-  card.classList.toggle('altphase', state.phase === 'dragon' || state.phase === 'wagon');
+  const alt = state.phase === 'dragon' || state.phase === 'wagon' || !!MINI_PHASE[state.phase];
+  card.dataset.phase = alt ? 'meeple' : state.phase;
+  card.classList.toggle('altphase', alt);
   if (state.phase === 'place' && state.current) drawPreview(state.current);
   const mine = canAct(), who = `<span class="dot" style="--pc:${cur.color}"></span>`;
   card.classList.toggle('waiting', !mine);
@@ -1541,7 +1732,7 @@ function updateHUD() {
     : mine ? `${who}${net.mode ? 'Tu ficha' : `Ficha de ${esc(cur.name)}`}` : `${who}Ficha de ${esc(cur.name)}`;
   $('#waitInfo').innerHTML = mine ? '' : state.phase === 'place' ? `Esperando a que ${esc(cur.name)} la coloque…` : `Esperando a que ${esc(cur.name)} termine el turno…`;
   $('#bagLeft').textContent = state.phase === 'place' ? `Quedan ${R.remaining(state)} en la bolsa` : '';
-  $('#meepleInfo').innerHTML = state.phase === 'dragon' ? (canAct() ? 'Tocá una de las casillas rojas para mover al dragón. Se come las figuras de esa ficha.' : 'Esperá a que muevan al dragón…') : state.phase === 'wagon' ? (canAct() ? 'Tocá dónde querés mudar la carreta, o no la mudes.' : 'Esperá a que muevan la carreta…') : state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleSpots(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
+  $('#meepleInfo').innerHTML = MINI_PHASE[state.phase] ? (canAct() ? MINI_HELP[state.phase] || '' : `Esperá a que ${esc(cur.name)} decida…`) : state.phase === 'dragon' ? (canAct() ? 'Tocá una de las casillas rojas para mover al dragón. Se come las figuras de esa ficha.' : 'Esperá a que muevan al dragón…') : state.phase === 'wagon' ? (canAct() ? 'Tocá dónde querés mudar la carreta, o no la mudes.' : 'Esperá a que muevan la carreta…') : state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleSpots(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
   $('#tileInfo').innerHTML = state.phase === 'place' && state.current ? tileText(state.current, canAct()) : '';
   showOptInfo();
   $('#log').innerHTML = state.log.slice(-6).map(l => `<div>${esc(l)}</div>`).join('');
@@ -1577,6 +1768,8 @@ function showOver() {
   // desglose: de dónde salió cada punto
   const cats = R.CATS.filter(c => ranked.some(p => p.byCat?.[c]));
   $('#breakdown').innerHTML = cats.length ? `<table><thead><tr><th></th>${cats.map(c => `<th>${c}</th>`).join('')}<th>Total</th></tr></thead><tbody>${ranked.map(p => `<tr style="--pc:${p.color}"><td><span class="dot"></span>${esc(p.name)}</td>${cats.map(c => `<td>${p.byCat?.[c] || '·'}</td>`).join('')}<td><b>${p.score}</b></td></tr>`).join('')}</tbody></table>` : '';
+  const dur = gameElapsed();
+  $('#duration').textContent = dur != null ? `La partida duró ${longDur(dur)} (${fmtDur(dur)}) · ${state.turn} turnos` : '';
   renderRematch();
   $('#over').hidden = false;
 }
@@ -1686,7 +1879,7 @@ $('#closeSetup').onclick = () => { if (state) $('#setup').hidden = true; };
 $('#btnHelp').onclick = () => ($('#help').hidden = false);
 $('#help').onclick = e => { if (e.target.id === 'help' || e.target.dataset.close != null) $('#help').hidden = true; };
 // ============ galería de fichas y ficha explicada ============
-const SETS = [['Juego base', R.BASE], ['El Río', R.RIVER], ['Posadas y Catedrales', R.EXPANSIONS.inns], ['Comerciantes y Constructores', R.EXPANSIONS.traders], ['Rey y Ladrón', R.EXPANSIONS.king], ['La Princesa y el Dragón', R.EXPANSIONS.dragon], ['Abadía y Alcalde', [...R.EXPANSIONS.abbey, { ...R.DEFS.AB, count: 1 }]]];
+const SETS = [['Juego base', R.BASE], ['El Río', R.RIVER], ['Posadas y Catedrales', R.EXPANSIONS.inns], ['Comerciantes y Constructores', R.EXPANSIONS.traders], ['Rey y Ladrón', R.EXPANSIONS.king], ['La Princesa y el Dragón', R.EXPANSIONS.dragon], ['Abadía y Alcalde', [...R.EXPANSIONS.abbey, { ...R.DEFS.AB, count: 1 }]], ['Máquinas Voladoras', R.EXPANSIONS.flier], ['Los Transbordadores', R.EXPANSIONS.ferries], ['Las Minas de Oro', R.EXPANSIONS.gold], ['Mago y Bruja', R.EXPANSIONS.magic], ['Los Ladrones', R.EXPANSIONS.robbers], ['Círculos en el Trigo', R.EXPANSIONS.crop]];
 const setOf = id => SETS.find(([, L]) => L.some(d => d.id === id))?.[0] || '';
 const imgCache = {};
 const tileImg = id => (imgCache[id] ||= tileInfo(id).preview.toDataURL('image/jpeg', 0.75));
@@ -1771,7 +1964,9 @@ $('#pick').onclick = e => {
   if (b.dataset.abbot) { dispatch({ type: 'abbot' }); return; }
   pickKind = b.dataset.kind; sync(false); updateHUD();
 };
-function showOptInfo() { const t = state && state.phase === 'meeple' ? optText(hoverOpt) : ''; $('#roleInfo').innerHTML = t || (state?.phase === 'meeple' && canAct() && R.meepleSpots(state).length ? 'Pasá el mouse por un círculo para ver qué hace esa figura.' : ''); }
+function showOptInfo() {
+  const k = state?.phase === 'meeple' && canAct() ? selKind() : '';
+  const t = state && state.phase === 'meeple' ? optText(hoverOpt) || (k === 'princess' ? 'Tocá el caballero marcado con la <b>corona</b> para echarlo de la ciudad.' : k === 'fairy' ? 'Tocá la figura tuya marcada para ponerle el <b>hada</b> al lado.' : '') : ''; $('#roleInfo').innerHTML = t || (state?.phase === 'meeple' && canAct() && R.meepleSpots(state).length ? 'Pasá el mouse por un círculo para ver qué hace esa figura.' : ''); }
 
 // ---------- zoom rápido ----------
 let zoomGoal = null;
@@ -2171,7 +2366,8 @@ function begin(st) {
   seats.setPlayers(state.players);
   hands.reset();
   hands.hidden = viewerSeat();
-  if (net.mode !== 'client' && state.opts.timer && state.phase !== 'over') state.deadline = Date.now() + state.opts.timer * 1000;
+  if (net.mode !== 'client' && state.opts.timer && state.phase !== 'over') { state.deadline = Date.now() + state.opts.timer * 1000; state.clockMs = state.opts.timer * 1000; }
+  if (net.mode !== 'client' && !state.startedAt) state.startedAt = Date.now();
   sync(false);
   centerCamera(true);
   const off = seats.viewOffset(Math.max(0, viewerSeat()), state.players.length);
@@ -2182,6 +2378,157 @@ function begin(st) {
   updatePause(); updateSkip();
   if (!begin.welcomed) { begin.welcomed = true; setTimeout(() => speak('Bienvenido a la comarca'), 500); }
 }
+// ============ mini-expansiones: interfaz ============
+const MINI_PHASE = {
+  ferry: 'elegí qué caminos une la balsa', gold: 'elegí dónde va el segundo lingote', magic: 'mové al mago o a la bruja',
+  flier: 'elegí dónde aterriza el seguidor', message: 'leé tu mensaje', crop: 'círculo en el trigo: ¿agregar o sacar?',
+};
+const MINI_HELP = {
+  ferry: 'La balsa une dos muelles del lago; los otros caminos terminan ahí.',
+  gold: 'Tocá una ficha vecina (marcada en dorado) para poner el otro lingote.',
+  magic: 'Elegí la figura y tocá un círculo: ciudad o camino sin terminar. Mago: +1 por ficha. Bruja: la mitad.',
+  flier: 'Tocá un círculo de la ficha donde cayó el dado.',
+  message: '', crop: '',
+};
+const SIDE_NAME = ['norte', 'este', 'sur', 'oeste'];
+const markerGold = new THREE.MeshBasicMaterial({ color: '#f1c232', transparent: true, opacity: 0.45, depthWrite: false });
+let magicPick = 'mage';
+function magicFig() {
+  const ok = f => R.magicTargets(state, f).length > 0;
+  if (!ok(magicPick)) magicPick = ok('mage') ? 'mage' : 'witch';
+  return magicPick;
+}
+function miniButtons() {
+  if (!state || !canAct()) return '';
+  const P = state.players[state.cur];
+  let h = '';
+  if (state.phase === 'ferry') {
+    const t = state.board[R.key(state.ferry.x, state.ferry.y)];
+    const side = li => SIDE_NAME[(R.DEFS[t.id].feats[li].sides[0] + t.rot) % 4];
+    h += R.ferryPairs(state).map(([a, b]) => `<button data-mini="ferry:${a}:${b}"><span>⛵ Unir ${side(a)} con ${side(b)}</span></button>`).join('');
+  }
+  if (state.phase === 'magic') {
+    h += ['mage', 'witch'].filter(f => R.magicTargets(state, f).length).map(f => `<button data-mini="fig:${f}" class="${magicFig() === f ? 'on' : ''}"><span>${f === 'mage' ? '🧙 Mago (+1 por ficha)' : '🧹 Bruja (la mitad)'}</span></button>`).join('');
+  }
+  if (state.phase === 'meeple' && R.canFly(state)) h += `<button data-mini="fly"><span>🛩 Lanzar un seguidor con la máquina voladora (dado 1 a 3)</span></button>`;
+  if (state.phase === 'meeple' && state.bagTile && (P.robber > 0 || P.robTarget >= 0)) {
+    h += state.players.map((q, i) => i === state.cur ? '' : `<button data-mini="rob:${i}"><span>🗡 Poner tu ladrón sobre ${esc(q.name)}</span></button>`).join('');
+  }
+  if (state.phase === 'message') {
+    const v = R.messageValue(state);
+    h += `<div class="msgcard">✉ <b>${R.MESSAGES[state.message]}</b></div>
+      <button data-mini="msg:1"><span>Hacerlo${state.message === 4 ? '' : ` (+${v})`}</span></button>
+      <button data-mini="msg:0"><span>Mejor sumar 2 puntos</span></button>`;
+  }
+  if (state.phase === 'crop') {
+    const t = state.board[R.key(state.last.x, state.last.y)], who = { road: 'ladrón', field: 'granjero', city: 'caballero' }[R.DEFS[t.id].crop];
+    h += `<button data-mini="crop:add"><span>➕ Todos agregan un ${who} donde ya tienen uno</span></button><button data-mini="crop:remove"><span>➖ Todos sacan un ${who}</span></button>`;
+  }
+  return h;
+}
+// figuras de las minis en el tablero: lingotes, mago, bruja y balsas
+const miniGroup = new THREE.Group(); board.add(miniGroup);
+const goldMat = new THREE.MeshStandardMaterial({ color: '#f1c232', metalness: 0.6, roughness: 0.3 });
+const goldGeo = new THREE.BoxGeometry(0.09, 0.035, 0.05);
+function figureMesh(color, hat) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 16), new THREE.MeshStandardMaterial({ color }));
+  body.position.y = 0.08; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshStandardMaterial({ color: '#e8c9a0' }));
+  head.position.y = 0.18; g.add(head);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.1, 16), new THREE.MeshStandardMaterial({ color: hat }));
+  cap.position.y = 0.25; g.add(cap);
+  g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+  return g;
+}
+const goodsGroup = new THREE.Group(); board.add(goodsGroup);
+const plinthGeo = (() => { const a = new THREE.CylinderGeometry(0.055, 0.068, 0.05, 16).translate(0, 0.025, 0); const b = new THREE.CylinderGeometry(0.044, 0.055, 0.03, 16).translate(0, 0.065, 0); return mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]); })();
+const plinthMat = new THREE.MeshStandardMaterial({ color: '#9c8f7a', roughness: 0.85 });
+const padGeo = new THREE.RingGeometry(0.022, 0.04, 24); padGeo.rotateX(-Math.PI / 2);
+const beamGeo = new THREE.CylinderGeometry(0.075, 0.032, 0.2, 20, 1, true); beamGeo.translate(0, 0.1, 0);
+const HOLO = { vino: '#d58cff', trigo: '#ffd25a', tela: '#7cc8ff' };
+const holoTex = {};
+function holoIcon(kind) { // ícono de la mercancía como holograma: trazos claros con brillo, fondo transparente
+  if (holoTex[kind]) return holoTex[kind];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+  const col = HOLO[kind] || '#ffffff';
+  const grd = g.createRadialGradient(64, 64, 10, 64, 64, 62); grd.addColorStop(0, col + '55'); grd.addColorStop(1, col + '00');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke();
+  g.shadowColor = col; g.shadowBlur = 10;
+  g.translate(64, 64); const r = 46; const lt = '#' + new THREE.Color(col).lerp(new THREE.Color('#fff'), 0.2).getHexString(); g.fillStyle = lt; g.strokeStyle = lt; g.lineWidth = 6; g.lineCap = 'round';
+  if (kind === 'vino') {
+    for (const [a, b] of [[-0.3, -0.25], [0, -0.25], [0.3, -0.25], [-0.15, 0.03], [0.15, 0.03], [0, 0.3]]) { g.beginPath(); g.arc(a * r, b * r, r * 0.16, 0, 7); g.fill(); }
+    g.beginPath(); g.moveTo(0, -r * 0.42); g.lineTo(r * 0.14, -r * 0.68); g.stroke();
+  } else if (kind === 'trigo') {
+    g.beginPath(); g.moveTo(0, r * 0.7); g.lineTo(0, -r * 0.65); g.stroke();
+    for (let k = 0; k < 4; k++) { const y0 = -r * 0.5 + k * r * 0.26; for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(sx * r * 0.15, y0, r * 0.1, r * 0.18, sx * 0.5, 0, 7); g.fill(); } }
+  } else {
+    g.fillRect(-r * 0.55, -r * 0.38, r * 1.1, r * 0.76);
+    g.fillStyle = col; for (let k = -1; k <= 1; k++) g.fillRect(-r * 0.55, k * r * 0.22 - r * 0.035, r * 1.1, r * 0.07);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.shadowBlur = 0; g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,.35)';
+  for (let y = 0; y < 128; y += 4) g.fillRect(0, y, 128, 1.5); // líneas de barrido
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  return (holoTex[kind] = tx);
+}
+const holoMats = {};
+function holoMat(kind) {
+  return (holoMats[kind] ||= {
+    icon: new THREE.SpriteMaterial({ map: holoIcon(kind), color: new THREE.Color(1.15, 1.15, 1.15), transparent: true, depthWrite: false, toneMapped: false }),
+    beam: new THREE.MeshBasicMaterial({ color: HOLO[kind], transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+    pad: new THREE.MeshBasicMaterial({ color: new THREE.Color(HOLO[kind]).multiplyScalar(1.6), transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }),
+  });
+}
+// cada ciudad con mercancía muestra su ícono flotando sobre un zócalo de piedra hasta que se cierra y alguien se la lleva
+function syncGoods() {
+  goodsGroup.clear();
+  if (!state) return;
+  for (const t of Object.values(state.board)) {
+    const info = tileInfo(t.id);
+    for (const gp of info.goodPts || []) {
+      const g = state.feats[R.find(state, t.base + gp.li)];
+      if (g && (g.done || g.open === 0)) continue;
+      const q = rotPt(gp.p, t.rot), M = holoMat(gp.kind), grp = new THREE.Group();
+      grp.position.set(t.x + q[0] - 0.5, TOP, t.y + q[1] - 0.5);
+      const plinth = new THREE.Mesh(plinthGeo, plinthMat); plinth.castShadow = true;
+      const pad = new THREE.Mesh(padGeo, M.pad); pad.position.y = 0.081;
+      const beam = new THREE.Mesh(beamGeo, M.beam); beam.position.y = 0.081;
+      const icon = new THREE.Sprite(M.icon); icon.scale.set(0.26, 0.26, 1); icon.position.y = 0.36; icon.renderOrder = 3;
+      grp.add(plinth, pad, beam, icon); grp.userData.icon = icon; grp.userData.ph = Math.abs(t.x * 7 + t.y * 13) % 6.28;
+      goodsGroup.add(grp);
+    }
+  }
+}
+function animGoods(time) {
+  for (const grp of goodsGroup.children) {
+    const ic = grp.userData.icon, ph = grp.userData.ph;
+    ic.position.y = 0.36 + Math.sin(time * 2 + ph) * 0.02;
+  }
+  for (const k in holoMats) holoMats[k].icon.opacity = 0.85 + Math.sin(time * 14) * 0.06 - (Math.sin(time * 3.7) > 0.985 ? 0.4 : 0); // parpadeo de holograma
+}
+function syncMinis() {
+  miniGroup.clear();
+  syncGoods();
+  if (!state) return;
+  for (const [k, n] of Object.entries(state.gold || {})) {
+    const [x, y] = k.split(',').map(Number);
+    for (let i = 0; i < n; i++) { const b = new THREE.Mesh(goldGeo, goldMat); b.position.set(x - 0.3 + (i % 3) * 0.1, TOP + 0.02 + Math.floor(i / 3) * 0.035, y + 0.32); b.castShadow = true; miniGroup.add(b); }
+  }
+  for (const [fig, color, hat] of [['mage', '#6d3fb0', '#4a2a80'], ['witch', '#e8761e', '#2a2a2a']]) {
+    const o = state[fig]; if (!o) continue;
+    const m = figureMesh(color, hat); m.position.copy(spotWorld(o.x, o.y, o.li)); m.position.x += 0.12; miniGroup.add(m);
+  }
+  for (const f of state.ferries || []) {
+    const t = state.board[R.key(f.x, f.y)]; if (!t) continue;
+    const dirs = [f.a, f.b].map(li => (R.DEFS[t.id].feats[li].sides[0] + t.rot) % 4).map(sd => [[0, -1], [1, 0], [0, 1], [-1, 0]][sd]);
+    const boat = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.08), new THREE.MeshStandardMaterial({ color: '#7a5230' }));
+    boat.position.set(t.x + (dirs[0][0] + dirs[1][0]) * 0.07, TOP + 0.015, t.y + (dirs[0][1] + dirs[1][1]) * 0.07);
+    boat.rotation.y = -Math.atan2(dirs[1][1] - dirs[0][1], dirs[1][0] - dirs[0][0]);
+    boat.castShadow = true; miniGroup.add(boat);
+  }
+}
+
 renderSetup();
 // acceso de depuración desde la consola
 window.__THREE_GAME_DIAGNOSTICS__ = { renderer: renderer.info, get state() { return state && { phase: state.phase, tiles: Object.keys(state.board).length }; } };
@@ -2221,13 +2568,42 @@ const fishGeo = new THREE.ConeGeometry(0.35, 1.6, 6); fishGeo.rotateZ(-Math.PI /
 const lFish = lifeInst(fishGeo, new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.3, metalness: 0.4 }), 200, false);
 const rippleGeo = new THREE.RingGeometry(0.75, 1, 24); rippleGeo.rotateX(-Math.PI / 2);
 const lRipple = lifeInst(rippleGeo, new THREE.MeshBasicMaterial({ color: '#d8f0ff', transparent: true, opacity: 0.55, depthWrite: false }), 200, false);
-const wingGeo = new THREE.BufferGeometry();
-wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0.35, 0, 0, -0.35, 0, 0, -0.1, 0, 1.2], 3)); wingGeo.computeVertexNormals();
-const wingMat = new THREE.MeshStandardMaterial({ color: '#2f2a26', side: THREE.DoubleSide, roughness: 1 });
-const lWingL = lifeInst(wingGeo, wingMat, 20), lWingR = lifeInst(wingGeo, wingMat, 20);
-const birdBodyGeo = new THREE.SphereGeometry(1, 8, 6); birdBodyGeo.scale(0.32, 0.28, 1); 
-const lBird = lifeInst(birdBodyGeo, wingMat, 20);
-const life = { byTile: {}, ripples: [], birds: Array.from({ length: 9 }, (_, i) => ({ r: 2.5 + Math.random() * 4, h: 1.3 + Math.random() * 1.2, sp: (0.15 + Math.random() * 0.15) * (i % 3 ? 1 : -1), ph: Math.random() * 6.28 })) };
+// pájaro tipo gaviota: el frente es +x, las alas salen hacia ±z; ala en dos tramos (el de afuera se dobla más al aletear) y punta oscura
+function wingPart(z0, z1, front0, back0, front1, back1, c0, c1) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([front0, 0, z0, back0, 0, z0, front1, 0, z1, back0, 0, z0, back1, 0, z1, front1, 0, z1], 3));
+  const C = c => new THREE.Color(c).toArray();
+  g.setAttribute('color', new THREE.Float32BufferAttribute([...C(c0), ...C(c0), ...C(c1), ...C(c0), ...C(c1), ...C(c1)], 3));
+  g.computeVertexNormals(); return g;
+}
+const birdMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
+const innerL = wingPart(0.08, 0.62, 0.22, -0.22, 0.16, -0.26, '#f3efe6', '#e6e1d6');
+const outerL = wingPart(0, 0.62, 0.16, -0.26, -0.18, -0.36, '#e6e1d6', '#3a3836');
+const mirrorZ = g => { const m = g.clone(); m.scale(1, 1, -1); return m; };
+const lWinIL = lifeInst(innerL, birdMat, 20), lWinIR = lifeInst(mirrorZ(innerL), birdMat, 20);
+const lWinOL = lifeInst(outerL, birdMat, 20), lWinOR = lifeInst(mirrorZ(outerL), birdMat, 20);
+const birdBodyGeo = (() => {
+  const body = new THREE.SphereGeometry(1, 12, 8); body.scale(0.42, 0.11, 0.11);
+  const head = new THREE.SphereGeometry(0.085, 10, 8); head.translate(0.4, 0.04, 0);
+  const beak = new THREE.ConeGeometry(0.03, 0.12, 6); beak.rotateZ(-Math.PI / 2); beak.translate(0.52, 0.03, 0);
+  const tail = new THREE.ConeGeometry(0.1, 0.24, 4); tail.rotateZ(Math.PI / 2); tail.scale(1, 0.25, 1); tail.translate(-0.46, 0.01, 0);
+  const parts = [body, head, beak, tail].map(g => g.toNonIndexed());
+  const cols = ['#f6f3ec', '#f6f3ec', '#e8a23a', '#d9d4c8'];
+  parts.forEach((g, i) => { const c = new THREE.Color(cols[i]).toArray(); g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => c).flat(), 3)); });
+  return mergeGeometries(parts);
+})();
+const lBird = lifeInst(birdBodyGeo, birdMat, 20);
+const life = { byTile: {}, ripples: [], birds: Array.from({ length: 9 }, (_, i) => ({ r: 0.55 + Math.random() * 0.5, h: 1.4 + Math.random() * 1.1, sp: (0.12 + Math.random() * 0.08) * (i % 3 ? 1 : -1), ph: Math.random() * 6.28, fl: Math.random() * 6.28, wob: Math.random() * 6.28 })) };
+let boardBox = { n: -1, cx: 0, cz: 0, r: 3 };
+function birdCenter() { // centro y tamaño del tablero (no de la cámara): los pájaros dan vueltas sobre el mapa
+  const ks = Object.keys(state.board);
+  if (boardBox.n !== ks.length) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const k of ks) { const t = state.board[k]; x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); z0 = Math.min(z0, t.y); z1 = Math.max(z1, t.y); }
+    boardBox = { n: ks.length, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, r: Math.max(2.5, Math.hypot(x1 - x0, z1 - z0) / 2 + 1.2) };
+  }
+  return boardBox;
+}
 const CLOTHES = ['#8a3b2c', '#3b5f8a', '#5f7d3a', '#a27a3a', '#6d4b7a', '#c9b48a', '#3d3d3d'];
 
 function spawnTile(t) {
@@ -2256,6 +2632,7 @@ function syncLife() {
   for (const k in life.byTile) if (!state.board[k]) delete life.byTile[k];
   for (const k in state.board) if (!life.byTile[k]) life.byTile[k] = spawnTile(state.board[k]);
 }
+const _v2 = new THREE.Vector3();
 const _lq = new THREE.Quaternion(), _lq2 = new THREE.Quaternion(), _ax = new THREE.Vector3(1, 0, 0), _az = new THREE.Vector3(0, 0, 1);
 function lineAt(line, t) {
   const f = Math.max(0, Math.min(0.9999, t)) * (line.length - 1), i = Math.floor(f), u = f - i, a = line[i], b = line[i + 1];
@@ -2323,21 +2700,32 @@ function updateLife(dt, time) {
   // pájaros
   let w = 0;
   if (state) {
-    const c = controls.target.clone().divideScalar(BS);
+    const c = birdCenter();
+    const pos = (bd, t) => { const a = bd.ph + t * bd.sp, R0 = c.r * bd.r * (1 + 0.18 * Math.sin(2 * a + bd.wob)); return [c.cx + Math.cos(a) * R0, c.cz + Math.sin(a) * R0 * 0.85]; };
     for (const bd of life.birds) {
-      const ang = bd.ph + time * bd.sp, x = c.x + Math.cos(ang) * bd.r, z = c.z + Math.sin(ang) * bd.r;
-      const yaw = Math.atan2(-(Math.cos(ang) * bd.sp), -Math.sin(ang) * bd.sp);
-      const flap = Math.sin(time * 9 + bd.ph * 5) * 0.7, y = bd.h + Math.sin(time * 0.7 + bd.ph) * 0.15;
-      _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, -flap); _lq.multiply(_lq2);
-      put(lWingL, w, x, y, z, _lq, 0.12, 0.12, 0.12);
-      _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, Math.PI + flap); _lq.multiply(_lq2);
-      put(lWingR, w, x, y, z, _lq, 0.12, 0.12, 0.12);
-      _lq.setFromAxisAngle(UP, yaw); put(lBird, w, x, y, z, _lq, 0.12, 0.12, 0.12);
+      const [x, z] = pos(bd, time), [x2, z2] = pos(bd, time + 0.05);
+      const yaw = Math.atan2(-(z2 - z), x2 - x), bank = Math.sign(bd.sp) * 0.35;
+      // ratos aleteando y ratos planeando con las alas un poco arriba
+      const flapping = Math.sin(time * 0.5 + bd.fl) > 0.35;
+      const f = flapping ? Math.sin(time * 11 + bd.ph * 5) * 0.55 : 0.12 + Math.sin(time * 1.3 + bd.ph) * 0.04;
+      const y = bd.h + Math.sin(time * 0.6 + bd.ph) * 0.12;
+      const S = 0.16;
+      _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, bank); _lq.multiply(_lq2);
+      put(lBird, w, x, y, z, _lq, S, S, S);
+      const base = _lq.clone();
+      // tramo de adentro, y el de afuera desde la punta del de adentro con más ángulo
+      for (const [inner, outer, sg] of [[lWinIL, lWinOL, -1], [lWinIR, lWinOR, 1]]) {
+        _lq2.setFromAxisAngle(_ax, sg * f); const qi = base.clone().multiply(_lq2);
+        put(inner, w, x, y, z, qi, S, S, S);
+        _v2.set(0, 0, -sg * 0.62 * S).applyQuaternion(qi);
+        _lq2.setFromAxisAngle(_ax, sg * f * 0.8); const qo = qi.clone().multiply(_lq2);
+        put(outer, w, x + _v2.x, y + _v2.y, z + _v2.z, qo, S, S, S);
+      }
       w++;
     }
   }
-  lBody.count = lHead.count = b; lPBody.count = lPHead.count = p; lFish.count = f; lRipple.count = r; lWingL.count = lWingR.count = lBird.count = w;
-  for (const m of [lBody, lHead, lPBody, lPHead, lFish, lRipple, lWingL, lWingR, lBird]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  lBody.count = lHead.count = b; lPBody.count = lPHead.count = p; lFish.count = f; lRipple.count = r; lWinIL.count = lWinIR.count = lWinOL.count = lWinOR.count = lBird.count = w;
+  for (const m of [lBody, lHead, lPBody, lPHead, lFish, lRipple, lWinIL, lWinIR, lWinOL, lWinOR, lBird]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }
 
 // ============ loop ============
@@ -2412,8 +2800,11 @@ renderer.setAnimationLoop(() => {
     if (Math.abs(zoomGoal - nd) < 0.01) zoomGoal = null;
   }
   moveWASD(dt);
+  slideBoard(dt);
   controls.update();
   updateLife(dt, time);
+  animGoods(time);
+  animArrows(time);
   updateCreatures(dt, time);
   sun.target.position.copy(controls.target);
   sun.position.copy(controls.target).add(_p.set(3, 18, 2));
@@ -2434,6 +2825,7 @@ renderer.setAnimationLoop(() => {
     const on = o.userData.hit.userData === hoverOpt;
     o.userData.pawn.userData.mat.opacity = on ? 1 : 0.5 + Math.sin(time * 4) * 0.1;
     o.userData.ring.scale.setScalar(on ? 1.25 : 1 + Math.sin(time * 4) * 0.06);
+    if (o.userData.icon) { o.userData.icon.position.y = 0.38 + Math.sin(time * 3) * 0.03; o.userData.icon.scale.setScalar(on ? 0.25 : 0.2); }
   }
 
   for (let i = pops.length - 1; i >= 0; i--) {

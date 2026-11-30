@@ -200,11 +200,83 @@ const EXP_ABBEY = [
 // La abadía: se pone en un hueco rodeado por 4 fichas y cierra todo lo que toca
 export const ABBEY = def('AB', 0, [{ t: 'monastery' }, { t: 'wall', s: ALL }], { name: 'Abadía', abbeyTile: true });
 
-export const EXPANSIONS = { inns: EXP_INNS, traders: EXP_TRADERS, king: EXP_KING, dragon: EXP_DRAGON, abbey: EXP_ABBEY };
+// ---------- Mini-expansiones de la Big Box (edición C3), transcriptas de las imágenes de WikiCarpedia ----------
+// Máquinas Voladoras (8): `flier` es hacia dónde apunta el aparato (0=N, 1=NE, 2=E … 7=NO) con la ficha sin girar.
+const EXP_FLIER = [
+  def('FA', 1, [r([10, 7]), f([8, 9]), f([11, 0, 1, 2, 3, 4, 5, 6])], { name: 'Máquina voladora y camino en curva', flier: 6 }),
+  def('FB', 1, [r([10, 4]), f([11, 0, 1, 2, 3]), f([5, 6, 7, 8, 9])], { name: 'Máquina voladora y camino recto', flier: 6 }),
+  def('FC', 1, [r([1, 7]), f([2, 3, 4, 5, 6]), f([8, 9, 10, 11, 0])], { name: 'Máquina voladora y camino', flier: 6 }),
+  def('FD', 1, [r([10, 4]), f([11, 0, 1, 2, 3]), f([5, 6, 7, 8, 9])], { name: 'Máquina voladora en diagonal y camino', flier: 7 }),
+  def('FE', 1, [r([7, 4]), f([5, 6]), f([8, 9, 10, 11, 0, 1, 2, 3])], { name: 'Máquina voladora en diagonal y curva', flier: 7 }),
+  def('FF', 1, [r([1, 10]), f([11, 0]), f([2, 3, 4, 5, 6, 7, 8, 9])], { name: 'Máquina voladora y curva', flier: 6 }),
+  def('FG', 1, [f(ALL)], { name: 'Máquina voladora en el campo', flier: 6 }),
+  def('FH', 1, [f(ALL), gd()], { name: 'Máquina voladora en diagonal y jardín', flier: 7 }),
+];
+// Transbordadores (8): los caminos llegan a un lago; una balsa une dos de ellos.
+const EXP_FERRIES = [
+  def('BA', 3, [c(N), r([10]), r([4]), r([7]), f([11, 3]), f([5, 6]), f([8, 9])], { name: 'Lago con tres muelles y ciudad', ferryLake: 1 }),
+  def('BB', 3, [r([1]), r([10]), r([7]), f([2, 3, 4, 5, 6]), f([11, 0]), f([8, 9])], { name: 'Lago con tres muelles', ferryLake: 1 }),
+  def('BC', 2, [r([1]), r([4]), r([7]), r([10]), f([2, 3]), f([5, 6]), f([8, 9]), f([11, 0])], { name: 'Lago con cuatro muelles', ferryLake: 1 }),
+];
+// Minas de Oro (8)
+const EXP_GOLD = [
+  def('OA', 1, [r([1, 10]), r([4, 7]), f([11, 0]), f([2, 3, 8, 9]), f([5, 6])], { name: 'Oro y dos caminos en curva', gold: 1 }),
+  def('OB', 1, [c(fl(N, W)), r([4, 7]), f([5, 6]), f([3, 8])], { name: 'Oro, ciudad en esquina y curva', gold: 1 }),
+  def('OC', 1, [m(), c(fl(N, W)), r([7]), f([3, 4, 5, 6, 8])], { name: 'Oro, monasterio y ciudad', gold: 1 }),
+  def('OD', 1, [c(fl(E, W)), r([1, 7]), f([0]), f([2]), f([6]), f([8])], { name: 'Oro y camino que pasa sobre la ciudad', gold: 1 }),
+  def('OE', 1, [m(), r([1, 4]), r([10, 7]), f([2, 3]), f([8, 9]), f([11, 0, 5, 6])], { name: 'Oro, monasterio y dos curvas', gold: 1 }),
+  def('OF', 1, [r([1, 7]), r([10, 4]), f([11, 0]), f([2, 3]), f([5, 6]), f([8, 9])], { name: 'Oro y caminos que se cruzan por un puente', gold: 1 }),
+  def('OG', 1, [m(), c(fl(N, W)), f(fl(E, S))], { name: 'Oro, monasterio y ciudad en esquina', gold: 1 }),
+  def('OH', 1, [m(), r([7]), f([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11])], { name: 'Oro y monasterio con camino', gold: 1 }),
+];
+// Mago y Bruja (8)
+const EXP_MAGIC = [
+  def('MA', 1, [c(N), r([4]), r([7]), r([10]), f([3, 11]), f([5, 6]), f([8, 9])], { name: 'Magia, ciudad y cruce', magic: 1 }),
+  def('MB', 1, [c(fl(N, E, W)), r([7]), f([6]), f([8])], { name: 'Magia y ciudad con camino', magic: 1 }),
+  def('MC', 1, [c(fl(N, E, W)), r([7]), f([6]), f([8])], { name: 'Magia y ciudad grande con camino', magic: 1 }),
+  def('MD', 1, [c(E), c(W), f(fl(N, S))], { name: 'Magia y dos ciudades enfrentadas', magic: 1 }),
+  def('ME', 1, [c(fl(N, W)), r([4, 7]), f([5, 6]), f([3, 8]), gd()], { name: 'Magia, ciudad en esquina, curva y jardín', magic: 1 }),
+  def('MF', 1, [c(fl(N, W)), r([4, 7]), f([5, 6]), f([3, 8])], { name: 'Magia, ciudad en esquina y curva', magic: 1 }),
+  def('MG', 1, [c(fl(E, W)), r([1]), r([7]), f([0]), f([2]), f([6]), f([8])], { name: 'Magia y ciudad que cruza con dos caminos', magic: 1 }),
+  def('MH', 1, [c(N), r([10, 7]), r([4]), f([8, 9]), f([3]), f([5, 6, 11])], { name: 'Magia, ciudad, curva y camino a la puerta', magic: 1 }),
+];
+// Ladrones (8): la bolsa deja poner tu ladrón sobre otro jugador
+const EXP_ROBBERS = [
+  def('LA', 4, [r([1, 7]), f([2, 3, 4, 5, 6]), f([8, 9, 10, 11, 0])], { name: 'Bolsa del ladrón y camino', bag: 1 }),
+  def('LC', 1, [r([1]), r([4]), r([7]), f([8, 9, 10, 11, 0]), f([2, 3]), f([5, 6])], { name: 'Bolsa del ladrón y aldea', bag: 1 }),
+  def('LD', 1, [c(N), f(fl(E, S, W)), gd()], { name: 'Bolsa del ladrón, ciudad y jardín', bag: 1 }),
+  def('LE', 1, [c(N), r([10, 7]), f([8, 9]), f([3, 4, 5, 6, 11])], { name: 'Bolsa del ladrón, ciudad y curva', bag: 1 }),
+  def('LH', 1, [c(fl(N, E, W)), f(S)], { name: 'Bolsa del ladrón y ciudad en tres lados', bag: 1 }),
+];
+// Círculos en el Trigo (6): `crop` dice qué figura se agrega o se saca: road (ladrón), field (granjero), city (caballero)
+const EXP_CROP = [
+  def('CA', 1, [r([10]), r([4]), r([7]), f([11, 0, 1, 2, 3]), f([5, 6]), f([8, 9])], { name: 'Círculo de la maza (ladrones)', crop: 'road' }),
+  def('CB', 1, [r([1]), r([4]), r([10, 7]), f([11, 0]), f([2, 3]), f([5, 6]), f([8, 9])], { name: 'Círculo de la maza y curva (ladrones)', crop: 'road' }),
+  def('CC', 1, [c(N), r([7]), f([3, 4, 5, 6]), f([8, 9, 10, 11])], { name: 'Círculo del rastrillo y ciudad (granjeros)', crop: 'field' }),
+  def('CD', 1, [c(N), r([10]), r([4]), f([11, 3]), f([5, 6, 7, 8, 9])], { name: 'Círculo del rastrillo y dos caminos (granjeros)', crop: 'field' }),
+  def('CE', 1, [c(N), c(S), f(W), f(E)], { name: 'Círculo del escudo entre dos ciudades (caballeros)', crop: 'city' }),
+  def('CF', 1, [c(fl(N, W)), c(fl(S, E)), f([], [0, 1])], { name: 'Círculo del escudo entre ciudades en diagonal (caballeros)', crop: 'city' }),
+];
+
+export const EXPANSIONS = {
+  inns: EXP_INNS, traders: EXP_TRADERS, king: EXP_KING, dragon: EXP_DRAGON, abbey: EXP_ABBEY,
+  flier: EXP_FLIER, messages: [], ferries: EXP_FERRIES, gold: EXP_GOLD, magic: EXP_MAGIC, robbers: EXP_ROBBERS, crop: EXP_CROP,
+};
+// Mensajes (sin fichas): 8 cartas. Al caer en 0, 5, 10, 15… del marcador en tu turno, sacás una: hacés lo que dice o sumás 2.
+export const MESSAGES = {
+  1: 'Puntuá tu camino más chico (como al final)',
+  2: 'Puntuá tu ciudad más chica (como al final)',
+  3: 'Puntuá tu monasterio más chico (como al final)',
+  4: 'Jugá otra ficha',
+  5: '2 puntos por cada escudo de tus ciudades',
+  6: '2 puntos por cada caballero tuyo',
+  7: '2 puntos por cada granjero tuyo',
+  8: 'Puntuá un seguidor tuyo y volvé a tenerlo en la mano',
+};
 export const GOODS = ['vino', 'trigo', 'tela'];
 
 export const DEFS = {};
-for (const d of [...BASE, ...RIVER, ...EXP_INNS, ...EXP_TRADERS, ...EXP_KING, ...EXP_DRAGON, ...EXP_ABBEY, ABBEY]) DEFS[d.id] = d;
+for (const d of [...BASE, ...RIVER, ...Object.values(EXPANSIONS).flat(), ABBEY]) DEFS[d.id] = d;
 
 // ---------- utilidades ----------
 function rand(st) {
@@ -471,16 +543,40 @@ function giveBack(st, ms, why) {
 }
 
 // Desglose del puntaje: cada punto se anota en una categoría (para la pantalla final)
-export const CATS = ['Ciudades', 'Caminos', 'Monasterios', 'Jardines', 'Campos', 'Mercancías', 'Rey y Ladrón', 'Hada'];
+export const CATS = ['Ciudades', 'Caminos', 'Monasterios', 'Jardines', 'Campos', 'Mercancías', 'Rey y Ladrón', 'Hada', 'Oro', 'Mensajes', 'Ladrones'];
 const CAT_OF = { city: 'Ciudades', road: 'Caminos', monastery: 'Monasterios', garden: 'Jardines', field: 'Campos' };
 export function addPts(st, pl, pts, cat) {
   const P = st.players[pl];
   P.score += pts;
   P.byCat ||= {};
   P.byCat[cat] = (P.byCat[cat] || 0) + pts;
+  if (pts <= 0 || st.phase === 'over') return;
+  // Ladrones: si tu ladrón está sobre este jugador, te llevás la mitad (redondeando para arriba) y vuelve a tu mano
+  if (has(st, 'robbers') && !st.robbing) st.players.forEach((Q, q) => {
+    if (q === pl || Q.robTarget !== pl) return;
+    const take = Math.ceil(pts / 2);
+    Q.robTarget = -1; Q.robber = 1;
+    st.robbing = true; addPts(st, q, take, 'Ladrones'); st.robbing = false;
+    st.log.push(`${Q.name} +${take} · su ladrón le robó a ${P.name}`);
+    st.events.push({ at: null, pts: take, players: [q], label: `Ladrón (a ${P.name})` });
+  });
+  // Mensajes: hay dos figuras en el marcador; en tu turno, si alguna cae en 0, 5, 10… sacás un mensaje
+  if (has(st, 'messages')) {
+    const T = (P.track ||= [0, 0]);
+    let k = 0;
+    if (pl === st.cur && (T[0] + pts) % 5 !== 0 && (T[1] + pts) % 5 === 0) k = 1;
+    T[k] += pts;
+    if (pl === st.cur && T[k] % 5 === 0 && !st.msgDone) st.msgPending = true;
+  }
 }
 
+const magicOn = (st, fig, root) => { const o = st[fig]; if (!o) return false; const t = st.board[key(o.x, o.y)]; return !!t && find(st, t.base + o.li) === root; };
 function award(st, root, pts, label, final, pigBonus = 0) {
+  // Mago: +1 por ficha. Bruja: la mitad (para arriba). Al cerrarse la construcción, la figura vuelve a la caja.
+  if (has(st, 'magic')) {
+    if (magicOn(st, 'mage', root)) { pts += st.feats[root].tiles.length; label += ' con el mago'; if (!final) st.mage = null; }
+    if (magicOn(st, 'witch', root)) { pts = Math.ceil(pts / 2); label += ' con la bruja'; if (!final) st.witch = null; }
+  }
   const ms = st.meeples.filter(m => find(st, m.fid) === root);
   if (!ms.length) return;
   const cnt = {};
@@ -490,6 +586,7 @@ function award(st, root, pts, label, final, pigBonus = 0) {
     const mx = Math.max(...vals);
     const winners = Object.keys(cnt).filter(p => cnt[p] === mx).map(Number);
     const lead = ms.find(isFollower) || ms[0];
+    if (!final && has(st, 'gold')) shareGold(st, root, winners);
     for (const p of winners) {
       const extra = pigBonus && ms.some(m => m.pl === p && kindOf(m) === 'pig') ? pigBonus : 0;
       addPts(st, p, pts + extra, CAT_OF[st.feats[root].t] || 'Campos');
@@ -506,6 +603,21 @@ function award(st, root, pts, label, final, pigBonus = 0) {
   }
   if (!final) giveBack(st, ms.filter(m => kindOf(m) !== 'barn'), 'scored');
 }
+
+// Oro: quien gana la construcción se lleva los lingotes de sus fichas (en empate se reparten de a uno, desde quien juega)
+function shareGold(st, root, winners) {
+  const g = st.feats[root];
+  let keys = g.tiles;
+  if (g.t === 'monastery' || g.t === 'garden') { const t = st.board[g.tiles[0]]; keys = []; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) keys.push(key(t.x + dx, t.y + dy)); }
+  let n = 0; for (const k of keys) { n += st.gold[k] || 0; delete st.gold[k]; }
+  if (!n) return;
+  const order = [...winners].sort((a, b) => ((a - st.cur + st.players.length) % st.players.length) - ((b - st.cur + st.players.length) % st.players.length));
+  const got = {};
+  for (let i = 0; i < n; i++) { const p = order[i % order.length]; got[p] = (got[p] || 0) + 1; }
+  for (const [p, k] of Object.entries(got)) { st.players[p].goldBars = (st.players[p].goldBars || 0) + k; st.log.push(`${st.players[p].name} se lleva ${k} lingote${k > 1 ? 's' : ''} de oro`); }
+  st.events.push({ at: null, pts: 0, players: Object.keys(got).map(Number), label: `${n} de oro` });
+}
+export const goldValue = n => n * (n <= 3 ? 1 : n <= 6 ? 2 : n <= 9 ? 3 : 4);
 
 // constructor y cerdo vuelven a la mano si su dueño ya no tiene seguidores en esa construcción
 function sweepHelpers(st) {
@@ -608,6 +720,14 @@ function endGame(st) {
       }
     });
   }
+  if (has(st, 'gold')) st.players.forEach((p, i) => {
+    const v = goldValue(p.goldBars || 0); if (!v) return;
+    addPts(st, i, v, 'Oro'); st.log.push(`${p.name} +${v} · ${p.goldBars} lingotes de oro`); st.events.push({ at: null, pts: v, players: [i], label: 'Oro' });
+  });
+  if (has(st, 'robbers')) st.players.forEach((p, i) => {
+    if (p.robTarget < 0) return;
+    addPts(st, i, 3, 'Ladrones'); p.robTarget = -1; st.log.push(`${p.name} +3 · su ladrón seguía en el marcador`);
+  });
   if (has(st, 'king')) {
     const done = t => new Set(st.feats.map((g, i) => (g.p === i && g.t === t && g.open === 0 ? i : -1)).filter(i => i >= 0)).size;
     for (const [k, t, name] of [['king', 'city', 'Rey'], ['robber', 'road', 'Ladrón']]) {
@@ -628,12 +748,15 @@ export function newGame({ players, river = true, farmers = true, abbot = true, b
     players: players.map(p => ({
       name: p.name, color: p.color, score: 0, meeples: 7, big: big ? 1 : 0, abbot: abbot ? 1 : 0,
       builder: traders ? 1 : 0, pig: traders ? 1 : 0, mayor: abbey ? 1 : 0, wagon: abbey ? 1 : 0, barn: abbey ? 1 : 0, abbeyTile: abbey ? 1 : 0, goods: {},
+      robber: exp.includes('robbers') ? 1 : 0, robTarget: -1, goldBars: 0, track: [0, 0],
     })),
     cur: 0, board: {}, feats: [], meeples: [], nextId: 1,
     deck: [], riverDeck: [], current: null, phase: 'place', last: null, river: null,
     opts: { river, farmers, abbot, big, exp, size, timer }, log: [], events: [], turn: 1, undo: null, bonus: false, inBonus: false,
     king: { pl: -1, size: 0 }, robber: { pl: -1, size: 0 }, dragon: null, dmove: null, fairy: null, wagons: [],
+    gold: {}, mage: null, witch: null, ferries: [], msgDeck: [], message: null, fly: null,
   };
+  if (exp.includes('messages')) st.msgDeck = shuffle(st, [1, 2, 3, 4, 5, 6, 7, 8]);
   const base = [];
   for (const d of [...BASE, ...exp.flatMap(e => EXPANSIONS[e] || [])]) for (let i = 0; i < d.count; i++) base.push(d.id);
   if (river) {
@@ -659,12 +782,25 @@ function endTurn(st) {
   st.undo = null;
   st.wagons = [];
   scoreTurn(st);
+  const t = st.last && st.board[key(st.last.x, st.last.y)];
+  st.cropPending = has(st, 'crop') && !!(t && DEFS[t.id].crop);
+  continueTurn(st);
+}
+// después de puntuar: mensaje (si tocó), círculo en el trigo, carretas y pasar el turno
+function continueTurn(st) {
+  if (st.msgPending && !st.msgDone) {
+    st.msgPending = false; st.msgDone = true;
+    st.message = st.msgDeck.shift(); st.msgDeck.push(st.message);
+    st.phase = 'message'; return;
+  }
+  if (st.cropPending) { st.cropPending = false; st.phase = 'crop'; return; }
   st.wagons = (st.wagons || []).filter(w => { st.phase = 'wagon'; const ok = wagonTargets({ ...st, wagons: [w] }).length > 0; return ok; });
   if (st.wagons.length) { st.phase = 'wagon'; return; }
   finishTurn(st);
 }
 function finishTurn(st) {
   st.wagons = [];
+  st.msgDone = false; st.msgPending = false; st.bagTile = false; st.fly = null;
   if (st.bonus && !st.inBonus) { st.inBonus = true; st.log.push(`${st.players[st.cur].name} juega otra ficha gracias a su constructor.`); }
   else { st.inBonus = false; st.cur = (st.cur + 1) % st.players.length; }
   st.bonus = false;
@@ -725,6 +861,18 @@ export function applyAction(st, a) {
     st.current = null;
     st.phase = 'meeple';
     st.undo = snap;
+    // minis: la fase de la ficha va antes de poner seguidor
+    if (has(st, 'ferries') && d.ferryLake) { st.phase = 'ferry'; st.ferry = { x: a.x, y: a.y }; }
+    if (has(st, 'gold') && d.gold) {
+      const k = key(a.x, a.y); st.gold[k] = (st.gold[k] || 0) + 1;
+      if (goldTargets(st).length) st.phase = 'gold';
+    }
+    if (has(st, 'magic') && d.magic) {
+      if (magicTargets(st, 'mage').length || magicTargets(st, 'witch').length) st.phase = 'magic';
+      else if (st.mage || st.witch) { st.witch = null; st.log.push('No hay dónde mover la magia: la bruja vuelve a la caja.'); }
+    }
+    if (has(st, 'robbers') && d.bag) st.bagTile = true;
+    fixMagic(st);
     if (has(st, 'dragon')) {
       if (d.volcano) { st.dragon = { x: a.x, y: a.y }; st.log.push('¡Apareció el dragón en el volcán!'); st.events.push({ at: { x: a.x, y: a.y, li: -1 }, pts: 0, players: [st.cur], label: 'Volcán', dragon: true }); }
       else if (d.dragon && st.dragon) {
@@ -761,6 +909,73 @@ export function applyAction(st, a) {
     if (!st.wagons.length) finishTurn(st);
     return st;
   }
+  // ── minis ──
+  if (a.type === 'ferry') {
+    if (st.phase !== 'ferry') return st;
+    const t = st.board[key(st.ferry.x, st.ferry.y)];
+    if (!ferryPairs(st).some(([x, y]) => (x === a.a && y === a.b) || (x === a.b && y === a.a))) return st;
+    union(st, t.base + a.a, t.base + a.b);
+    st.ferries.push({ x: t.x, y: t.y, a: a.a, b: a.b });
+    st.log.push(`${st.players[st.cur].name} pone una balsa en el lago.`);
+    st.ferry = null; st.phase = 'meeple'; fixMagic(st);
+    return st;
+  }
+  if (a.type === 'gold') {
+    if (st.phase !== 'gold' || !goldTargets(st).some(p => p.x === a.x && p.y === a.y)) return st;
+    const k = key(a.x, a.y); st.gold[k] = (st.gold[k] || 0) + 1;
+    st.log.push(`${st.players[st.cur].name} pone oro en las fichas.`);
+    st.phase = 'meeple';
+    return st;
+  }
+  if (a.type === 'magic') {
+    if (st.phase !== 'magic' || !['mage', 'witch'].includes(a.fig)) return st;
+    if (!magicTargets(st, a.fig).some(o => o.x === a.x && o.y === a.y && o.li === a.li)) return st;
+    st[a.fig] = { x: a.x, y: a.y, li: a.li };
+    st.log.push(`${st.players[st.cur].name} mueve ${a.fig === 'mage' ? 'al mago' : 'a la bruja'}.`);
+    st.phase = 'meeple';
+    return st;
+  }
+  if (a.type === 'robber') {
+    if (st.phase !== 'meeple' || !st.bagTile) return st;
+    const P = st.players[st.cur];
+    if (a.target === st.cur || !st.players[a.target] || (P.robber <= 0 && P.robTarget < 0)) return st;
+    P.robTarget = a.target; P.robber = 0; st.bagTile = false;
+    st.log.push(`${P.name} pone su ladrón sobre ${st.players[a.target].name}.`);
+    return st;
+  }
+  if (a.type === 'fly') {
+    if (st.phase !== 'meeple' || !canFly(st)) return st;
+    const t = st.board[key(st.last.x, st.last.y)], dir = (DEFS[t.id].flier + 2 * t.rot) % 8;
+    const roll = 1 + Math.floor(rand(st) * 3), [dx, dy] = DIR8[dir];
+    st.fly = { x: t.x + dx * roll, y: t.y + dy * roll, roll, from: { x: t.x, y: t.y } };
+    st.events.push({ at: { x: t.x, y: t.y, li: -1 }, pts: 0, players: [st.cur], label: `Dado: ${roll}` });
+    if (!flySpots(st).length) { st.log.push(`${st.players[st.cur].name} vuela ${roll} y no encuentra dónde aterrizar.`); st.fly = null; endTurn(st); return st; }
+    st.phase = 'flier';
+    return st;
+  }
+  if (a.type === 'land') {
+    if (st.phase !== 'flier' || !flySpots(st).some(o => o.li === a.li)) return st;
+    const t = st.board[key(st.fly.x, st.fly.y)], P = st.players[st.cur];
+    st.meeples.push({ id: st.nextId++, pl: st.cur, fid: t.base + a.li, x: t.x, y: t.y, li: a.li, kind: 'normal', big: false, farmer: false });
+    P.meeples--;
+    st.log.push(`${P.name} aterriza con la máquina voladora.`);
+    st.fly = null; endTurn(st);
+    return st;
+  }
+  if (a.type === 'message') {
+    if (st.phase !== 'message') return st;
+    const P = st.players[st.cur];
+    if (a.take) resolveMessage(st, st.message);
+    else { addPts(st, st.cur, 2, 'Mensajes'); st.log.push(`${P.name} +2 · mensaje`); }
+    st.message = null; continueTurn(st);
+    return st;
+  }
+  if (a.type === 'crop') {
+    if (st.phase !== 'crop' || !['add', 'remove'].includes(a.mode)) return st;
+    resolveCrop(st, a.mode);
+    continueTurn(st);
+    return st;
+  }
   // modo en vivo: se acabó el tiempo. Lo pendiente se resuelve al azar, la ficha va sola y no se pone seguidor.
   if (a.type === 'timeout') {
     const name = st.players[st.cur].name, wasPlace = st.phase === 'place';
@@ -768,6 +983,12 @@ export function applyAction(st, a) {
     while (s2.phase !== 'over' && guard++ < 40) {
       if (s2.phase === 'dragon') { const mv = dragonMoves(s2), p = mv[Math.floor(rand(s2) * mv.length)]; s2 = applyAction(s2, { type: 'dragon', x: p.x, y: p.y }); continue; }
       if (s2.phase === 'wagon') { s2 = applyAction(s2, { type: 'wagon', skip: true }); break; }
+      if (s2.phase === 'ferry') { const [x, y] = ferryPairs(s2)[0]; s2 = applyAction(s2, { type: 'ferry', a: x, b: y }); continue; }
+      if (s2.phase === 'gold') { const p = goldTargets(s2)[0]; s2 = applyAction(s2, { type: 'gold', x: p.x, y: p.y }); continue; }
+      if (s2.phase === 'magic') { const fig = magicTargets(s2, 'mage').length ? 'mage' : 'witch', o = magicTargets(s2, fig)[0]; s2 = applyAction(s2, { type: 'magic', fig, ...o }); continue; }
+      if (s2.phase === 'flier') { const o = flySpots(s2)[0]; s2 = applyAction(s2, { type: 'land', li: o.li }); continue; }
+      if (s2.phase === 'message') { s2 = applyAction(s2, { type: 'message', take: false }); continue; }
+      if (s2.phase === 'crop') { s2 = applyAction(s2, { type: 'crop', mode: 'add' }); continue; }
       if (s2.phase === 'place' && s2.current && s2.turn === st.turn) {
         const L = legalSpots(s2, s2.current), sp = L[Math.floor(rand(s2) * L.length)];
         s2 = applyAction(s2, { type: 'place', x: sp.x, y: sp.y, rot: sp.rots[Math.floor(rand(s2) * sp.rots.length)] });
@@ -840,4 +1061,126 @@ export function applyAction(st, a) {
     return st;
   }
   return st;
+}
+
+// ═══════════════════════ mini-expansiones ═══════════════════════
+export const DIR8 = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+/** Máquina voladora: se puede usar si la ficha recién puesta tiene una y te quedan seguidores. */
+export function canFly(st) {
+  if (!has(st, 'flier') || st.phase !== 'meeple' || !st.last) return false;
+  const t = st.board[key(st.last.x, st.last.y)];
+  return DEFS[t.id].flier != null && st.players[st.cur].meeples > 0;
+}
+/** Dónde puede aterrizar: cualquier construcción sin terminar de la ficha de destino (aunque esté ocupada), nunca un campo. */
+export function flySpots(st) {
+  if (!st.fly) return [];
+  const t = st.board[key(st.fly.x, st.fly.y)]; if (!t) return [];
+  const out = [];
+  DEFS[t.id].feats.forEach((ft, i) => {
+    if (!['city', 'road', 'monastery'].includes(ft.t)) return;
+    const g = st.feats[find(st, t.base + i)];
+    if (g.done || ((ft.t === 'city' || ft.t === 'road') && g.open === 0)) return;
+    if (st.dragon && st.dragon.x === t.x && st.dragon.y === t.y) return;
+    out.push({ x: t.x, y: t.y, li: i });
+  });
+  return out;
+}
+/** Transbordadores: pares de muelles que puede unir la balsa en la ficha recién puesta. */
+export function ferryPairs(st) {
+  if (st.phase !== 'ferry' || !st.ferry) return [];
+  const t = st.board[key(st.ferry.x, st.ferry.y)];
+  const roads = DEFS[t.id].feats.map((ft, i) => (ft.t === 'road' ? i : -1)).filter(i => i >= 0);
+  const out = [];
+  for (let i = 0; i < roads.length; i++) for (let j = i + 1; j < roads.length; j++) out.push([roads[i], roads[j]]);
+  return out;
+}
+/** Oro: el segundo lingote va en una ficha vecina (también en diagonal). */
+export function goldTargets(st) {
+  if (!st.last) return [];
+  const out = [];
+  for (const [dx, dy] of DIR8) { const t = st.board[key(st.last.x + dx, st.last.y + dy)]; if (t) out.push({ x: t.x, y: t.y }); }
+  return out;
+}
+/** Mago y Bruja: cualquier ciudad o camino sin terminar, sin compartir construcción con la otra figura. */
+export function magicTargets(st, fig) {
+  const other = fig === 'mage' ? 'witch' : 'mage', seen = new Set(), out = [];
+  const otherRoot = st[other] ? find(st, st.board[key(st[other].x, st[other].y)].base + st[other].li) : -1;
+  const mineRoot = st[fig] ? find(st, st.board[key(st[fig].x, st[fig].y)].base + st[fig].li) : -1;
+  for (const k in st.board) {
+    const t = st.board[k];
+    DEFS[t.id].feats.forEach((ft, i) => {
+      if (ft.t !== 'city' && ft.t !== 'road') return;
+      const r = find(st, t.base + i), g = st.feats[r];
+      if (g.done || g.open === 0 || r === otherRoot || r === mineRoot || seen.has(r)) return;
+      seen.add(r); out.push({ x: t.x, y: t.y, li: i });
+    });
+  }
+  return out;
+}
+// si al unir construcciones el mago y la bruja quedan juntos, la bruja se va a la caja (simplificación)
+function fixMagic(st) {
+  if (!st.mage || !st.witch) return;
+  const r = o => find(st, st.board[key(o.x, o.y)].base + o.li);
+  if (r(st.mage) === r(st.witch)) { st.witch = null; st.log.push('El mago y la bruja quedaron juntos: la bruja vuelve a la caja.'); }
+}
+// valor "como al final" de una construcción
+function finalValue(st, r) {
+  const g = st.feats[r];
+  if (g.t === 'road') return g.inn ? 0 : g.tiles.length;
+  if (g.t === 'city') return cityValue(g, false);
+  if (g.t === 'monastery' || g.t === 'garden') { const t = st.board[g.tiles[0]]; return countAround(st, t.x, t.y); }
+  return 0;
+}
+/** Lo que daría hoy cada mensaje (para mostrarlo antes de elegir). */
+export function messageValue(st, id = st.message) {
+  const me = st.cur, mine = st.meeples.filter(m => m.pl === me && ['normal', 'big', 'abbot', 'mayor', 'wagon'].includes(kindOf(m)));
+  const roots = t => [...new Set(mine.filter(m => !m.farmer && st.feats[find(st, m.fid)].t === t && !st.feats[find(st, m.fid)].done).map(m => find(st, m.fid)))];
+  const smallest = t => { const v = roots(t).map(r => finalValue(st, r)); return v.length ? Math.min(...v) : 0; };
+  if (id === 1) return smallest('road');
+  if (id === 2) return smallest('city');
+  if (id === 3) return smallest('monastery');
+  if (id === 4) return 0;
+  if (id === 5) return 2 * roots('city').reduce((s, r) => s + st.feats[r].shields, 0);
+  if (id === 6) return 2 * mine.filter(m => !m.farmer && st.feats[find(st, m.fid)].t === 'city').length;
+  if (id === 7) return 2 * mine.filter(m => m.farmer).length;
+  if (id === 8) { const v = mine.filter(m => !m.farmer).map(m => finalValue(st, find(st, m.fid))); return v.length ? Math.max(...v) : 0; }
+  return 0;
+}
+function resolveMessage(st, id) {
+  const P = st.players[st.cur];
+  if (id === 4) { st.bonus = true; st.log.push(`${P.name} · mensaje: juega otra ficha`); return; }
+  let pts = messageValue(st, id);
+  if (id === 8) {
+    const mine = st.meeples.filter(m => m.pl === st.cur && !m.farmer && ['normal', 'big', 'abbot', 'mayor', 'wagon'].includes(kindOf(m)));
+    const best = mine.sort((a, b) => finalValue(st, find(st, b.fid)) - finalValue(st, find(st, a.fid)))[0];
+    if (best) giveBack(st, [best]);
+  }
+  if (pts > 0) addPts(st, st.cur, pts, 'Mensajes');
+  st.log.push(`${P.name} +${pts} · mensaje: ${MESSAGES[id].toLowerCase()}`);
+  st.events.push({ at: null, pts, players: [st.cur], label: 'Mensaje' });
+}
+/** Círculos en el trigo: todos (empezando por el de la izquierda) agregan o sacan una figura del tipo del círculo. */
+function resolveCrop(st, mode) {
+  const t = st.board[key(st.last.x, st.last.y)], type = DEFS[t.id].crop, n = st.players.length;
+  const isType = m => (type === 'field' ? m.farmer : !m.farmer && st.feats[find(st, m.fid)].t === type) && (kindOf(m) === 'normal' || kindOf(m) === 'big');
+  const done = [];
+  for (let k = 1; k <= n; k++) {
+    const pl = (st.cur + k) % n, P = st.players[pl];
+    const mine = st.meeples.filter(m => m.pl === pl && isType(m) && !st.feats[find(st, m.fid)].done);
+    if (!mine.length) continue;
+    // se elige la construcción que más vale (al agregar) o la que menos (al sacar)
+    mine.sort((a, b) => finalValue(st, find(st, b.fid)) - finalValue(st, find(st, a.fid)));
+    if (mode === 'add') {
+      if (P.meeples <= 0) continue;
+      const m = mine[0];
+      st.meeples.push({ id: st.nextId++, pl, fid: m.fid, x: m.x, y: m.y, li: m.li, kind: 'normal', big: false, farmer: m.farmer });
+      P.meeples--; done.push(`${P.name} agrega uno`);
+    } else {
+      const m = mine.filter(q => kindOf(q) === 'normal').at(-1) || mine.at(-1);
+      giveBack(st, [m]); done.push(`${P.name} saca uno`);
+    }
+  }
+  const who = { road: 'ladrones', field: 'granjeros', city: 'caballeros' }[type];
+  st.log.push(`Círculo en el trigo (${who}, ${mode === 'add' ? 'agregar' : 'sacar'}): ${done.join(', ') || 'nadie tenía'}.`);
+  st.events.push({ at: null, pts: 0, players: [st.cur], label: `Círculo: ${mode === 'add' ? 'agregar' : 'sacar'} ${who}` });
 }
