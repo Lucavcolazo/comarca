@@ -12,7 +12,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const $ = s => document.querySelector(s);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const TS = 512;        // resolución de textura por ficha
-const TOP = 0.06;      // grosor de la ficha
+const TOP = 0.12;      // grosor de la ficha (más gruesa: se ven los bordes de tierra)
 const SAVE_KEY = 'comarca-save-v2';
 
 // ============ escena ============
@@ -134,7 +134,32 @@ const mod4 = n => ((n % 4) + 4) % 4;
 
 // ============ geometría y materiales compartidos ============
 const tileGeo = new THREE.BoxGeometry(0.985, TOP, 0.985); tileGeo.translate(0, TOP / 2, 0);
-const sideMat = new THREE.MeshStandardMaterial({ color: '#557a32', roughness: 0.9 });
+// costado de la ficha: pasto arriba, tierra con capas y piedritas abajo
+const sideTex = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d'), rnd = mulberry(31);
+  const gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, '#6f9a3a'); gr.addColorStop(0.16, '#557a2c'); gr.addColorStop(0.2, '#6b4a2c'); gr.addColorStop(0.55, '#5a3d24'); gr.addColorStop(1, '#3f2a19');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 64);
+  for (let i = 0; i < 160; i++) { g.fillStyle = ['#7d5a38', '#4a3220', '#8a7a66', '#2f2016'][i % 4]; g.globalAlpha = 0.5; g.beginPath(); g.ellipse(rnd() * 128, 14 + rnd() * 50, 1 + rnd() * 2.5, 0.8 + rnd() * 1.6, 0, 0, 7); g.fill(); }
+  g.globalAlpha = 0.6; for (let x = 0; x < 128; x += 2) { g.fillStyle = '#7fae44'; g.fillRect(x, 8 + rnd() * 4, 1, 3 + rnd() * 3); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const sideMat = new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.95 });
+const noTopMat = new THREE.MeshBasicMaterial({ visible: false });
+// normal del agua: ondas hechas con ruido, se mueve en el loop
+const WATER_NORMAL = (() => {
+  const N0 = 128, c = document.createElement('canvas'); c.width = c.height = N0;
+  const g = c.getContext('2d'), im = g.createImageData(N0, N0), rnd = mulberry(77), hgt = new Float32Array(N0 * N0);
+  const waves = Array.from({ length: 10 }, () => ({ kx: Math.round((rnd() - 0.5) * 10), ky: Math.round((rnd() - 0.5) * 10), p: rnd() * 6.28, a: 0.4 + rnd() }));
+  for (let y = 0; y < N0; y++) for (let x = 0; x < N0; x++) { let h = 0; for (const w of waves) h += w.a * Math.sin((w.kx * x + w.ky * y) / N0 * 6.283 + w.p); hgt[y * N0 + x] = h; }
+  for (let y = 0; y < N0; y++) for (let x = 0; x < N0; x++) {
+    const dx = hgt[y * N0 + (x + 1) % N0] - hgt[y * N0 + (x - 1 + N0) % N0], dy = hgt[((y + 1) % N0) * N0 + x] - hgt[((y - 1 + N0) % N0) * N0 + x];
+    const nx = -dx * 0.6, ny = -dy * 0.6, nz = 1, l = Math.hypot(nx, ny, nz), o = (y * N0 + x) * 4;
+    im.data[o] = (nx / l * 0.5 + 0.5) * 255; im.data[o + 1] = (ny / l * 0.5 + 0.5) * 255; im.data[o + 2] = (nz / l * 0.5 + 0.5) * 255; im.data[o + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); return t;
+})();
 const bottomMat = new THREE.MeshStandardMaterial({ color: '#3b3226', roughness: 1 });
 const matCache = {};
 const M = (c, o = {}) => (matCache[c + JSON.stringify(o)] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...o }));
@@ -496,6 +521,101 @@ function buildInfo(id) {
     trees.push({ x, y, s: 0.028 + rnd() * 0.022, pine: rnd() < 0.35, c: ['#3f7a2a', '#4d8a32', '#356b24', '#5a9438'][Math.floor(rnd() * 4)] });
   }
 
+  // ---------- relieve: lomas y montañas en el pasto, río hundido; todo lo demás y los bordes quedan planos ----------
+  const terrain = buildTerrain();
+  function buildTerrain() {
+    const R0 = 64, mc = document.createElement('canvas'); mc.width = mc.height = R0;
+    const q = mc.getContext('2d'), k = R0 / S;
+    q.fillStyle = '#fff'; q.fillRect(0, 0, R0, R0);
+    q.setTransform(k, 0, 0, k, 0, 0); q.fillStyle = q.strokeStyle = '#000'; q.lineCap = 'round';
+    for (const i of cities) q.fill(sh[i].fill);
+    q.lineWidth = W(0.16); for (const i of roads) q.stroke(sh[i].path);
+    q.lineWidth = W(0.34); for (const i of rivers) q.stroke(sh[i].path);
+    const dot = (x, y, r) => { q.beginPath(); q.arc(W(x), W(y), W(r), 0, 7); q.fill(); };
+    for (const p of ponds) dot(p.x, p.y, p.r + 0.08);
+    for (const i of monks) { const p = d.feats[i].pos || [0.5, 0.5]; dot(p[0], p[1], 0.24); }
+    for (const k2 in gardensP) dot(gardensP[k2][0], gardensP[k2][1], 0.14);
+    if (hub) dot(0.5, 0.5, 0.15);
+    if (d.abbeyTile) q.fillRect(0, 0, S, S);
+    q.lineWidth = W(0.17); q.strokeRect(0, 0, S, S); // bordes planos: las fichas vecinas siempre encajan
+    q.setTransform(1, 0, 0, 1, 0, 0);
+    const img = q.getImageData(0, 0, R0, R0).data;
+    let free = new Float32Array(R0 * R0);
+    for (let i = 0; i < free.length; i++) free[i] = img[i * 4] / 255;
+    const blur = (a, r) => { // desenfoque de caja, horizontal y vertical
+      const b = new Float32Array(a.length);
+      for (let y = 0; y < R0; y++) for (let x = 0; x < R0; x++) { let s2 = 0, n = 0; for (let d2 = -r; d2 <= r; d2++) { const xx = x + d2; if (xx >= 0 && xx < R0) { s2 += a[y * R0 + xx]; n++; } } b[y * R0 + x] = s2 / n; }
+      const c2 = new Float32Array(a.length);
+      for (let y = 0; y < R0; y++) for (let x = 0; x < R0; x++) { let s2 = 0, n = 0; for (let d2 = -r; d2 <= r; d2++) { const yy = y + d2; if (yy >= 0 && yy < R0) { s2 += b[yy * R0 + x]; n++; } } c2[y * R0 + x] = s2 / n; }
+      return c2;
+    };
+    const hard = free; free = blur(blur(free, 3), 3);
+    // cauce del río
+    q.fillStyle = '#000'; q.fillRect(0, 0, R0, R0); q.setTransform(k, 0, 0, k, 0, 0);
+    q.strokeStyle = q.fillStyle = '#fff'; q.lineWidth = W(0.2); for (const i of rivers) q.stroke(sh[i].path);
+    for (const p of ponds) dot(p.x, p.y, p.r);
+    q.setTransform(1, 0, 0, 1, 0, 0);
+    const rimg = q.getImageData(0, 0, R0, R0).data;
+    let riv = new Float32Array(R0 * R0); for (let i = 0; i < riv.length; i++) riv[i] = rimg[i * 4] / 255;
+    riv = blur(riv, 2);
+    const samp = (a, u, v) => { const x = Math.min(R0 - 1.001, Math.max(0, u * R0 - 0.5)), y = Math.min(R0 - 1.001, Math.max(0, v * R0 - 0.5)), x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0; return (a[y0 * R0 + x0] * (1 - fx) + a[y0 * R0 + x0 + 1] * fx) * (1 - fy) + (a[(y0 + 1) * R0 + x0] * (1 - fx) + a[(y0 + 1) * R0 + x0 + 1] * fx) * fy; };
+    // lomas: unas cuantas elevaciones suaves donde hay pasto libre; a veces una montaña
+    const bumps = [], open = [];
+    for (let y = 4; y < R0 - 4; y += 3) for (let x = 4; x < R0 - 4; x += 3) if (hard[y * R0 + x] > 0.5 && free[y * R0 + x] > 0.75) open.push([(x + 0.5) / R0, (y + 0.5) / R0]);
+    const nb = open.length ? 2 + Math.floor(rnd() * 4) : 0;
+    for (let i = 0; i < nb; i++) { const c3 = open[Math.floor(rnd() * open.length)]; bumps.push({ x: c3[0], y: c3[1], r: 0.1 + rnd() * 0.13, a: 0.04 + rnd() * 0.07 }); }
+    let mountain = null;
+    if (open.length > 140 && rnd() < 0.5) {
+      const c3 = open.map(o => [o, samp(free, o[0], o[1])]).sort((a, b) => b[1] - a[1])[Math.floor(rnd() * 6)][0];
+      mountain = { x: c3[0], y: c3[1], r: 0.14 + rnd() * 0.06, a: 0.28 + rnd() * 0.16 };
+      bumps.push(mountain);
+    }
+    const NG = 28, hs = new Float32Array((NG + 1) * (NG + 1));
+    const hAt = (u, v) => {
+      let h = 0;
+      for (const b of bumps) { const dd = Math.hypot(u - b.x, v - b.y) / b.r; h += b.a * Math.exp(-dd * dd * 2.2); }
+      const m = samp(free, u, v), sm = m * m * (3 - 2 * m);
+      return h * sm - 0.05 * samp(riv, u, v);
+    };
+    for (let j = 0; j <= NG; j++) for (let i = 0; i <= NG; i++) hs[j * (NG + 1) + i] = hAt(i / NG, j / NG);
+    // pintar roca y nieve en las partes altas
+    if (mountain) {
+      const id2 = g.getImageData(0, 0, S, S), px = id2.data, st = 4;
+      for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) {
+        const u = x / S, v = y / S;
+        if (Math.hypot(u - mountain.x, v - mountain.y) > mountain.r * 1.6) continue;
+        const h = hAt(u, v), t = Math.min(1, Math.max(0, (h - 0.07) / 0.1));
+        if (t <= 0) continue;
+        const o = (y * S + x) * 4, n2 = ((x * 7 + y * 13) % 17) / 17;
+        let rr = 120 + n2 * 25, gg = 108 + n2 * 20, bb = 92 + n2 * 18;
+        if (h > mountain.a * 0.78) { const sn = Math.min(1, (h - mountain.a * 0.78) / (mountain.a * 0.15)); rr += (240 - rr) * sn; gg += (243 - gg) * sn; bb += (247 - bb) * sn; }
+        px[o] = px[o] * (1 - t) + rr * t; px[o + 1] = px[o + 1] * (1 - t) + gg * t; px[o + 2] = px[o + 2] * (1 - t) + bb * t;
+        void st;
+      }
+      g.putImageData(id2, 0, 0);
+    }
+    // agua: máscara del río para la superficie
+    let water = null;
+    if (rivers.length) {
+      const wc = document.createElement('canvas'); wc.width = wc.height = 128;
+      const w2 = wc.getContext('2d'); w2.fillStyle = '#000'; w2.fillRect(0, 0, 128, 128);
+      w2.setTransform(128 / S, 0, 0, 128 / S, 0, 0); w2.lineCap = 'round'; w2.strokeStyle = w2.fillStyle = '#fff';
+      w2.lineWidth = W(0.15); for (const i of rivers) w2.stroke(sh[i].path);
+      for (const p of ponds) { w2.beginPath(); w2.arc(W(p.x), W(p.y), W(p.r * 0.95), 0, 7); w2.fill(); }
+      water = new THREE.CanvasTexture(wc);
+    }
+    return { NG, hs, mountain, water, at: (u, v) => { const x = Math.min(NG - 0.001, Math.max(0, u * NG)), y = Math.min(NG - 0.001, Math.max(0, v * NG)), x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, N1 = NG + 1; return (hs[y0 * N1 + x0] * (1 - fx) + hs[y0 * N1 + x0 + 1] * fx) * (1 - fy) + (hs[(y0 + 1) * N1 + x0] * (1 - fx) + hs[(y0 + 1) * N1 + x0 + 1] * fx) * fy; } };
+  }
+  // árboles fuera de las cumbres rocosas
+  for (let i = trees.length - 1; i >= 0; i--) if (terrain.at(trees[i].x, trees[i].y) > 0.14) trees.splice(i, 1);
+  const topGeo = (() => {
+    const gg = new THREE.PlaneGeometry(0.985, 0.985, terrain.NG, terrain.NG); gg.rotateX(-Math.PI / 2);
+    const pa = gg.attributes.position;
+    for (let i = 0; i < pa.count; i++) { const u = pa.getX(i) / 0.985 + 0.5, v = pa.getZ(i) / 0.985 + 0.5; pa.setY(i, TOP + terrain.at(u, v)); }
+    gg.computeVertexNormals(); return gg;
+  })();
+  const waterGeo = terrain.water ? (() => { const gg = new THREE.PlaneGeometry(0.985, 0.985); gg.rotateX(-Math.PI / 2); gg.translate(0, TOP - 0.014, 0); return gg; })() : null;
+  const waterMat = terrain.water ? new THREE.MeshStandardMaterial({ color: '#23577d', roughness: 0.18, metalness: 0, transparent: true, opacity: 0.86, alphaMap: terrain.water, normalMap: WATER_NORMAL, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.1, depthWrite: false }) : null;
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = MAX_ANISO;
   const topMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
@@ -525,7 +645,7 @@ function buildInfo(id) {
     }
     for (const t of [0.07, 0.5, 0.93]) { const q = bez(c, t); towers.push({ x: q[0], y: q[1], big: t === 0.5 }); }
   }
-  return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds, wallSegs, towers, goodPts };
+  return { canvas: cv, preview, tex, topMat, topGeo, waterGeo, waterMat, terrain, h: (u, v) => terrain.at(u, v), mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds, wallSegs, towers, goodPts };
 }
 
 // Versión "vista desde arriba" con casas, árboles y monasterio dibujados (para la tarjeta de la ficha)
@@ -594,9 +714,10 @@ function addPropMeshes(grp, info) {
   }
   for (const t of info.trees) {
     const s = t.s;
-    const tr = new THREE.Mesh(trunkGeo, M('#5b3b22')); tr.position.set(t.x - 0.5, TOP, t.y - 0.5); tr.scale.set(s * 0.6, s * 1.2, s * 0.6);
+    const gy = TOP + info.h(t.x, t.y);
+    const tr = new THREE.Mesh(trunkGeo, M('#5b3b22')); tr.position.set(t.x - 0.5, gy, t.y - 0.5); tr.scale.set(s * 0.6, s * 1.2, s * 0.6);
     const cr = t.pine ? new THREE.Mesh(pineGeo, M(t.c, { flatShading: true })) : new THREE.Mesh(crownGeo, M(t.c, { flatShading: true }));
-    cr.position.set(t.x - 0.5, TOP + (t.pine ? s * 0.6 : s * 1.9), t.y - 0.5);
+    cr.position.set(t.x - 0.5, gy + (t.pine ? s * 0.6 : s * 1.9), t.y - 0.5);
     cr.scale.set(t.pine ? s : s * 1.1, t.pine ? s : s * 1.2, t.pine ? s : s * 1.1);
     grp.add(tr, cr);
   }
@@ -726,8 +847,8 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vect
 // fichas apoyadas: todas las bases en una sola llamada y las caras de arriba agrupadas por tipo
 const tileBodyGeo = new THREE.BoxGeometry(0.985, TOP, 0.985); tileBodyGeo.translate(0, TOP / 2 - 0.0008, 0);
 const tileTopGeo = new THREE.PlaneGeometry(0.985, 0.985); tileTopGeo.rotateX(-Math.PI / 2); tileTopGeo.translate(0, TOP, 0);
-const tileBodies = new THREE.InstancedMesh(tileBodyGeo, sideMat, 200); tileBodies.count = 0; tileBodies.castShadow = tileBodies.receiveShadow = true; board.add(tileBodies);
-const tileTops = {};
+const tileBodies = new THREE.InstancedMesh(tileBodyGeo, [sideMat, sideMat, noTopMat, bottomMat, sideMat, sideMat], 200); tileBodies.count = 0; tileBodies.castShadow = tileBodies.receiveShadow = true; board.add(tileBodies);
+const tileTops = {}, tileWater = {};
 function rebuildTiles() {
   const byType = {};
   let n = 0;
@@ -741,14 +862,22 @@ function rebuildTiles() {
   }
   tileBodies.count = n; tileBodies.instanceMatrix.needsUpdate = true; tileBodies.computeBoundingSphere();
   for (const id in tileTops) if (!byType[id]) tileTops[id].count = 0;
+  for (const id in tileWater) if (!byType[id]) tileWater[id].count = 0;
   for (const id in byType) {
+    const info = tileInfo(id);
     let im = tileTops[id];
     if (!im) {
-      im = tileTops[id] = new THREE.InstancedMesh(tileTopGeo, tileInfo(id).mats[2], 16);
-      im.receiveShadow = true; board.add(im);
+      im = tileTops[id] = new THREE.InstancedMesh(info.topGeo, info.topMat, 16);
+      im.receiveShadow = true; im.castShadow = !!info.terrain.mountain; board.add(im);
     }
     byType[id].forEach((m, i) => im.setMatrixAt(i, m));
     im.count = byType[id].length; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+    if (info.waterGeo) {
+      let wm = tileWater[id];
+      if (!wm) { wm = tileWater[id] = new THREE.InstancedMesh(info.waterGeo, info.waterMat, 16); wm.renderOrder = 2; board.add(wm); }
+      byType[id].forEach((m, i) => wm.setMatrixAt(i, m));
+      wm.count = byType[id].length; wm.instanceMatrix.needsUpdate = true; wm.computeBoundingSphere();
+    }
   }
 }
 function rebuildProps() {
@@ -782,9 +911,10 @@ function rebuildProps() {
       if (t >= MAXT) break;
       const [wx, wz] = toW(tr.x, tr.y), s = tr.s;
       _q.identity();
-      _m.compose(_v.set(wx, TOP, wz), _q, _s.set(s * 0.6, s * 1.2, s * 0.6)); trunkMesh.setMatrixAt(t++, _m);
-      if (tr.pine) { _m.compose(_v.set(wx, TOP + s * 0.6, wz), _q, _s.set(s, s, s)); pineMesh.setMatrixAt(p, _m); pineMesh.setColorAt(p++, _c.set(tr.c).offsetHSL(0, 0, -0.06)); }
-      else { _q.setFromAxisAngle(UP, tr.x * 20); _m.compose(_v.set(wx, TOP + s * 1.9, wz), _q, _s.set(s * 1.1, s * 1.2, s * 1.1)); crownMesh.setMatrixAt(c, _m); crownMesh.setColorAt(c++, _c.set(tr.c)); }
+      const gy = TOP + info.h(tr.x, tr.y);
+      _m.compose(_v.set(wx, gy, wz), _q, _s.set(s * 0.6, s * 1.2, s * 0.6)); trunkMesh.setMatrixAt(t++, _m);
+      if (tr.pine) { _m.compose(_v.set(wx, gy + s * 0.6, wz), _q, _s.set(s, s, s)); pineMesh.setMatrixAt(p, _m); pineMesh.setColorAt(p++, _c.set(tr.c).offsetHSL(0, 0, -0.06)); }
+      else { _q.setFromAxisAngle(UP, tr.x * 20); _m.compose(_v.set(wx, gy + s * 1.9, wz), _q, _s.set(s * 1.1, s * 1.2, s * 1.1)); crownMesh.setMatrixAt(c, _m); crownMesh.setColorAt(c++, _c.set(tr.c)); }
     }
   }
   syncLife();
@@ -942,8 +1072,15 @@ function updateCreatures(dt, time) {
 function faceSeat(obj, pl) { const v = seats.viewOffset(pl, state.players.length, 1, 0); obj.rotation.y = Math.atan2(v.x, v.z); }
 function spotWorld(x, y, li) {
   const tl = state.board[R.key(x, y)];
-  const sp = rotPt(tileInfo(tl.id).spots[li], tl.rot);
-  return new THREE.Vector3(tl.x + sp[0] - 0.5, TOP, tl.y + sp[1] - 0.5);
+  const info = tileInfo(tl.id), c0 = info.spots[li], sp = rotPt(c0, tl.rot);
+  return new THREE.Vector3(tl.x + sp[0] - 0.5, TOP + Math.max(0, info.h(c0[0], c0[1])), tl.y + sp[1] - 0.5);
+}
+// altura del suelo en un punto del tablero (coordenadas de ficha)
+function groundAt(x, z) {
+  const tl = state?.board[R.key(Math.round(x), Math.round(z))];
+  if (!tl) return TOP;
+  const c0 = rotPt([x - tl.x + 0.5, z - tl.y + 0.5], 4 - (tl.rot % 4));
+  return TOP + tileInfo(tl.id).h(c0[0], c0[1]);
 }
 
 // ============ estado de la vista ============
@@ -1048,8 +1185,9 @@ function setGhostTile(id) {
   if (!id) return;
   const info = tileInfo(id);
   ghostTop = new THREE.MeshStandardMaterial({ map: info.tex, transparent: true, opacity: 0.92, roughness: 0.9 });
-  const mesh = new THREE.Mesh(tileGeo, [ghostSide, ghostSide, ghostTop, ghostSide, ghostSide, ghostSide]);
-  ghost.add(mesh);
+  const mesh = new THREE.Mesh(tileGeo, [ghostSide, ghostSide, noTopMat, ghostSide, ghostSide, ghostSide]);
+  ghost.add(mesh, new THREE.Mesh(info.topGeo, ghostTop));
+  if (info.waterGeo) ghost.add(new THREE.Mesh(info.waterGeo, info.waterMat));
   info.extras(ghost);
   addPropMeshes(ghost, info);
 }
@@ -1062,7 +1200,10 @@ lastPlacedOutline.visible = false; board.add(lastPlacedOutline);
 function makeTile(t) {
   const info = tileInfo(t.id), g = new THREE.Group();
   // esta malla individual solo se ve mientras la ficha viaja en la mano; apoyada, la dibujan las instancias
-  const mesh = new THREE.Mesh(tileGeo, info.mats); mesh.castShadow = true; mesh.receiveShadow = true;
+  const mesh = new THREE.Group();
+  const body = new THREE.Mesh(tileGeo, [sideMat, sideMat, noTopMat, bottomMat, sideMat, sideMat]); body.castShadow = true;
+  const top = new THREE.Mesh(info.topGeo, info.topMat); top.receiveShadow = true; top.castShadow = true;
+  mesh.add(body, top); if (info.waterGeo) mesh.add(new THREE.Mesh(info.waterGeo, info.waterMat));
   g.add(mesh); g.userData.body = mesh; info.extras(g); mergeStatic(g, [mesh]);
   g.position.set(t.x, 0, t.y); g.rotation.y = -t.rot * Math.PI / 2;
   return g;
@@ -2591,6 +2732,8 @@ window.comarca = {
   previewURL(id) { return tileInfo(id).preview.toDataURL('image/jpeg', 0.7); },
   ghostTest(id) { setGhostTile(id); ghost.visible = true; ghost.position.set(0, 0.12, 0); return ghost.children.length; },
   options() { return optGroup.children.map(g => ({ li: g.userData.li, scr: this.toScreen(g.position.x, g.position.z, TOP + 0.1) })); },
+  cam(p, t) { camFly = null; camGoal = null; zoomGoal = null; camera.position.set(...p); controls.target.set(...t); controls.update(); },
+  board() { return BS; },
   toScreen(x, y, z = TOP) { const v = toWorld(new THREE.Vector3(x, z, y)).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)]; },
 };
 
@@ -2698,10 +2841,11 @@ function updateLife(dt, time) {
       const moving = wander(a, dt, a.sp, 2, 7);
       const s = a.s, bob = moving ? Math.abs(Math.sin(time * 9 + a.ph)) * 0.004 : 0;
       _lq.setFromAxisAngle(UP, a.yaw);
-      put(lBody, b, a.p[0], TOP + s * 0.95 + bob, a.p[1], _lq, s * 1.35, s * 0.85, s * 0.95, a.cow ? (a.ph > 3 ? '#6b4a35' : '#efe9dc') : '#f3f0e6');
+      const gy = groundAt(a.p[0], a.p[1]);
+      put(lBody, b, a.p[0], gy + s * 0.95 + bob, a.p[1], _lq, s * 1.35, s * 0.85, s * 0.95, a.cow ? (a.ph > 3 ? '#6b4a35' : '#efe9dc') : '#f3f0e6');
       const graze = !moving && Math.sin(time * 1.5 + a.ph) > -0.3;
       const hx = Math.cos(a.yaw) * s * 1.35, hz = -Math.sin(a.yaw) * s * 1.35;
-      put(lHead, b, a.p[0] + hx, TOP + s * (graze ? 0.55 : 1.25) + bob, a.p[1] + hz, _lq, s * 0.7, s * 0.6, s * 0.55, a.cow ? '#4a3326' : '#2b2622');
+      put(lHead, b, a.p[0] + hx, gy + s * (graze ? 0.55 : 1.25) + bob, a.p[1] + hz, _lq, s * 0.7, s * 0.6, s * 0.55, a.cow ? '#4a3326' : '#2b2622');
       b++;
     } else if (a.k === 'walker' && p < LMAX) {
       a.t += a.dir * a.sp * dt;
@@ -2725,7 +2869,7 @@ function updateLife(dt, time) {
         else if (f < 200) {
           if (a.j < 0.05) life.ripples.push({ x, z, t: 0 });
           _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_az, Math.cos(a.j * Math.PI) * 0.9); _lq.multiply(_lq2);
-          put(lFish, f++, x, TOP + 0.005 + Math.sin(a.j * Math.PI) * 0.09, z, _lq, 0.026, 0.026, 0.026, a.c);
+          put(lFish, f++, x, TOP - 0.012 + Math.sin(a.j * Math.PI) * 0.09, z, _lq, 0.026, 0.026, 0.026, a.c);
         }
       }
     }
@@ -2734,7 +2878,7 @@ function updateLife(dt, time) {
     const q = life.ripples[i]; q.t += dt;
     if (q.t > 0.9 || r >= 200) { life.ripples.splice(i, 1); continue; }
     const sc = 0.012 + q.t * 0.07; _lq.identity();
-    put(lRipple, r++, q.x, TOP + 0.002, q.z, _lq, sc, 1, sc);
+    put(lRipple, r++, q.x, TOP - 0.011, q.z, _lq, sc, 1, sc);
   }
   // pájaros
   let w = 0;
@@ -2845,6 +2989,7 @@ renderer.setAnimationLoop(() => {
   animGoods(time);
   animArrows(time);
   updateCreatures(dt, time);
+  WATER_NORMAL.offset.set(time * 0.035, time * 0.022);
   sun.target.position.copy(controls.target);
   sun.position.copy(controls.target).add(_p.set(3, 18, 2));
 
