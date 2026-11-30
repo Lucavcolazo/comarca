@@ -764,6 +764,56 @@ function dispatch(a) {
   afterState(info);
   if (net.mode === 'host') broadcastState();
 }
+// ============ sonido: aviso de turno (sintetizado, sin archivos) ============
+const snd = { ctx: null, on: true };
+try { snd.on = localStorage.getItem('comarca-sound') !== 'off'; } catch { }
+function audio() {
+  if (!snd.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; snd.ctx = new AC(); }
+  if (snd.ctx.state === 'suspended') snd.ctx.resume();
+  return snd.ctx;
+}
+// el navegador solo deja sonar después de que tocaste algo en la página
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => audio(), { once: true, capture: true });
+// campana: fundamental + parciales inarmónicos que se apagan rápido
+function bell(ctx, t, freq, vol, dur = 1.6) {
+  const out = ctx.createGain(); out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(vol, t + 0.008); out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  out.connect(ctx.destination);
+  for (const [r, a, d] of [[1, 1, 1], [2.01, 0.45, 0.6], [2.76, 0.25, 0.4], [4.07, 0.12, 0.25]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq * r;
+    g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur * d);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + dur);
+  }
+}
+function playTurn(mine) {
+  if (!snd.on) return;
+  const ctx = audio(); if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime + 0.02;
+  if (mine) { bell(ctx, t, 784, 0.22); bell(ctx, t + 0.14, 988, 0.2); bell(ctx, t + 0.28, 1175, 0.24, 2.2); } // sol-si-re: ¡te toca!
+  else bell(ctx, t, 659, 0.07, 0.9); // toque suave cuando pasa el turno a otro
+}
+function renderSoundBtn() {
+  const b = $('#btnSound'); if (!b) return;
+  b.title = snd.on ? 'Silenciar avisos de turno' : 'Activar avisos de turno';
+  b.classList.toggle('muted', !snd.on);
+}
+$('#btnSound').onclick = () => { snd.on = !snd.on; try { localStorage.setItem('comarca-sound', snd.on ? 'on' : 'off'); } catch { } renderSoundBtn(); if (snd.on) playTurn(true); };
+renderSoundBtn();
+// si la pestaña está escondida, el título avisa
+let titleBlink = 0;
+function notifyTitle() {
+  if (!document.hidden) return;
+  clearInterval(titleBlink); let k = 0;
+  titleBlink = setInterval(() => { document.title = k++ % 2 ? 'Comarca' : '¡Te toca! · Comarca'; }, 900);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearInterval(titleBlink); document.title = 'Comarca'; } });
+function announceTurn(prev) {
+  if (!state || state.phase !== 'place' || prev === state.cur) return;
+  const mine = net.mode ? state.cur === net.seat : true;
+  playTurn(mine);
+  if (net.mode && mine) notifyTitle();
+}
+
 function afterState(info) {
   state.players.forEach((p, i) => { if (info && Math.floor(p.score / 50) > (info.laps[i] ?? 0)) toast(`${p.name} dio la vuelta al tablero · ficha de ${Math.floor(p.score / 50) * 50}`, p.color); });
   if (!info || info.turn !== state.turn) useBig = false;
@@ -772,6 +822,7 @@ function afterState(info) {
   sync(true);
   if (net.mode !== 'client') save();
   if (net.mode && state.phase === 'place' && info && info.cur !== state.cur && state.cur === net.seat) toast('¡Es tu turno!', state.players[net.seat].color);
+  if (info) announceTurn(info.cur);
   if (state.phase === 'over' && (!info || info.phase !== 'over')) setTimeout(showOver, 1600);
 }
 const canAct = () => !!state && (!net.mode || state.cur === net.seat);
@@ -1387,6 +1438,7 @@ function begin(st) {
   camera.position.copy(controls.target).add(off);
   if (net.mode !== 'client') save();
   if (state.phase === 'over') showOver();
+  else if (net.mode) announceTurn(-1);
 }
 renderSetup();
 // acceso de depuración desde la consola

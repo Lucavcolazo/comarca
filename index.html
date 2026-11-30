@@ -188,6 +188,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   #tileCard{width:200px}
   .brand{display:none}
 }
+#btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 </style>
 </head>
 <body>
@@ -207,6 +208,9 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
       </button>
       <button id="btnTrack" class="icon" title="Tabla de puntos">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><rect x="5" y="5" width="6" height="6" rx="1"/></svg>
+      </button>
+      <button id="btnSound" class="icon" title="Silenciar avisos de turno">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg>
       </button>
       <button id="btnHelp" class="icon" title="Reglas">?</button>
       <button id="btnMenu" class="icon" title="Menú">
@@ -307,6 +311,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=12"></script>
+<script type="module" src="./main.js?v=13"></script>
 </body>
 </html>
