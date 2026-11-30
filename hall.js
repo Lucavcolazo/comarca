@@ -1,8 +1,42 @@
 // hall.js — la sala medieval: mesa, habitación, candelabro, personajes sentados y manos que colocan las fichas.
 // Escala: 1 unidad = 1 ficha (≈4,5 cm). La tapa de la mesa está en y = 0 y el piso en y = -17 (≈75 cm).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Fusiona las mallas estáticas de un grupo en una malla por material (menos llamadas de dibujo).
+// No toca lo que está dentro de `stops` (partes que se animan) ni lo marcado con userData.keep.
+export function mergeStatic(root, stops = []) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), buckets = new Map(), remove = [];
+  const visit = o => {
+    for (const c of o.children) {
+      if (stops.includes(c) || c.userData.keep) continue;
+      if (c.isMesh && !c.isInstancedMesh && !Array.isArray(c.material)) {
+        let g = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone();
+        for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+        if (!g.attributes.uv || !g.attributes.normal) { visit(c); continue; }
+        g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, c.matrixWorld));
+        const b = buckets.get(c.material) || { list: [], cast: false, recv: false };
+        b.list.push(g); b.cast ||= c.castShadow; b.recv ||= c.receiveShadow;
+        buckets.set(c.material, b); remove.push(c);
+      }
+      visit(c);
+    }
+  };
+  visit(root);
+  for (const c of remove) c.parent.remove(c);
+  for (const [mat, b] of buckets) {
+    const m = new THREE.Mesh(mergeGeometries(b.list), mat);
+    m.castShadow = b.cast; m.receiveShadow = b.recv;
+    root.add(m);
+  }
+}
 
 const FLOOR = -17;
+// La luz cenital de la sala solo proyecta sombras de lo que está en esta capa (personajes, manos, muebles grandes).
+// Las sombras finas del tablero las hace la luz que sigue a la cámara.
+export const SHADOW_LAYER = 2;
+const onShadowLayer = o => o.traverse(m => m.layers.enable(SHADOW_LAYER));
 const CHAND_I = 150, FIRE_I = 260;
 export const TABLE_R = { x: 24, z: 18 };
 const SEAT_R = { x: TABLE_R.x + 7, z: TABLE_R.z + 7 };
@@ -81,10 +115,10 @@ export function buildHall(scene, tableTex) {
   const hood = new THREE.Mesh(new THREE.BoxGeometry(22, 30, 4), stone); hood.position.set(0, 41, -1); fp.add(hood);
   const back = new THREE.Mesh(new THREE.BoxGeometry(17, 22, 1), M('#120c08')); back.position.set(0, 11, -2); fp.add(back);
   for (let k = 0; k < 3; k++) { const log = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 12, 8), M('#3a2312')); log.rotation.z = Math.PI / 2; log.rotation.y = (k - 1) * 0.3; log.position.set(0, 1 + k * 0.9, 0); fp.add(log); }
-  const fireMat = new THREE.MeshBasicMaterial({ color: '#ff8a2a', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const fireMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.3, 0.35), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   for (let k = 0; k < 6; k++) {
     const f = new THREE.Mesh(new THREE.ConeGeometry(1.2 + (k % 3) * 0.4, 5 + (k % 2) * 2, 7), fireMat);
-    f.position.set((k - 2.5) * 1.6, 4.5, 0.5); fp.add(f); flames.push({ m: f, base: f.scale.clone(), ph: k * 1.7, k: 0.35 });
+    f.position.set((k - 2.5) * 1.6, 4.5, 0.5); f.userData.keep = true; fp.add(f); flames.push({ m: f, base: f.scale.clone(), ph: k * 1.7, k: 0.35 });
   }
   const fireLight = new THREE.PointLight(0xff7a2a, FIRE_I, 0, 1.6); fireLight.position.set(0, FLOOR + 6, -WZ + 8); hall.add(fireLight);
 
@@ -120,12 +154,12 @@ export function buildHall(scene, tableTex) {
     chain.position.copy(p0).add(p1).multiplyScalar(0.5); chain.scale.y = p0.distanceTo(p1);
     chain.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize()); chand.add(chain);
   }
-  const flameMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.3, 0.9), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
   const glowTex = canvasTex(64, 64, (g, W) => { const gr = g.createRadialGradient(W / 2, W / 2, 0, W / 2, W / 2, W / 2); gr.addColorStop(0, 'rgba(255,220,150,1)'); gr.addColorStop(0.3, 'rgba(255,170,80,.45)'); gr.addColorStop(1, 'rgba(255,140,40,0)'); g.fillStyle = gr; g.fillRect(0, 0, W, W); });
   const addCandle = (parent, x, y, z, h = 2.2, scale = 1) => {
     const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.35 * scale, 0.38 * scale, h, 10), M('#efe6cf', { roughness: 0.6, emissive: '#3a2a10', emissiveIntensity: 0.3 }));
     wax.position.set(x, y + h / 2, z); parent.add(wax);
-    const f = new THREE.Mesh(new THREE.SphereGeometry(0.22 * scale, 8, 6), flameMat); f.scale.y = 2.2; f.position.set(x, y + h + 0.45 * scale, z); parent.add(f);
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.22 * scale, 8, 6), flameMat); f.scale.y = 2.2; f.userData.keep = true; f.position.set(x, y + h + 0.45 * scale, z); parent.add(f);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 }));
     glow.scale.setScalar(3.2 * scale); glow.position.copy(f.position); parent.add(glow);
     flames.push({ m: f, base: f.scale.clone(), ph: Math.random() * 9, k: 0.25, glow });
@@ -137,7 +171,7 @@ export function buildHall(scene, tableTex) {
   // charco de luz cálida sobre la mesa
   const spot = new THREE.SpotLight(0xffd39a, 170, 0, 0.62, 0.75, 1.35);
   spot.position.set(0, 42, 0); spot.target.position.set(0, 0, 0);
-  spot.castShadow = true; spot.shadow.mapSize.set(2048, 2048); spot.shadow.bias = -0.0006; spot.shadow.camera.near = 10; spot.shadow.camera.far = 70;
+  spot.castShadow = true; spot.shadow.camera.layers.set(SHADOW_LAYER); spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0006; spot.shadow.camera.near = 10; spot.shadow.camera.far = 70;
   hall.add(spot, spot.target);
 
   // velas sobre la mesa, cerca del borde
@@ -160,6 +194,11 @@ export function buildHall(scene, tableTex) {
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: '#ffe2b0', size: 0.22, map: glowTex, alphaTest: 0.01, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
   hall.add(dust);
+
+  mergeStatic(chand);
+  mergeStatic(hall, [chand]);
+  onShadowLayer(chand);
+  for (const c of hall.children) if (c.isMesh && c !== floor) c.layers.enable(SHADOW_LAYER);
 
   return {
     update(dt, time) {
@@ -274,6 +313,11 @@ function buildCharacter(color, role, seed) {
     arms[side] = arm;
   }
   shadowy(g);
+  // menos llamadas de dibujo: cada parte que se mueve queda como un puñado de mallas
+  mergeStatic(head);
+  mergeStatic(arms[1]);
+  mergeStatic(torso, [head, arms[1]]);
+  mergeStatic(g, [torso]);
   return { group: g, torso, head, arms, skin, color, shoulderLocal: new THREE.Vector3(4.4, 8, 2.6) };
 }
 
@@ -302,10 +346,12 @@ export class Seats {
     this.list = players.map((p, i) => {
       const a = this.angle(i, players.length);
       const ch = buildCharacter(p.color, ROLES[i % ROLES.length], i + 1);
+      ch.group.userData.tag = 'personaje';
       ch.group.position.set(Math.sin(a) * SEAT_R.x, 0, Math.cos(a) * SEAT_R.z);
       ch.group.rotation.y = a;
       const label = nameSprite(p.name, p.color); label.position.set(0, 20.5, 2.4); ch.group.add(label); ch.label = label;
       ch.phase = Math.random() * 6;
+      onShadowLayer(ch.group);
       this.scene.add(ch.group);
       return ch;
     });
@@ -342,7 +388,7 @@ export class Hands {
     const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.25, 1, 12), M(s.color, { roughness: 0.9 }));
     const cuff = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.28, 6, 18), M('#d9b45a', { metalness: 0.5, roughness: 0.4 }));
     const hand = buildHand(s.skin); hand.scale.setScalar(0.8);
-    g.add(sleeve, cuff, hand); shadowy(g); g.visible = false; this.scene.add(g);
+    g.add(sleeve, cuff, hand); shadowy(g); onShadowLayer(g); g.visible = false; this.scene.add(g);
     return (this.arms[pl] = { g, sleeve, cuff, hand });
   }
   carry(pl, obj, target, kind, onLand) {

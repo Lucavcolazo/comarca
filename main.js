@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=3';
-import { buildHall, Seats, Hands } from './hall.js?v=3';
+import * as R from './rules.js?v=5';
+import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=5';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = s => document.querySelector(s);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
@@ -13,6 +19,7 @@ const SAVE_KEY = 'comarca-save-v1';
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.info.autoReset = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -37,7 +44,9 @@ controls.screenSpacePanning = false;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
-scene.add(new THREE.HemisphereLight(0xffe6c4, 0x2a1c10, 0.7));
+scene.add(new THREE.HemisphereLight(0xffe6c4, 0x2a1c10, 0.45));
+// luz de entorno (IBL) suave: da reflejos al oro, metal y copas sin iluminar de más
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.13; pm.dispose(); }
 const sun = new THREE.DirectionalLight(0xffd8a8, 1.25);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -70,6 +79,7 @@ function woodTexture() {
 }
 const tableWood = woodTexture(); tableWood.repeat.set(1, 1.6);
 const hall = buildHall(scene, tableWood);
+scene.children[scene.children.length - 1].userData.tag = 'sala';
 const seats = new Seats(scene);
 const hands = new Hands(scene, seats);
 const viewerSeat = () => (state ? (net.mode ? net.seat : 0) : -1);
@@ -469,7 +479,36 @@ const crownMesh = inst(crownGeo, new THREE.MeshStandardMaterial({ color: '#fff',
 const pineMesh = inst(pineGeo, new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.9, flatShading: true }), MAXT);
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
+// fichas apoyadas: todas las bases en una sola llamada y las caras de arriba agrupadas por tipo
+const tileBodyGeo = new THREE.BoxGeometry(0.985, TOP, 0.985); tileBodyGeo.translate(0, TOP / 2 - 0.0008, 0);
+const tileTopGeo = new THREE.PlaneGeometry(0.985, 0.985); tileTopGeo.rotateX(-Math.PI / 2); tileTopGeo.translate(0, TOP, 0);
+const tileBodies = new THREE.InstancedMesh(tileBodyGeo, sideMat, 200); tileBodies.count = 0; tileBodies.castShadow = tileBodies.receiveShadow = true; scene.add(tileBodies);
+const tileTops = {};
+function rebuildTiles() {
+  const byType = {};
+  let n = 0;
+  for (const k in state.board) {
+    const tl = state.board[k];
+    _q.setFromAxisAngle(UP, -tl.rot * Math.PI / 2);
+    _m.compose(_v.set(tl.x, 0, tl.y), _q, _s.set(1, 1, 1));
+    if (n < 200) tileBodies.setMatrixAt(n++, _m);
+    (byType[tl.id] ||= []).push(_m.clone());
+    if (tileObjs[k]?.userData.body) tileObjs[k].userData.body.visible = false;
+  }
+  tileBodies.count = n; tileBodies.instanceMatrix.needsUpdate = true; tileBodies.computeBoundingSphere();
+  for (const id in tileTops) if (!byType[id]) tileTops[id].count = 0;
+  for (const id in byType) {
+    let im = tileTops[id];
+    if (!im) {
+      im = tileTops[id] = new THREE.InstancedMesh(tileTopGeo, tileInfo(id).mats[2], 16);
+      im.receiveShadow = true; scene.add(im);
+    }
+    byType[id].forEach((m, i) => im.setMatrixAt(i, m));
+    im.count = byType[id].length; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+  }
+}
 function rebuildProps() {
+  rebuildTiles();
   let h = 0, t = 0, c = 0, p = 0;
   for (const k in state.board) {
     const tl = state.board[k], info = tileInfo(tl.id), yaw = -tl.rot * Math.PI / 2;
@@ -494,7 +533,7 @@ function rebuildProps() {
   syncLife();
   houseMesh.count = roofMesh.count = h; trunkMesh.count = t; crownMesh.count = c; pineMesh.count = p;
   for (const m of [houseMesh, roofMesh, trunkMesh, crownMesh, pineMesh]) {
-    m.instanceMatrix.needsUpdate = true;
+    m.instanceMatrix.needsUpdate = true; m.frustumCulled = true; m.computeBoundingSphere();
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
 }
@@ -503,10 +542,11 @@ function rebuildProps() {
 const pawnGeo = new THREE.LatheGeometry(
   [[0, 0], [0.066, 0], [0.068, 0.012], [0.05, 0.024], [0.036, 0.07], [0.03, 0.1], [0.052, 0.112], [0.05, 0.124], [0.022, 0.132], [0, 0.132]].map(p => new THREE.Vector2(p[0], p[1])), 24);
 const headGeo = new THREE.SphereGeometry(0.038, 20, 14); headGeo.translate(0, 0.165, 0);
+const pawnFullGeo = mergeGeometries([pawnGeo.toNonIndexed(), headGeo.toNonIndexed()]);
 function makePawn(color, opts = {}) {
   const outer = new THREE.Group(), inner = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05, transparent: !!opts.ghost, opacity: opts.ghost ? 0.55 : 1 });
-  for (const geo of [pawnGeo, headGeo]) { const m = new THREE.Mesh(geo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true; inner.add(m); }
+  { const m = new THREE.Mesh(pawnFullGeo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true; inner.add(m); }
   inner.scale.setScalar(opts.big ? 1.75 : 1.25);
   outer.add(inner);
   outer.userData.mat = mat;
@@ -560,8 +600,9 @@ lastPlacedOutline.visible = false; scene.add(lastPlacedOutline);
 
 function makeTile(t) {
   const info = tileInfo(t.id), g = new THREE.Group();
+  // esta malla individual solo se ve mientras la ficha viaja en la mano; apoyada, la dibujan las instancias
   const mesh = new THREE.Mesh(tileGeo, info.mats); mesh.castShadow = true; mesh.receiveShadow = true;
-  g.add(mesh); info.extras(g);
+  g.add(mesh); g.userData.body = mesh; info.extras(g); mergeStatic(g, [mesh]);
   g.position.set(t.x, 0, t.y); g.rotation.y = -t.rot * Math.PI / 2;
   return g;
 }
@@ -580,7 +621,7 @@ function sync(animate = true) {
   let changed = false;
   for (const k in tileObjs) if (!state.board[k]) { scene.remove(tileObjs[k]); delete tileObjs[k]; changed = true; }
   for (const k in state.board) if (!tileObjs[k]) {
-    const g = makeTile(state.board[k]); scene.add(g); tileObjs[k] = g; changed = true;
+    const g = makeTile(state.board[k]); g.userData.tag = 'ficha'; scene.add(g); tileObjs[k] = g; changed = true;
     if (animate) {
       const n = state.players.length, placer = state.phase === 'meeple' ? state.cur : (state.cur - 1 + n) % n;
       hands.carry(placer, g, g.position, 'tile');
@@ -591,7 +632,7 @@ function sync(animate = true) {
   const ids = new Set(state.meeples.map(m => m.id));
   for (const id in meepleObjs) if (!ids.has(+id)) { scene.remove(meepleObjs[id]); delete meepleObjs[id]; }
   for (const m of state.meeples) if (!meepleObjs[m.id]) {
-    const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, big: m.big });
+    const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, big: m.big }); g.userData.tag = 'aldeano';
     g.position.copy(spotWorld(m.x, m.y, m.li));
     g.rotation.y = (m.id * 2.4) % 6.28;
     scene.add(g); meepleObjs[m.id] = g;
@@ -1166,7 +1207,20 @@ function begin(st) {
 }
 renderSetup();
 // acceso de depuración desde la consola
+window.__THREE_GAME_DIAGNOSTICS__ = { renderer: renderer.info, get state() { return state && { phase: state.phase, tiles: Object.keys(state.board).length }; } };
 window.comarca = {
+  breakdown() {
+    const out = {}; let total = 0;
+    scene.traverseVisible(o => { if (!(o.isMesh || o.isPoints || o.isSprite)) return; let p = o, tag = 'otros'; while (p) { if (p.userData.tag) { tag = p.userData.tag; break; } p = p.parent; } const key = tag + (o.isInstancedMesh ? ' (inst)' : ''); out[key] = (out[key] || 0) + 1; total++; });
+    return { total, ...out };
+  },
+  view(k) { if (k === 'board') viewBoard(); else viewPlayers(); },
+  async measure(ms = 3000) {
+    const t0 = performance.now(); let n = 0, worst = 0, last = t0;
+    await new Promise(res => { const f = () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; n++; if (now - t0 < ms) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+    const i = renderer.info;
+    return { fps: Math.round(n / (ms / 1000)), worstMs: Math.round(worst), calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, dpr: renderer.getPixelRatio() };
+  },
   get state() { return state; }, dispatch, R,
   previewURL(id) { return tileInfo(id).preview.toDataURL('image/jpeg', 0.7); },
   ghostTest(id) { setGhostTile(id); ghost.visible = true; ghost.position.set(0, 0.12, 0); return ghost.children.length; },
@@ -1304,9 +1358,29 @@ function updateLife(dt, time) {
 }
 
 // ============ loop ============
+// post-proceso: render HDR (HalfFloat + MSAA) → bloom solo para lo que brilla de verdad (llamas) → salida con tone mapping
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 1.0);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+// resolución adaptativa: baja si el juego va lento y sube cuando hay margen
+const DPR_MAX = Math.min(devicePixelRatio, 2), DPR_MIN = 1;
+let dpr = Math.min(DPR_MAX, 1.5), perf = { t: 0, n: 0 };
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false); composer.setSize(w, h);
+  bloom.resolution.set(w * dpr / 2, h * dpr / 2);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+function adaptQuality(dt) {
+  if (document.hidden) return;
+  perf.t += dt; perf.n++;
+  if (perf.t < 2) return;
+  const ms = (perf.t / perf.n) * 1000; perf = { t: 0, n: 0 };
+  const next = ms > 24 ? Math.max(DPR_MIN, dpr - 0.25) : ms < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
+  if (next !== dpr) { dpr = next; resize(); }
 }
 addEventListener('resize', resize); resize();
 
@@ -1364,5 +1438,7 @@ renderer.setAnimationLoop(() => {
     p.el.style.opacity = p.t < 2 ? 1 : Math.max(0, 1 - (p.t - 2) / 0.6);
     if (p.t > 2.6) { p.el.remove(); pops.splice(i, 1); }
   }
-  renderer.render(scene, camera);
+  adaptQuality(dt);
+  renderer.info.reset();
+  composer.render(dt);
 });
