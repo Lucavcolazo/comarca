@@ -180,7 +180,7 @@ function buildInfo(id) {
   for (const i of rivers) stroke(sh[i].path, '#4c97d4', 0.1);
   for (const p of ponds) circle([p.x + 0.01, p.y - 0.01], p.r * 0.72, '#4c97d4');
   for (const i of rivers) stroke(sh[i].path, 'rgba(255,255,255,.35)', 0.008, [0.03, 0.05]);
-  // ermitas: patio
+  // monasterios: patio
   for (const i of monks) { const p = d.feats[i].pos || [0.5, 0.5]; circle(p, 0.17, '#a8956a'); circle(p, 0.155, '#d2c194'); }
   // caminos
   for (const i of roads) stroke(sh[i].path, '#6f5a3b', 0.1);
@@ -239,7 +239,7 @@ function buildInfo(id) {
       circle(p, 0.085, '#8f7b58'); circle(p, 0.075, '#e3d3a8');
     }
   }
-  // zonas ocupadas (para ubicar árboles y campesinos)
+  // zonas ocupadas (para ubicar árboles y granjeros)
   function busy(x, y, m) {
     if (x < 0.02 || y < 0.02 || x > 0.98 || y > 0.98) return true;
     for (const i of cities) { const f = sh[i].fill; if (inFill(f, x, y) || inFill(f, x + m, y) || inFill(f, x - m, y) || inFill(f, x, y + m) || inFill(f, x, y - m)) return true; }
@@ -295,7 +295,7 @@ function buildInfo(id) {
     for (let k = 0; k < 900; k++) {
       const x = 0.03 + rnd() * 0.94, y = 0.03 + rnd() * 0.94;
       if (!inFillM(f, x, y, 0.035)) continue;
-      if (Math.hypot(x - sp[0], y - sp[1]) < 0.09) continue;
+      if (spots.some(q => Math.hypot(x - q[0], y - q[1]) < 0.15)) continue;
       if (shieldPts.some(p => Math.hypot(x - p[0], y - p[1]) < 0.075)) continue;
       if (houses.some(h => Math.hypot(x - h.x, y - h.y) < 0.066)) continue;
       const w = 0.042 + rnd() * 0.028, tall = rnd() < 0.07;
@@ -314,7 +314,7 @@ function buildInfo(id) {
     const x = base ? base.x + (rnd() - 0.5) * 0.16 : 0.06 + rnd() * 0.88;
     const y = base ? base.y + (rnd() - 0.5) * 0.16 : 0.06 + rnd() * 0.88;
     if (busy(x, y, 0.045)) continue;
-    if (spots.some(s => Math.hypot(x - s[0], y - s[1]) < 0.09)) continue;
+    if (spots.some(s => Math.hypot(x - s[0], y - s[1]) < 0.14)) continue;
     if (shieldPts.some(s => Math.hypot(x - s[0], y - s[1]) < 0.1)) continue;
     if (trees.some(t => Math.hypot(x - t.x, y - t.y) < 0.055)) continue;
     trees.push({ x, y, s: 0.028 + rnd() * 0.022, pine: rnd() < 0.35, c: ['#3f7a2a', '#4d8a32', '#356b24', '#5a9438'][Math.floor(rnd() * 4)] });
@@ -337,7 +337,7 @@ function buildInfo(id) {
   return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds };
 }
 
-// Versión "vista desde arriba" con casas, árboles y ermita dibujados (para la tarjeta de la ficha)
+// Versión "vista desde arriba" con casas, árboles y monasterio dibujados (para la tarjeta de la ficha)
 function paintPreview(src, houses, trees, d, monks, roads, inns, markets) {
   const S = TS, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
@@ -363,7 +363,7 @@ function paintPreview(src, houses, trees, d, monks, roads, inns, markets) {
     g.fillStyle = shade(t.c, -0.05); g.beginPath(); g.arc(W(t.x), W(t.y), r, 0, 7); g.fill();
     g.fillStyle = shade(t.c, 0.08); g.beginPath(); g.arc(W(t.x) - r * 0.3, W(t.y) - r * 0.3, r * 0.55, 0, 7); g.fill();
   }
-  // ermita
+  // monasterio
   for (const i of monks) {
     const p = d.feats[i].pos || [0.5, 0.5];
     g.save(); g.translate(W(p[0]), W(p[1]));
@@ -538,20 +538,60 @@ function rebuildProps() {
   }
 }
 
-// ============ seguidores (aldeanos) ============
-const pawnGeo = new THREE.LatheGeometry(
-  [[0, 0], [0.066, 0], [0.068, 0.012], [0.05, 0.024], [0.036, 0.07], [0.03, 0.1], [0.052, 0.112], [0.05, 0.124], [0.022, 0.132], [0, 0.132]].map(p => new THREE.Vector2(p[0], p[1])), 24);
-const headGeo = new THREE.SphereGeometry(0.038, 20, 14); headGeo.translate(0, 0.165, 0);
-const pawnFullGeo = mergeGeometries([pawnGeo.toNonIndexed(), headGeo.toNonIndexed()]);
+// ============ seguidores ============
+// Silueta clásica de seguidor de madera: cabeza redonda, brazos abiertos, piernas separadas.
+function meepleShape() {
+  const m = new THREE.Shape();
+  m.moveTo(-0.1, 0);
+  m.lineTo(-0.38, 0); m.quadraticCurveTo(-0.47, 0, -0.43, 0.08);
+  m.lineTo(-0.25, 0.42); m.lineTo(-0.43, 0.49);
+  m.quadraticCurveTo(-0.54, 0.53, -0.51, 0.6); m.quadraticCurveTo(-0.48, 0.66, -0.37, 0.66);
+  m.lineTo(-0.15, 0.67);
+  m.quadraticCurveTo(-0.25, 0.72, -0.25, 0.82); m.quadraticCurveTo(-0.25, 1, 0, 1);
+  m.quadraticCurveTo(0.25, 1, 0.25, 0.82); m.quadraticCurveTo(0.25, 0.72, 0.15, 0.67);
+  m.lineTo(0.37, 0.66); m.quadraticCurveTo(0.48, 0.66, 0.51, 0.6); m.quadraticCurveTo(0.54, 0.53, 0.43, 0.49);
+  m.lineTo(0.25, 0.42); m.lineTo(0.43, 0.08); m.quadraticCurveTo(0.47, 0, 0.38, 0);
+  m.lineTo(0.1, 0); m.quadraticCurveTo(0, 0.34, -0.1, 0);
+  return m;
+}
+const MEEPLE_H = 0.22, MEEPLE_D = 0.5; // alto en unidades de ficha; espesor relativo al alto
+const meepleGeo = (() => {
+  const g = new THREE.ExtrudeGeometry(meepleShape(), { depth: MEEPLE_D - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.035, bevelSegments: 3, curveSegments: 10 });
+  g.translate(0, 0.035, -(MEEPLE_D - 0.08) / 2);
+  g.scale(MEEPLE_H, MEEPLE_H, MEEPLE_H);
+  g.computeVertexNormals();
+  return g;
+})();
+// veta de madera en gris claro: el color del jugador la tiñe
+const woodTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), rnd = mulberry(7);
+  g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 70; i++) {
+    const x0 = rnd() * 256, w = 0.6 + rnd() * 2.2, amp = 2 + rnd() * 6, f = 0.01 + rnd() * 0.03, ph = rnd() * 6;
+    g.strokeStyle = `rgba(60,40,20,${0.05 + rnd() * 0.12})`; g.lineWidth = w; g.beginPath();
+    for (let y = 0; y <= 256; y += 8) { const x = x0 + Math.sin(y * f + ph) * amp; y ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+})();
+const ROLE = { road: 'Ladrón', city: 'Caballero', monastery: 'Monje', field: 'Granjero' };
 function makePawn(color, opts = {}) {
   const outer = new THREE.Group(), inner = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05, transparent: !!opts.ghost, opacity: opts.ghost ? 0.55 : 1 });
-  { const m = new THREE.Mesh(pawnFullGeo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true; inner.add(m); }
-  inner.scale.setScalar(opts.big ? 1.75 : 1.25);
+  const mat = new THREE.MeshStandardMaterial({ color, map: woodTex, roughness: 0.7, metalness: 0, transparent: !!opts.ghost, opacity: opts.ghost ? 0.55 : 1 });
+  const m = new THREE.Mesh(meepleGeo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true;
+  if (opts.farmer) { // el granjero va acostado boca arriba, como en el juego de mesa
+    m.rotation.x = -Math.PI / 2; m.position.set(0, MEEPLE_H * MEEPLE_D / 2, MEEPLE_H / 2);
+  }
+  inner.add(m);
+  inner.scale.setScalar(opts.big ? 1.4 : 1);
   outer.add(inner);
   outer.userData.mat = mat;
   return outer;
 }
+// los seguidores miran hacia la silla de su dueño
+function faceSeat(obj, pl) { const v = seats.viewOffset(pl, state.players.length, 1, 0); obj.rotation.y = Math.atan2(v.x, v.z); }
 function spotWorld(x, y, li) {
   const tl = state.board[R.key(x, y)];
   const sp = rotPt(tileInfo(tl.id).spots[li], tl.rot);
@@ -574,8 +614,8 @@ const markerGroup = new THREE.Group(); scene.add(markerGroup);
 const markerMat = new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.25, depthWrite: false });
 const markerGeo = new THREE.PlaneGeometry(0.92, 0.92); markerGeo.rotateX(-Math.PI / 2);
 const optGroup = new THREE.Group(); scene.add(optGroup);
-const ringGeo = new THREE.RingGeometry(0.07, 0.095, 32); ringGeo.rotateX(-Math.PI / 2);
-const hitGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.35, 12); hitGeo.translate(0, 0.17, 0);
+const ringGeo = new THREE.RingGeometry(0.085, 0.105, 32); ringGeo.rotateX(-Math.PI / 2);
+const hitGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.4, 12); hitGeo.translate(0, 0.2, 0);
 const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
 const ghost = new THREE.Group(); ghost.visible = false; scene.add(ghost);
@@ -632,9 +672,9 @@ function sync(animate = true) {
   const ids = new Set(state.meeples.map(m => m.id));
   for (const id in meepleObjs) if (!ids.has(+id)) { scene.remove(meepleObjs[id]); delete meepleObjs[id]; }
   for (const m of state.meeples) if (!meepleObjs[m.id]) {
-    const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, big: m.big }); g.userData.tag = 'aldeano';
+    const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, big: m.big }); g.userData.tag = 'seguidor';
     g.position.copy(spotWorld(m.x, m.y, m.li));
-    g.rotation.y = (m.id * 2.4) % 6.28;
+    faceSeat(g, m.pl);
     scene.add(g); meepleObjs[m.id] = g;
     if (animate) hands.carry(m.pl, g, g.position, 'pawn');
   }
@@ -660,7 +700,7 @@ function sync(animate = true) {
       const grp = new THREE.Group(); grp.position.copy(pos);
       const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#fff6d8', transparent: true, opacity: 0.9, depthWrite: false }));
       ring.position.y = 0.003;
-      const pawn = makePawn(pc, { ghost: true, farmer, big: bigMode() });
+      const pawn = makePawn(pc, { ghost: true, farmer, big: bigMode() }); faceSeat(pawn, state.cur);
       const hit = new THREE.Mesh(hitGeo, hitMat); hit.userData.li = li;
       grp.add(ring, pawn, hit); grp.userData = { li, pawn, ring, hit };
       optGroup.add(grp);
@@ -733,7 +773,8 @@ canvas.addEventListener('pointermove', e => {
   }
   if (state.phase === 'meeple') {
     const hits = ray.intersectObjects(optGroup.children.map(g => g.userData.hit), false);
-    hoverOpt = hits.length ? hits[0].object.userData.li : null;
+    const ho = hits.length ? hits[0].object.userData.li : null;
+    if (ho !== hoverOpt) { hoverOpt = ho; showOptInfo(); }
     canvas.style.cursor = hoverOpt != null ? 'pointer' : '';
   } else canvas.style.cursor = hover && legal.has(R.key(hover.x, hover.y)) ? 'pointer' : '';
 });
@@ -756,7 +797,7 @@ canvas.addEventListener('pointerup', e => {
     else { for (let k = 1; k < 4; k++) if (L.rots.includes(mod4(r + k))) { rotate(k); break; } }
   } else if (state.phase === 'meeple' && !hands.busy('tile')) {
     const hits = ray.intersectObjects(optGroup.children.map(g => g.userData.hit), false);
-    if (hits.length) dispatch({ type: 'meeple', feat: hits[0].object.userData.li, big: bigMode() });
+    if (hits.length) { const li = hits[0].object.userData.li, t = optText(li), c = state.players[state.cur].color; dispatch({ type: 'meeple', feat: li, big: bigMode() }); if (t) toast(t.replace(/<[^>]+>/g, ''), c); }
   }
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -809,34 +850,69 @@ function viewPlayers() {
 }
 
 // ============ HUD ============
-const PAWN_SVG = c => `<svg viewBox="0 0 10 14" width="9" height="13"><circle cx="5" cy="3" r="2.6" fill="${c}"/><path d="M2.6 6h4.8l-0.9 4 2 2.4v1.1H1.5v-1.1l2-2.4z" fill="${c}"/></svg>`;
+const MEEPLE_D2 = 'M40 100L12 100Q3 100 7 92L25 58L7 51Q-4 47-1 40Q2 34 13 34L35 33Q25 28 25 18Q25 0 50 0Q75 0 75 18Q75 28 65 33L87 34Q98 34 101 40Q104 47 93 51L75 58L93 92Q97 100 88 100L60 100Q50 66 40 100Z';
+const PAWN_SVG = c => `<svg viewBox="-4 -2 108 104" width="13" height="13"><path d="${MEEPLE_D2}" fill="${c}"/></svg>`;
+// qué hace cada cosa de la ficha (para el panel y el aviso al poner un seguidor)
+function roleText(ft) {
+  if (ft.t === 'road') return `<b>Ladrón</b> en este camino: al cerrarlo cobrás 1 punto por ficha${ft.inn ? ', el doble por la posada (0 si queda sin terminar)' : ''}.`;
+  if (ft.t === 'city') return `<b>Caballero</b> en esta ciudad: al cerrar la muralla cobrás ${ft.market ? '3' : '2'} por ficha y 2 por escudo${ft.good ? `. Quien la cierre se lleva la ${ft.good}` : ''}.`;
+  if (ft.t === 'monastery') return '<b>Monje</b> en este monasterio: cuando lo rodeen las 8 fichas de alrededor cobrás 9 puntos.';
+  if (ft.t === 'field') return '<b>Granjero</b> en este campo: se queda acostado hasta el final y da 3 puntos por cada ciudad completa que toque.';
+  return '';
+}
+function tileText(id) {
+  const fs = R.DEFS[id].feats, n = t => fs.filter(f => f.t === t).length, out = [];
+  if (n('river')) out.push('un tramo de río');
+  if (n('city')) out.push((n('city') > 1 ? `${n('city')} ciudades` : 'una ciudad') + (fs.some(f => f.shield) ? ' con escudo' : '') + (fs.some(f => f.market) ? ' y mercado' : '') + (fs.some(f => f.good) ? ` con ${fs.filter(f => f.good).map(f => f.good).join(' y ')}` : ''));
+  if (n('road')) out.push((n('road') > 1 ? `un cruce de ${n('road')} caminos` : 'un camino') + (fs.some(f => f.inn) ? ' con posada' : ''));
+  if (n('monastery')) out.push('un monasterio');
+  if (n('field')) out.push(n('field') > 1 ? `${n('field')} campos` : 'un campo');
+  const roles = [...new Set(fs.map(f => ROLE[f.t]).filter(Boolean))].filter(r => r !== 'Granjero' || state?.opts.farmers);
+  const list = out.length > 1 ? out.slice(0, -1).join(', ') + ' y ' + out.at(-1) : out[0];
+  return `Tiene ${list}.` + (roles.length ? `<br>Después podés poner un ${roles.map(r => r.toLowerCase()).join(', un ').replace(/, un ([^,]+)$/, ' o un $1')}.` : '');
+}
+function optText(li) {
+  if (li == null || !state?.last) return '';
+  const tl = state.board[R.key(state.last.x, state.last.y)];
+  return roleText(R.DEFS[tl.id].feats[li]);
+}
+const pickSVG = (c, big) => `<svg viewBox="-4 -2 108 104" width="${big ? 30 : 22}" height="${big ? 30 : 22}"><path d="${MEEPLE_D2}" fill="${c}" stroke="#0006" stroke-width="3"/></svg>`;
+function renderPick() {
+  const P0 = state.players[state.cur], opts = state.phase === 'meeple' && canAct() ? R.meepleOptions(state).length : 0;
+  const el = $('#pick');
+  if (!opts) { el.innerHTML = ''; return; }
+  const big = bigMode();
+  el.innerHTML = `<button data-big="0" class="${!big ? 'on' : ''}" ${P0.meeples > 0 ? '' : 'disabled'}>${pickSVG(P0.color)}<span>Seguidor<small>te quedan ${P0.meeples}</small></span></button>` +
+    (state.opts.exp?.includes('royal') ? `<button data-big="1" class="${big ? 'on' : ''}" ${P0.big > 0 ? '' : 'disabled'}>${pickSVG(P0.color, true)}<span>Seguidor grande<small>cuenta como dos</small></span></button>` : '');
+}
 function updateHUD() {
   if (!state) return;
   const P = state.players, cur = P[state.cur];
   $('#players').innerHTML = P.map((p, i) => `
     <div class="pl ${i === state.cur && state.phase !== 'over' ? 'on' : ''}" style="--pc:${p.color}">
       <div class="pl-top ${net.mode && net.lobby[i] && net.lobby[i].online === false ? 'off-line' : ''}"><span class="dot"></span><span class="nm">${esc(p.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="sc">${p.score}</span></div>
-      <div class="pw">${Array.from({ length: 7 }, (_, k) => `<span class="${k < p.meeples ? '' : 'off'}">${PAWN_SVG(p.color)}</span>`).join('')}${state.opts.exp?.includes('royal') ? `<span class="bigp ${p.big ? '' : 'off'}" title="Capataz">${PAWN_SVG(p.color)}</span>` : ''}</div>
+      <div class="pw">${Array.from({ length: 7 }, (_, k) => `<span class="${k < p.meeples ? '' : 'off'}">${PAWN_SVG(p.color)}</span>`).join('')}${state.opts.exp?.includes('royal') ? `<span class="bigp ${p.big ? '' : 'off'}" title="Seguidor grande">${PAWN_SVG(p.color)}</span>` : ''}</div>
       ${state.opts.exp?.includes('goods') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" title="${k}">${p.goods[k] || 0}</span>`).join('')}</div>` : ''}
     </div>`).join('');
   updateTrack();
   const P0 = state.players[state.cur];
-  $('#bigToggle').hidden = !(state.phase === 'meeple' && P0.big > 0 && P0.meeples > 0 && R.meepleOptions(state).length);
-  $('#bigToggle').querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.big === '1') === useBig));
+  renderPick();
   const riverPhase = state.phase === 'place' && state.current && R.DEFS[state.current].river;
   let msg = '';
   if (state.phase === 'over') msg = 'Partida terminada · <a href="#" id="showResults" style="color:var(--gold)">ver resultados</a>';
   else if (!canAct()) msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> está jugando…${net.code ? ` <span class="tag" style="background:#6b5638">Sala ${net.code}</span>` : ''}`;
   else if (state.phase === 'place') msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · colocá la ficha${riverPhase ? ' <span class="tag">Fase del río</span>' : ''}`;
-  else msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${R.meepleOptions(state).length ? 'elegí dónde poner un aldeano o terminá el turno' : 'terminá el turno'}`;
+  else msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${R.meepleOptions(state).length ? 'elegí un seguidor y dónde ponerlo, o terminá el turno' : 'terminá el turno'}`;
   $('#phase').innerHTML = msg;
   $('#left').textContent = `${R.remaining(state)} fichas`;
   const card = $('#tileCard');
   card.style.setProperty('--pc', cur.color);
   card.dataset.phase = state.phase;
   if (state.phase === 'place' && state.current) drawPreview(state.current);
-  $('#tileLabel').textContent = state.phase === 'meeple' ? 'Aldeanos' : 'Tu ficha';
-  $('#meepleInfo').innerHTML = state.phase === 'meeple' ? `Te quedan <b>${cur.meeples}</b> aldeanos${cur.big ? ' y el capataz' : ''}.<br>Tocá un círculo sobre la ficha para ubicar uno.` : '';
+  $('#tileLabel').textContent = state.phase === 'meeple' ? 'Seguidores' : 'Tu ficha';
+  $('#meepleInfo').innerHTML = state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleOptions(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
+  $('#tileInfo').innerHTML = state.phase === 'place' && state.current && canAct() ? tileText(state.current) : '';
+  showOptInfo();
   $('#log').innerHTML = state.log.slice(-6).map(l => `<div>${esc(l)}</div>`).join('');
 }
 function drawPreview(id) {
@@ -935,7 +1011,7 @@ $('#trackGrid').innerHTML = TRK.map(([c, r], i) => `<div class="tc ${i % 5 === 0
 function updateTrack() {
   if (!state) return;
   const meIdx = net.mode ? net.seat : state.cur, me = state.players[meIdx];
-  if (me) $('#me').innerHTML = `<span class="dot" style="--pc:${me.color}"></span>${net.mode ? 'Tus puntos' : `Puntos de ${esc(me.name)}`} · ${me.meeples} aldeanos${me.big ? ' + capataz' : ''}<b>${me.score}</b>`;
+  if (me) $('#me').innerHTML = `<span class="dot" style="--pc:${me.color}"></span>${net.mode ? 'Tus puntos' : `Puntos de ${esc(me.name)}`} · ${me.meeples} seguidores${me.big ? ' + grande' : ''}<b>${me.score}</b>`;
   updateBag();
   const byCell = {};
   $('#trackPawns').innerHTML = state.players.map((p, i) => {
@@ -954,7 +1030,8 @@ function toast(text, color, badge = /vuelta/.test(text)) {
   el.innerHTML = `${badge ? '<span class="lap big">50</span>' : `<span class="dot" style="--pc:${color}"></span>`}${esc(text)}`;
   document.body.appendChild(el); setTimeout(() => el.remove(), 3200);
 }
-$('#bigToggle').onclick = e => { const b = e.target.closest('button'); if (!b) return; useBig = b.dataset.big === '1'; sync(false); };
+$('#pick').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; useBig = b.dataset.big === '1'; sync(false); updateHUD(); };
+function showOptInfo() { const t = state && state.phase === 'meeple' ? optText(hoverOpt) : ''; $('#roleInfo').innerHTML = t || (state?.phase === 'meeple' && canAct() && R.meepleOptions(state).length ? 'Pasá el mouse por un círculo para ver qué hace ese seguidor.' : ''); }
 
 // ---------- zoom rápido ----------
 let zoomGoal = null;
@@ -999,12 +1076,13 @@ function updateBag() {
 }
 
 // ============ reglas ilustradas ============
+const MEEPLE_PATH = new Path2D(MEEPLE_D2);
 function drawPawn2d(g, x, y, color, r) {
   g.save(); g.translate(x, y);
-  g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(2, r * 1.1, r * 0.9, r * 0.35, 0, 0, 7); g.fill();
-  g.fillStyle = color; g.strokeStyle = '#fff'; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(-r * 0.75, r * 1.1); g.lineTo(r * 0.75, r * 1.1); g.lineTo(r * 0.35, -r * 0.1); g.lineTo(-r * 0.35, -r * 0.1); g.closePath(); g.fill(); g.stroke();
-  g.beginPath(); g.arc(0, -r * 0.45, r * 0.42, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(2, r * 1.05, r * 1.1, r * 0.3, 0, 0, 7); g.fill();
+  const k = r * 2.2 / 100; g.translate(-50 * k, -r * 1.15); g.scale(k, k);
+  g.fillStyle = color; g.strokeStyle = '#fff'; g.lineWidth = 2 / k * 0.5 * 2; g.lineJoin = 'round';
+  g.fill(MEEPLE_PATH); g.stroke(MEEPLE_PATH);
   g.restore();
 }
 function ruleCanvas(cols, rows, items, cell = 110) {
@@ -1037,21 +1115,21 @@ function buildRules() {
   if (rulesBuilt) return; rulesBuilt = true;
   const S = [
     ['Tu turno', ruleCanvas(3, 2, [{ id: 'V', x: 0, y: 1, r: 2 }, { id: 'U', x: 1, y: 1, r: 1 }, { ghost: true, x: 2, y: 1, text: '?' }, { ghost: true, x: 1, y: 0 }]),
-      '<p><b>1.</b> Robás una ficha y la colocás junto a otra. <b>Todos los bordes tienen que coincidir</b>: ciudad con ciudad, camino con camino, pasto con pasto.</p><p><b>2.</b> Podés poner un aldeano en algo de esa ficha, si nadie ocupa ya ese camino, ciudad o campo.</p><p><b>3.</b> Se cobra todo lo que quedó terminado y esos aldeanos vuelven a tu mano.</p>'],
+      '<p><b>1.</b> Robás una ficha y la colocás junto a otra. <b>Todos los bordes tienen que coincidir</b>: ciudad con ciudad, camino con camino, pasto con pasto.</p><p><b>2.</b> Podés poner un seguidor en esa ficha: <b>ladrón</b> en un camino, <b>caballero</b> en una ciudad, <b>monje</b> en un monasterio o <b>granjero</b> en un campo, si nadie ocupa ya ese lugar.</p><p><b>3.</b> Se cobra todo lo que quedó terminado y esos seguidores vuelven a tu mano.</p>'],
     ['El río', ruleCanvas(2, 3, [{ id: 'R0', x: 1, y: 0 }, { id: 'R1', x: 1, y: 1 }, { id: 'R2', x: 1, y: 2, r: 1 }, { id: 'RL', x: 0, y: 2, r: 3 }]),
       '<p>La partida arranca en la <b>naciente</b>. Las primeras fichas son de río y siempre continúan el cauce. La última es el <b>lago</b>.</p><p>El río no puede doblar dos veces seguidas para el mismo lado.</p>'],
     ['Ciudades', ruleCanvas(2, 2, [{ id: 'E', x: 0, y: 0, r: 2 }, { id: 'E', x: 0, y: 1, r: 0, pawn: 0, badge: '4 puntos' }, { id: 'M', x: 1, y: 1, r: 1 }]),
       '<p>Una ciudad está completa cuando su muralla queda cerrada.</p><p><b>2 puntos por ficha</b> y <b>2 por cada escudo</b>. Si al final quedó abierta, vale la mitad.</p>'],
     ['Caminos', ruleCanvas(1, 3, [{ id: 'A', x: 0, y: 0 }, { id: 'U', x: 0, y: 1, pawn: 0, color: '#2f63c4' }, { id: 'W', x: 0, y: 2, r: 2, badge: '3 puntos' }]),
-      '<p>Un camino se termina cuando sus dos puntas llegan a un cruce, una ciudad, una ermita o se cierra sobre sí mismo.</p><p><b>1 punto por ficha</b>, terminado o no.</p>'],
-    ['Ermitas', ruleCanvas(3, 3, [{ ghost: true, x: 0, y: 0 }, { ghost: true, x: 1, y: 0 }, { ghost: true, x: 2, y: 0 }, { ghost: true, x: 0, y: 1 }, { id: 'B', x: 1, y: 1, pawn: 0, color: '#1f8f52' }, { ghost: true, x: 2, y: 1 }, { ghost: true, x: 0, y: 2 }, { ghost: true, x: 1, y: 2 }, { ghost: true, x: 2, y: 2 }], 80),
-      '<p>Cuando la ermita queda rodeada por las <b>8 fichas</b> de alrededor, da <b>9 puntos</b>. Si no se completa, al final vale 1 por cada ficha (ella incluida).</p>'],
+      '<p>Un camino se termina cuando sus dos puntas llegan a un cruce, una ciudad, un monasterio o se cierra sobre sí mismo.</p><p><b>1 punto por ficha</b>, terminado o no.</p>'],
+    ['Monasterios', ruleCanvas(3, 3, [{ ghost: true, x: 0, y: 0 }, { ghost: true, x: 1, y: 0 }, { ghost: true, x: 2, y: 0 }, { ghost: true, x: 0, y: 1 }, { id: 'B', x: 1, y: 1, pawn: 0, color: '#1f8f52' }, { ghost: true, x: 2, y: 1 }, { ghost: true, x: 0, y: 2 }, { ghost: true, x: 1, y: 2 }, { ghost: true, x: 2, y: 2 }], 80),
+      '<p>Cuando el monasterio queda rodeado por las <b>8 fichas</b> de alrededor, da <b>9 puntos</b>. Si no se completa, al final vale 1 por cada ficha (él incluido).</p>'],
     ['Campos', ruleCanvas(2, 2, [{ id: 'E', x: 0, y: 0, r: 2 }, { id: 'E', x: 0, y: 1, pawn: 1, color: '#e2a521' }, { id: 'V', x: 1, y: 1, r: 2 }, { id: 'U', x: 1, y: 0 }]),
-      '<p>Los campesinos se quedan hasta el final. Cada campo da <b>3 puntos por cada ciudad completa</b> que toque.</p><p>Caminos, ríos y murallas dividen los campos.</p>'],
+      '<p>Los granjeros se quedan acostados en el campo hasta el final. Cada campo da <b>3 puntos por cada ciudad completa</b> que toque.</p><p>Caminos, ríos y murallas dividen los campos.</p>'],
     ['Mayoría', ruleCanvas(3, 1, [{ id: 'U', x: 0, y: 0, r: 1, pawn: 0 }, { id: 'U', x: 1, y: 0, r: 1 }, { id: 'U', x: 2, y: 0, r: 1, pawn: 0, color: '#2f63c4' }]),
-      '<p>Si al unir fichas dos aldeanos terminan en el mismo camino o ciudad, cobra <b>quien tenga más</b>. Si empatan, cobran todos los empatados.</p>'],
+      '<p>Si al unir fichas dos seguidores terminan en el mismo camino o ciudad, cobra <b>quien tenga más</b>. Si empatan, cobran todos los empatados.</p>'],
     ['Expansiones', ruleCanvas(3, 1, [{ id: 'GM1', x: 0, y: 0 }, { id: 'CR1', x: 1, y: 0, r: 1 }, { id: 'CR6', x: 2, y: 0 }]),
-      '<p><b>Mercaderes</b>: quien cierra una ciudad se lleva su miel, lana o sal, aunque no tenga aldeanos ahí. Al final, +10 al que más tenga de cada una.</p><p><b>Caminos reales</b>: la posada duplica el camino y el mercado vale 3 por ficha, pero <b>no dan nada</b> si quedan sin terminar. El capataz cuenta como dos aldeanos.</p>'],
+      '<p><b>Mercaderes</b>: quien cierra una ciudad se lleva su miel, lana o sal, aunque no tenga seguidores ahí. Al final, +10 al que más tenga de cada una.</p><p><b>Caminos reales</b>: la posada duplica el camino y el mercado vale 3 por ficha, pero <b>no dan nada</b> si quedan sin terminar. El seguidor grande cuenta como dos seguidores.</p>'],
     ['Tabla de puntos', null,
       '<p>Cada vez que alguien pasa los 50 puntos recibe una <span class="lap">50</span> y sigue dando vueltas. La tabla está en el panel de la derecha, junto con las fichas que quedan en la bolsa.</p><p><b>Controles:</b> clic en una casilla brillante para colocar · <b>R</b>/<b>Q</b> rotar · arrastrar para mover · clic derecho para girar · <b>+</b>/<b>−</b> o rueda para zoom · <b>C</b> ver el tablero · <b>V</b> mirar a los jugadores · <b>Espacio</b> terminar turno.</p>'],
   ];

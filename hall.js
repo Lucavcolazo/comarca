@@ -521,7 +521,7 @@ export class Seats {
   }
 }
 
-// ---------- manos que colocan fichas y aldeanos ----------
+// ---------- manos que colocan fichas y seguidores ----------
 const ease = t => t * t * (3 - 2 * t);
 export class Hands {
   constructor(scene, seats) { this.scene = scene; this.seats = seats; this.queues = {}; this.arms = {}; this.hidden = -1; this.drops = []; }

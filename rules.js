@@ -88,7 +88,7 @@ export const EXP_GOODS = [
   def('GM8', 1, [{ t: 'city', s: fl(N, E, S, W), good: 'miel' }]),
   def('GM9', 1, [{ t: 'city', s: N, good: 'lana' }, { t: 'road', s: [4] }, { t: 'road', s: [7] }, { t: 'road', s: [10] }, { t: 'field', s: [3, 11] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [8, 9] }]),
 ];
-// ---------- Expansión «Caminos reales»: posadas, mercados y capataz ----------
+// ---------- Expansión «Caminos reales»: posadas, mercados y seguidor grande ----------
 export const EXP_ROYAL = [
   def('CR1', 2, [{ t: 'road', s: [1, 7], inn: 1 }, { t: 'field', s: [2, 3, 4, 5, 6] }, { t: 'field', s: [8, 9, 10, 11, 0] }]),
   def('CR2', 2, [{ t: 'road', s: [10, 7], inn: 1 }, { t: 'field', s: [8, 9] }, { t: 'field', s: [11, 0, 1, 2, 3, 4, 5, 6] }]),
@@ -255,7 +255,7 @@ export function meepleOptions(st) {
   return out;
 }
 
-const LABEL = { city: 'Ciudad', road: 'Camino', monastery: 'Ermita', field: 'Campo' };
+const LABEL = { city: 'Ciudad', road: 'Camino', monastery: 'Monasterio', field: 'Campo' };
 
 function award(st, root, pts, label, final) {
   const ms = st.meeples.filter(m => find(st, m.fid) === root);
@@ -304,7 +304,7 @@ function scoreTurn(st) {
     DEFS[tt.id].feats.forEach((ft, i) => {
       if (ft.t !== 'monastery') return;
       const fi = tt.base + i, g = st.feats[fi];
-      if (!g.done && countAround(st, tt.x, tt.y) === 9) { g.done = true; award(st, fi, 9, 'Ermita completa', false); }
+      if (!g.done && countAround(st, tt.x, tt.y) === 9) { g.done = true; award(st, fi, 9, 'Monasterio completo', false); }
     });
   }
 }
@@ -322,7 +322,7 @@ function endGame(st) {
     let pts = 0, label = '';
     if (g.t === 'road') { pts = g.inn ? 0 : g.tiles.length; label = g.inn ? 'Posada sin camino terminado' : 'Camino sin terminar'; }
     else if (g.t === 'city') { pts = g.market ? 0 : g.tiles.length + g.shields; label = g.market ? 'Mercado sin terminar' : 'Ciudad sin terminar'; }
-    else if (g.t === 'monastery') { const tt = st.board[g.tiles[0]]; pts = countAround(st, tt.x, tt.y); label = 'Ermita sin terminar'; }
+    else if (g.t === 'monastery') { const tt = st.board[g.tiles[0]]; pts = countAround(st, tt.x, tt.y); label = 'Monasterio sin terminar'; }
     else if (g.t === 'field') {
       const cities = new Set(g.adj.map(c => find(st, c)).filter(c => st.feats[c].open === 0));
       pts = 3 * cities.size; label = `Campo (${cities.size} ciudad${cities.size === 1 ? '' : 'es'})`;
