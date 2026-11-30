@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as R from './rules.js?v=5';
-import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=5';
+import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=6';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -687,7 +687,7 @@ function dispatch(a) {
 function afterState(info) {
   state.players.forEach((p, i) => { if (info && Math.floor(p.score / 50) > (info.laps[i] ?? 0)) toast(`${p.name} dio la vuelta al tablero · ficha de ${Math.floor(p.score / 50) * 50}`, p.color); });
   if (!info || info.turn !== state.turn) useBig = false;
-  for (const ev of state.events || []) popup(ev);
+  for (const ev of state.events || []) { popup(ev); if (ev.pts > 0 || ev.goods) for (const p of ev.players || []) seats.react(p, 'cheer'); }
   if (state.current && (!info || info.current !== state.current || info.turn !== state.turn)) resetRotation();
   sync(true);
   if (net.mode !== 'client') save();
@@ -1415,7 +1415,7 @@ renderer.setAnimationLoop(() => {
   hands.update(dt);
   if (pendingProps && !hands.busy('tile')) { pendingProps = false; rebuildProps(); }
   hall.update(dt, time);
-  if (state) seats.update(dt, time, camera, state.phase === 'over' ? -1 : state.cur, viewerSeat());
+  if (state) seats.update(dt, time, camera, state.phase === 'over' ? -1 : state.cur, viewerSeat(), controls.target);
   optGroup.visible = !hands.busy('tile');
 
   markerMat.opacity = 0.3 + Math.sin(time * 3) * 0.1;

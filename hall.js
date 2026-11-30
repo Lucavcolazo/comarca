@@ -241,84 +241,132 @@ function buildHand(skin) {
   return shadowy(hand);
 }
 
+// Une dos puntos con un cilindro de altura 1 (sirve para brazos que se mueven cada cuadro)
+const _Y = new THREE.Vector3(0, 1, 0);
+function segment(mesh, a, b) {
+  const v = b.clone().sub(a), len = v.length();
+  mesh.position.copy(a).addScaledVector(v, 0.5);
+  mesh.scale.set(1, Math.max(0.001, len), 1);
+  mesh.quaternion.setFromUnitVectors(_Y, v.normalize());
+}
+// IK de dos huesos: dado el hombro S y la muñeca deseada T, ubica el codo hacia `pole`
+function solveArm(S, T, L1, L2, pole, elbow) {
+  const d = T.clone().sub(S); let len = d.length();
+  const maxL = L1 + L2 - 0.02;
+  if (len > maxL) { d.setLength(maxL); T = S.clone().add(d); len = maxL; }
+  const dir = d.clone().normalize();
+  const a = (L1 * L1 - L2 * L2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  const pp = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+  elbow.copy(S).addScaledVector(dir, a).addScaledVector(pp, h);
+  return T;
+}
+
+const UNDER = ['#e9dfc8', '#d6c49c', '#cfd6dc', '#e7d2c8', '#c9b88f'];
+
 function buildCharacter(color, role, seed) {
   const r = rng(seed * 97 + 3), skin = SKIN[seed % SKIN.length], hair = HAIR[Math.floor(r() * HAIR.length)];
   const g = new THREE.Group(), torso = new THREE.Group(); g.add(torso);
-  const tunic = M(color, { roughness: 0.9 }), trim = M('#d9b45a', { metalness: 0.5, roughness: 0.4 }), dark = M(darker(color, -0.18));
-  // banco
+  const tunic = M(color, { roughness: 0.9 }), trim = M('#d9b45a', { metalness: 0.6, roughness: 0.35 }), dark = M(darker(color, -0.18));
+  const under = M(role === 'monje' ? '#7a6750' : UNDER[seed % UNDER.length], { roughness: 0.95 });
+  const skinMat = M(skin, { roughness: 0.6, emissive: skin, emissiveIntensity: 0.22 });
+  const hairMat = M(hair, { roughness: 1 });
+  // banco y piernas
   const bench = new THREE.Mesh(new THREE.BoxGeometry(12, 1.2, 6), M('#4a2e18')); bench.position.set(0, -7.6, 3.5); g.add(bench);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(1, 8.8, 1), M('#3b2414')); l.position.set(sx * 5, -12.6, 3.5 + sz * 2.2); g.add(l); }
-  // piernas (sentado)
   for (const sx of [-1, 1]) {
     const thigh = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.5, 6, 10), dark); thigh.rotation.x = Math.PI / 2; thigh.position.set(sx * 1.8, -5.6, 0.8); g.add(thigh);
     const shin = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, 8, 10), M('#3b2a1c')); shin.position.set(sx * 1.8, -11, -1.8); g.add(shin);
     const boot = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 3.6), M('#2a1b10')); boot.position.set(sx * 1.8, -16.2, -2.6); g.add(boot);
   }
-  // túnica y torso
-  const body = new THREE.Mesh(lathe([[0, -7], [4.6, -7], [4.4, -3], [3.8, 1], [4.3, 5], [4.6, 8], [3.2, 9.6], [1.4, 10.2], [0, 10.2]]), tunic);
+  // torso
+  const body = new THREE.Mesh(lathe([[0, -7], [4.4, -7], [4.2, -3], [3.6, 1], [4.0, 5], [4.1, 8], [2.8, 9.8], [1.3, 10.4], [0, 10.4]]), tunic);
   body.scale.z = 0.78; body.position.z = 2.6; torso.add(body);
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(3.9, 0.35, 8, 32), M('#3a2414')); belt.rotation.x = Math.PI / 2; belt.scale.y = 0.78; belt.position.set(0, -0.2, 2.6); torso.add(belt);
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(1, 0.9, 0.3), trim); buckle.position.set(0, -0.2, 2.6 - 3.9 * 0.78); torso.add(buckle);
-  // capa
-  const cape = new THREE.Mesh(lathe([[0, 2], [5.2, 2], [5.1, 6], [4.4, 9], [2.2, 10.4], [0, 10.4]], 24), dark);
-  cape.scale.z = 0.82; cape.position.z = 2.9; torso.add(cape);
-  const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), trim); clasp.position.set(0, 9.3, 2.6 - 3.2 * 0.78); torso.add(clasp);
-  // cabeza
-  const head = new THREE.Group(); head.position.set(0, 13, 2.4); torso.add(head);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 2.2, 10), M(skin)); neck.position.y = -2.4; head.add(neck);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(2.6, 24, 18), M(skin, { roughness: 0.7 })); skull.scale.set(0.95, 1.08, 1); head.add(skull);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.1, 8), M(skin)); nose.rotation.x = -Math.PI / 2; nose.position.set(0, -0.1, -2.75); head.add(nose);
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(3.7, 0.35, 8, 32), M('#3a2414')); belt.rotation.x = Math.PI / 2; belt.scale.y = 0.78; belt.position.set(0, -0.2, 2.6); torso.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(1, 0.9, 0.3), trim); buckle.position.set(0, -0.2, 2.6 - 3.7 * 0.78); torso.add(buckle);
+  // detalle del pecho: franja central y botones
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.1, 9, 0.2), dark); stripe.position.set(0, 4.6, 2.6 - 3.35 * 0.78); stripe.rotation.x = -0.05; torso.add(stripe);
+  for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 6), trim); b.position.set(0, 2.4 + k * 2.2, 2.6 - 3.5 * 0.78 - 0.1); torso.add(b); }
+  // capa solo en la espalda (deja ver los brazos)
+  const cape = new THREE.Mesh(new THREE.LatheGeometry([[0, -4], [5.0, -4], [4.9, 2], [4.6, 7], [3.6, 9.6], [1.6, 10.5], [0, 10.6]].map(p => new THREE.Vector2(...p)), 20, -Math.PI * 0.5, Math.PI), M(darker(color, -0.25), { side: THREE.DoubleSide, roughness: 1 }));
+  cape.scale.z = 0.85; cape.position.z = 2.9; torso.add(cape);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.4, 8, 20), trim); collar.rotation.x = Math.PI / 2; collar.position.set(0, 10.4, 2.4); torso.add(collar);
+  // cabeza: pivote en el cuello para asentir, girar e inclinar
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 2.4, 10), skinMat); neck.position.set(0, 11.2, 2.4); torso.add(neck);
+  const headPivot = new THREE.Group(); headPivot.position.set(0, 11.6, 2.4); torso.add(headPivot);
+  const head = new THREE.Group(); head.position.y = 2.6; headPivot.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(2.8, 28, 20), skinMat); skull.scale.set(0.95, 1.06, 0.98); head.add(skull);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), skinMat); nose.scale.set(0.8, 1, 1); nose.position.set(0, -0.15, -2.75); head.add(nose);
   for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 6), M('#1a120c', { roughness: 0.3 })); eye.position.set(sx * 0.85, 0.5, -2.35); head.add(eye);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.3), M(hair)); brow.position.set(sx * 0.85, 1.05, -2.4); brow.rotation.z = -sx * 0.12; head.add(brow);
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), M(skin)); ear.scale.set(0.5, 1, 0.8); ear.position.set(sx * 2.5, 0.1, 0); head.add(ear);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), skinMat); ear.scale.set(0.45, 1, 0.75); ear.position.set(sx * 2.65, 0.1, 0); head.add(ear);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), M('#e08a7a', { roughness: 0.8, transparent: true, opacity: 0.55 })); cheek.scale.set(1, 0.7, 0.3); cheek.position.set(sx * 1.55, -0.55, -2.35); head.add(cheek);
   }
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(2.72, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), M(hair, { roughness: 1 })); hairCap.rotation.x = 0.35; hairCap.position.z = 0.25; head.add(hairCap);
-  if (role !== 'dama' && r() < 0.7) {
-    const beard = new THREE.Mesh(new THREE.SphereGeometry(1.9, 14, 10, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), M(hair, { roughness: 1 }));
-    beard.scale.set(1, 1.3, 0.9); beard.position.set(0, -0.4, -1); head.add(beard);
+  // ojos con pupila (se mueven), cejas y boca: quedan sueltos para animarlos
+  const face = { eyes: [], pupils: [], brows: [] };
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Group(); eye.position.set(sx * 0.95, 0.5, -2.42); eye.userData.keep = true; head.add(eye);
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.55, 14, 10), M('#f7f2e8', { roughness: 0.35, emissive: '#f7f2e8', emissiveIntensity: 0.15 })); white.scale.set(1, 1.12, 0.55); eye.add(white);
+    const pupil = new THREE.Group(); eye.add(pupil);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 8), M('#2b1a10', { roughness: 0.2 })); iris.scale.z = 0.5; iris.position.z = -0.24; pupil.add(iris);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4), new THREE.MeshBasicMaterial({ color: '#ffffff' })); glint.position.set(0.09, 0.11, -0.38); pupil.add(glint);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.26, 0.35), hairMat); brow.position.set(sx * 0.95, 1.35, -2.42); brow.userData.keep = true; head.add(brow);
+    face.eyes.push(eye); face.pupils.push(pupil); face.brows.push(brow);
   }
-  // sombrero según el rol
+  const mouth = new THREE.Group(); mouth.position.set(0, -1.25, -2.5); mouth.userData.keep = true; head.add(mouth);
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.12, 6, 16, Math.PI), M('#7a2f24', { roughness: 0.6 })); smile.rotation.z = Math.PI; mouth.add(smile);
+  const open = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), M('#3a1410', { roughness: 0.8 })); open.scale.set(1, 0.75, 0.35); open.visible = false; mouth.add(open);
+  face.smile = smile; face.open = open; face.mouth = mouth;
+  // pelo y barba (sin tapar la boca)
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(2.9, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat); hairCap.rotation.x = 0.55; hairCap.position.z = 0.2; head.add(hairCap);
+  if (role !== 'dama' && r() < 0.75) {
+    const beard = new THREE.Mesh(new THREE.SphereGeometry(1.6, 14, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), hairMat); beard.scale.set(1.15, 1.1, 0.85); beard.position.set(0, -1.75, -1.25); head.add(beard);
+    for (const sx of [-1, 1]) { const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.7, 4, 8), hairMat); m.rotation.z = sx * 1.2; m.position.set(sx * 0.45, -0.82, -2.6); head.add(m); }
+  }
+  // sombrero según el rol (la cara siempre queda a la vista)
+  const gold = M('#e0b23a', { metalness: 0.9, roughness: 0.25 });
   if (role === 'rey') {
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.2, 1.2, 20, 1, true), M('#e0b23a', { metalness: 0.85, roughness: 0.25, side: THREE.DoubleSide })); crown.position.y = 2.6; head.add(crown);
-    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, sp = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.2, 6), M('#e0b23a', { metalness: 0.85, roughness: 0.25 })); sp.position.set(Math.cos(a) * 2.25, 3.7, Math.sin(a) * 2.25); head.add(sp); }
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), M('#c0392b', { metalness: 0.3, roughness: 0.2 })); gem.position.set(0, 2.6, -2.3); head.add(gem);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.25, 1.3, 20, 1, true), M('#e0b23a', { metalness: 0.9, roughness: 0.25, side: THREE.DoubleSide })); crown.position.y = 2.75; head.add(crown);
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2, sp = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.2, 6), gold); sp.position.set(Math.cos(a) * 2.3, 3.9, Math.sin(a) * 2.3); head.add(sp); }
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42), M('#c0392b', { metalness: 0.3, roughness: 0.15, emissive: '#5a0a0a' })); gem.position.set(0, 2.75, -2.35); head.add(gem);
   } else if (role === 'caballero') {
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(2.85, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), M('#9aa0a6', { metalness: 0.9, roughness: 0.3 })); helm.position.y = 0.1; head.add(helm);
-    const nasal = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.2, 0.3), M('#9aa0a6', { metalness: 0.9, roughness: 0.3 })); nasal.position.set(0, 0.6, -2.85); head.add(nasal);
-    const plume = new THREE.Mesh(new THREE.ConeGeometry(0.6, 3.5, 8), tunic); plume.position.set(0, 3.6, 0.6); plume.rotation.x = 0.5; head.add(plume);
+    const steel = M('#a7adb3', { metalness: 0.9, roughness: 0.3 });
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(3.05, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.36), steel); helm.position.y = 0.15; head.add(helm);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.62, 0.22, 8, 28), steel); rim.rotation.x = Math.PI / 2; rim.position.y = 1.4; head.add(rim);
+    for (const sx of [-1, 1]) { const guard = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.6, 2.2), steel); guard.position.set(sx * 2.75, 0.2, 0.3); head.add(guard); }
+    const plume = new THREE.Mesh(new THREE.ConeGeometry(0.6, 3.6, 8), tunic); plume.position.set(0, 3.9, 0.7); plume.rotation.x = 0.5; head.add(plume);
   } else if (role === 'monje') {
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(3.2, 20, 14, Math.PI * 0.15, Math.PI * 1.7, 0, Math.PI * 0.75), M('#5a4a36', { roughness: 1, side: THREE.DoubleSide }));
-    hood.rotation.y = Math.PI; hood.position.set(0, 0.3, 0.4); head.add(hood);
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(3.35, 24, 16, -Math.PI * 0.2, Math.PI * 1.4, 0, Math.PI * 0.85), M('#6b5136', { roughness: 1, side: THREE.DoubleSide }));
+    hood.position.set(0, 0.2, 0.25); head.add(hood);
+    const rope = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.25, 6, 24), M('#c7b48a')); rope.rotation.x = Math.PI / 2; rope.scale.y = 0.8; rope.position.set(0, 0.6, 2.6); torso.add(rope);
   } else if (role === 'dama') {
-    const hen = new THREE.Mesh(new THREE.ConeGeometry(1.7, 8, 20), tunic); hen.position.set(0, 5.6, 0.8); hen.rotation.x = 0.35; head.add(hen);
-    const veil = new THREE.Mesh(new THREE.ConeGeometry(2.6, 7, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#f5efe2', transparent: true, opacity: 0.55, side: THREE.DoubleSide })); veil.position.set(0, 3, 2.2); veil.rotation.x = 0.7; head.add(veil);
-    const necklace = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.15, 6, 20), trim); necklace.rotation.x = Math.PI / 2 - 0.3; necklace.position.y = -2.8; head.add(necklace);
+    const hen = new THREE.Mesh(new THREE.ConeGeometry(1.7, 8, 20), tunic); hen.position.set(0, 5.4, 1.1); hen.rotation.x = 0.45; head.add(hen);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.22, 6, 24), gold); band.rotation.x = Math.PI / 2 - 0.3; band.position.set(0, 1.9, 0.3); head.add(band);
+    const veil = new THREE.Mesh(new THREE.ConeGeometry(2.6, 7, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#f5efe2', transparent: true, opacity: 0.5, side: THREE.DoubleSide })); veil.position.set(0, 3.2, 2.6); veil.rotation.x = 0.75; head.add(veil);
+    for (const sx of [-1, 1]) { const braid = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 3.2, 4, 8), hairMat); braid.position.set(sx * 2.4, -2, 0.6); head.add(braid); }
   } else {
-    const hat = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 1.6, 20), M(darker(color, -0.05))); hat.position.y = 2.6; hat.rotation.z = 0.15; head.add(hat);
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.3, 24), M(darker(color, -0.25))); brim.position.y = 1.9; brim.rotation.z = 0.15; head.add(brim);
-    const feather = new THREE.Mesh(new THREE.ConeGeometry(0.35, 4, 6), M('#f2efe6')); feather.position.set(2.2, 3.8, 0.8); feather.rotation.z = -0.8; head.add(feather);
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.1, 1.7, 20), M(darker(color, -0.05))); hat.position.y = 2.75; hat.rotation.z = 0.15; head.add(hat);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.3, 24), M(darker(color, -0.25))); brim.position.y = 2.05; brim.rotation.z = 0.15; head.add(brim);
+    const feather = new THREE.Mesh(new THREE.ConeGeometry(0.35, 4, 6), M('#f2efe6')); feather.position.set(2.2, 3.9, 0.8); feather.rotation.z = -0.8; head.add(feather);
   }
-  // brazos apoyados en la mesa
-  const arms = {};
+  // brazos articulados: hombrera, brazo (túnica), antebrazo (camisa), puño y mano
+  const arms = {}, rig = {};
   for (const side of [-1, 1]) {
-    const arm = new THREE.Group(); torso.add(arm);
-    const sh = new THREE.Vector3(side * 4.4, 8, 2.6), el = new THREE.Vector3(side * 5.2, 1.2, -0.2), wr = new THREE.Vector3(side * 3.2, 1.0, -5.8);
-    for (const [a, b, rad] of [[sh, el, 1.25], [el, wr, 1.1]]) {
-      const s = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.9, rad, 1, 10), tunic);
-      s.position.copy(a).add(b).multiplyScalar(0.5); s.scale.y = a.distanceTo(b); s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); arm.add(s);
-    }
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.25, 6, 16), trim); cuff.position.copy(wr); cuff.lookAt(el); arm.add(cuff);
-    const hand = buildHand(skin); hand.scale.setScalar(0.8); hand.position.set(side * 3.0, 0.4, -7.1); hand.rotation.y = Math.PI + side * 0.25; arm.add(hand);
-    arms[side] = arm;
+    const grp = new THREE.Group(); g.add(grp);
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(1.75, 14, 10), role === 'caballero' ? M('#a7adb3', { metalness: 0.9, roughness: 0.3 }) : dark); pad.scale.y = 0.85; grp.add(pad);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.3, 1, 12), tunic); grp.add(upper);
+    const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 8), under); grp.add(elbowBall);
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 1, 12), under); grp.add(fore);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.28, 6, 16), trim); grp.add(cuff);
+    const hand = buildHand(skin); hand.scale.setScalar(0.8); grp.add(hand);
+    shadowy(grp);
+    arms[side] = grp;
+    const rest = new THREE.Vector3(side * 3.2, 0.95, -7.7);
+    rig[side] = { side, grp, pad, upper, elbowBall, fore, cuff, hand, rest, T: rest.clone(), F: new THREE.Vector3(-side * 0.15, -0.2, -1).normalize(), elbow: new THREE.Vector3() };
   }
   shadowy(g);
-  // menos llamadas de dibujo: cada parte que se mueve queda como un puñado de mallas
-  mergeStatic(head);
-  mergeStatic(arms[1]);
-  mergeStatic(torso, [head, arms[1]]);
-  mergeStatic(g, [torso]);
-  return { group: g, torso, head, arms, skin, color, shoulderLocal: new THREE.Vector3(4.4, 8, 2.6) };
+  mergeStatic(head, []);
+  mergeStatic(torso, [headPivot]);
+  mergeStatic(g, [torso, arms[-1], arms[1]]);
+  return { group: g, torso, headPivot, head, face, arms, rig, skin, color, role, shoulderLocal: new THREE.Vector3(4.3, 8.6, 2.4) };
 }
 
 function nameSprite(name, color) {
@@ -335,8 +383,12 @@ function nameSprite(name, color) {
   return s;
 }
 
+const _tmp = new THREE.Vector3(), _tmp2 = new THREE.Vector3();
+const L1 = 6.2, L2 = 6.6;
+const IDLE = ['look', 'look', 'look', 'scratch', 'chin', 'drum', 'drum', 'wave', 'stretch'];
+
 export class Seats {
-  constructor(scene) { this.scene = scene; this.list = []; this.key = ''; this.cur = -1; this.viewer = -1; }
+  constructor(scene) { this.scene = scene; this.list = []; this.key = ''; }
   angle(i, n) { return (i / n) * Math.PI * 2; }
   setPlayers(players) {
     const key = players.map(p => p.name + p.color).join('|');
@@ -349,25 +401,117 @@ export class Seats {
       ch.group.userData.tag = 'personaje';
       ch.group.position.set(Math.sin(a) * SEAT_R.x, 0, Math.cos(a) * SEAT_R.z);
       ch.group.rotation.y = a;
-      const label = nameSprite(p.name, p.color); label.position.set(0, 20.5, 2.4); ch.group.add(label); ch.label = label;
+      const label = nameSprite(p.name, p.color); label.position.set(0, 23, 2.4); ch.group.add(label); ch.label = label;
       ch.phase = Math.random() * 6;
+      ch.act = null; ch.nextAct = 2 + Math.random() * 5; ch.nextBlink = 1 + Math.random() * 3; ch.blink = 0;
+      ch.yaw = 0; ch.pitch = 0; ch.tilt = 0; ch.look = new THREE.Vector2();
       onShadowLayer(ch.group);
       this.scene.add(ch.group);
       return ch;
     });
   }
   viewOffset(i, n, dist = 9.5, height = 8) { const a = this.angle(i, n); return new THREE.Vector3(Math.sin(a) * dist, height, Math.cos(a) * dist); }
-  shoulder(i) { const s = this.list[i]; s.group.updateMatrixWorld(true); return s.torso.localToWorld(s.shoulderLocal.clone()); }
-  restHand(i) { const s = this.list[i]; s.group.updateMatrixWorld(true); return s.group.localToWorld(new THREE.Vector3(3.0, 1.2, -7.3)); }
-  update(dt, time, camera, cur, viewer) {
+  shoulderL(ch, side) { return new THREE.Vector3(side * ch.shoulderLocal.x, ch.shoulderLocal.y, ch.shoulderLocal.z).applyEuler(ch.torso.rotation); }
+  shoulder(i) { const s = this.list[i]; s.group.updateMatrixWorld(true); return s.group.localToWorld(this.shoulderL(s, 1)); }
+  restHand(i) { const s = this.list[i]; s.group.updateMatrixWorld(true); return s.group.localToWorld(s.rig[1].rest.clone()); }
+  // reacción a un evento del juego (por ejemplo, sumar puntos)
+  react(i, kind) {
+    const s = this.list[i]; if (!s) return;
+    s.act = { kind, t: 0, dur: kind === 'cheer' ? 2.2 : 1.6, side: 1 };
+    this.list.forEach((o, j) => { if (j !== i && (!o.act || o.act.kind === 'look' || o.act.kind === 'drum')) o.act = { kind: 'look', t: 0, dur: 2, at: j, target: i }; });
+  }
+  // dónde está otra persona (o el tablero), en coordenadas locales de este personaje
+  localYawPitch(ch, worldPos) {
+    const p = ch.group.worldToLocal(worldPos.clone());
+    const hp = new THREE.Vector3(0, 14, 2.4);
+    const d = p.sub(hp);
+    return [Math.atan2(-d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z))];
+  }
+  update(dt, time, camera, cur, viewer, boardPos) {
+    const k = Math.min(1, dt * 6);
     this.list.forEach((s, i) => {
       const active = i === cur;
+      // elegir un gesto de vez en cuando
+      s.nextAct -= dt;
+      if (!s.act && s.nextAct <= 0) {
+        const kind = active ? (Math.random() < 0.5 ? 'chin' : 'look') : IDLE[Math.floor(Math.random() * IDLE.length)];
+        const target = kind === 'look' ? (Math.random() < 0.4 ? -1 : Math.floor(Math.random() * this.list.length)) : 0;
+        s.act = { kind, t: 0, dur: { look: 2.4, scratch: 2.4, chin: 3.2, drum: 2.2, wave: 1.8, stretch: 2.4 }[kind], side: Math.random() < 0.5 ? -1 : 1, target: target === i ? -1 : target };
+        s.nextAct = 4 + Math.random() * 7;
+      }
+      const act = s.act;
+      let u = 0;
+      if (act) { act.t += dt; u = Math.min(1, act.t / act.dur); if (u >= 1) s.act = null; }
+      const env = act ? Math.min(1, Math.min(u, 1 - u) * 6) : 0; // entra y sale suave
+      // torso: respira y se inclina si es su turno
       s.torso.rotation.x += ((active ? -0.12 : 0) - s.torso.rotation.x) * Math.min(1, dt * 3);
       s.torso.scale.y = 1 + Math.sin(time * 1.6 + s.phase) * 0.008;
-      s.head.rotation.y = Math.sin(time * 0.4 + s.phase) * 0.25;
-      s.head.rotation.x = active ? 0.25 : Math.sin(time * 0.3 + s.phase) * 0.05;
+      // cabeza
+      let yaw = Math.sin(time * 0.35 + s.phase) * 0.12, pitch = active ? 0.3 : Math.sin(time * 0.3 + s.phase) * 0.05, tilt = 0;
+      let mood = 'calm';
+      if (act) {
+        if (act.kind === 'look') {
+          const tgt = act.target >= 0 && this.list[act.target] ? this.list[act.target].group.localToWorld(new THREE.Vector3(0, 14, 2.4)) : boardPos;
+          const [y, p] = this.localYawPitch(s, tgt);
+          yaw += (Math.max(-1.1, Math.min(1.1, y)) - yaw) * env; pitch += (-p * 0.8 - pitch) * env;
+          mood = act.target >= 0 ? 'curious' : 'calm';
+        } else if (act.kind === 'scratch') { tilt = -act.side * 0.25 * env; pitch -= 0.1 * env; mood = 'puzzled'; }
+        else if (act.kind === 'chin') { pitch += 0.2 * env; tilt = act.side * 0.1 * env; mood = 'think'; }
+        else if (act.kind === 'wave') { mood = 'happy'; yaw += Math.sin(time * 2) * 0.1; }
+        else if (act.kind === 'stretch') { pitch -= 0.35 * env; mood = 'yawn'; }
+        else if (act.kind === 'cheer') { pitch -= 0.25 * env + Math.sin(time * 12) * 0.05 * env; mood = 'laugh'; }
+        else if (act.kind === 'sad') { pitch += 0.3 * env; mood = 'sad'; }
+      }
+      s.yaw += (yaw - s.yaw) * k; s.pitch += (pitch - s.pitch) * k; s.tilt += (tilt - s.tilt) * k;
+      s.headPivot.rotation.set(s.pitch, s.yaw, s.tilt, 'YXZ');
+      // ojos: miran hacia donde gira la cabeza y parpadean
+      s.nextBlink -= dt;
+      if (s.nextBlink <= 0) { s.blink = 0.14; s.nextBlink = 2 + Math.random() * 4; }
+      s.blink = Math.max(0, s.blink - dt);
+      const lid = s.blink > 0 ? 0.1 : mood === 'think' ? 0.7 : mood === 'laugh' ? 0.45 : 1;
+      s.look.x += (Math.max(-0.16, Math.min(0.16, (yaw - s.yaw) * 0.6 + (act?.kind === 'look' ? -Math.sign(s.yaw) * 0.05 : 0))) - s.look.x) * k;
+      for (const e of s.face.eyes) e.scale.y += (lid - e.scale.y) * Math.min(1, dt * 25);
+      for (const p of s.face.pupils) { p.position.x = s.look.x; p.position.y = mood === 'think' ? 0.12 : mood === 'sad' ? -0.08 : 0; }
+      // cejas y boca según el ánimo
+      const browY = { curious: 0.3, puzzled: 0.2, think: -0.1, laugh: 0.25, yawn: 0.25, sad: 0, happy: 0.15, calm: 0 }[mood];
+      const browR = { puzzled: 0.25, think: -0.18, sad: 0.3, curious: 0, laugh: 0, yawn: 0, happy: 0, calm: 0 }[mood];
+      s.face.brows.forEach((b, j) => { const sx = j ? 1 : -1; b.position.y += (1.35 + browY - b.position.y) * k; b.rotation.z += (sx * browR - b.rotation.z) * k; });
+      const openMouth = mood === 'laugh' || mood === 'yawn';
+      s.face.open.visible = openMouth; s.face.smile.visible = !openMouth;
+      s.face.open.scale.y = mood === 'yawn' ? 1.1 + Math.sin(time * 3) * 0.1 : 0.75 + Math.abs(Math.sin(time * 14)) * 0.25;
+      s.face.smile.rotation.z = mood === 'sad' ? 0 : Math.PI;
+      s.face.smile.position.y = mood === 'sad' ? -0.3 : 0;
+      s.face.smile.scale.x = mood === 'think' ? 0.6 : 1;
+      // brazos: cada mano tiene un objetivo según el gesto; el codo lo resuelve la IK
+      s.group.updateMatrixWorld(true);
+      const headL = s.group.worldToLocal(s.head.getWorldPosition(_tmp2).clone());
+      for (const side of [-1, 1]) {
+        const R = s.rig[side];
+        if (!R.grp.visible) continue; // la mano derecha está llevando una ficha
+        const S = this.shoulderL(s, side);
+        let T = R.rest.clone(), F = new THREE.Vector3(-side * 0.15, -0.2, -1);
+        const mine = act && (act.side === side || act.kind === 'stretch' || act.kind === 'cheer');
+        if (act && mine) {
+          if (act.kind === 'scratch') { T = headL.clone().add(new THREE.Vector3(side * 2.5 + Math.sin(time * 16) * 0.25, 2.3 + Math.cos(time * 16) * 0.25, 0.4)); F.set(-side * 0.7, 0.6, -0.1); }
+          else if (act.kind === 'chin') { T = headL.clone().add(new THREE.Vector3(side * 0.5, -3.4, -2.6)); F.set(-side * 0.25, 0.8, -0.35); }
+          else if (act.kind === 'wave') { T = S.clone().add(new THREE.Vector3(side * (3 + Math.sin(time * 9) * 1.2), 7.5, -2.5)); F.set(side * 0.1, 1, -0.25); }
+          else if (act.kind === 'stretch' || act.kind === 'cheer') { const b = act.kind === 'cheer' ? Math.abs(Math.sin(time * 9)) * 1.2 : 0; T = S.clone().add(new THREE.Vector3(side * 2.2, 10.5 + b, act.kind === 'cheer' ? -1.5 : 0.5)); F.set(side * 0.1, 1, 0); }
+          else if (act.kind === 'drum') { T.y += Math.max(0, Math.sin(time * 15 + side)) * 0.45; T.z -= 0.3; }
+          T.lerp(R.rest, 1 - env);
+        }
+        R.T.lerp(T, k); R.F.lerp(F.normalize(), k);
+        const W = solveArm(S, R.T, L1, L2, new THREE.Vector3(side * 1, -0.5, 0.7), R.elbow);
+        R.pad.position.copy(S);
+        segment(R.upper, S, R.elbow); R.elbowBall.position.copy(R.elbow);
+        segment(R.fore, R.elbow, W);
+        R.cuff.position.copy(W); R.cuff.lookAt(s.group.localToWorld(R.elbow.clone()));
+        R.hand.position.copy(W).addScaledVector(W.clone().sub(R.elbow).normalize(), 0.6);
+        // lookAt trabaja en coordenadas del mundo
+        if (Math.abs(R.F.y) > 0.8) R.hand.up.copy(s.group.localToWorld(new THREE.Vector3(0, 0, -1))).sub(s.group.position).normalize();
+        else R.hand.up.set(0, 1, 0);
+        R.hand.lookAt(s.group.localToWorld(_tmp.copy(R.hand.position).add(R.F)));
+      }
       s.label.material.opacity = active ? 1 : 0.55;
-      // tu propio personaje se oculta cuando la cámara está cerca para no tapar el tablero
       if (i === viewer) {
         const d = Math.hypot(camera.position.x - s.group.position.x, camera.position.z - s.group.position.z);
         s.group.visible = d > 26 || camera.position.y > 40;
