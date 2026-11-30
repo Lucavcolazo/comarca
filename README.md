@@ -35,6 +35,7 @@ Todas las fichas, con qué tienen y cómo puntúan, están en la galería: agreg
 
 - **Música y efectos:** el botón de parlante (arriba en la partida, y arriba a la izquierda en la pantalla de inicio) prende o apaga la música y los efectos, cada uno con su volumen. Al empezar una partida una voz dice "Bienvenido a la comarca" (usa el volumen de los efectos).
 - **Pausa:** con reloj por turno, quien lleva la partida puede pausar con ⏸ o la tecla **P**. Mientras está en pausa el reloj se congela y no se puede jugar.
+- **Tablero siempre centrado:** el mapa se corre solo para quedar en el medio de la mesa aunque crezca para un lado, y si ya no entra se achica de a poco para que nunca se salga.
 - **Flechitas:** sobre cada figura puesta flota una flechita del color de su jugador (se ve a través de las casas). Se prenden y apagan con el botón ▼ de arriba o la tecla **F**.
 - **Reloj de partida:** arriba se ve cuánto lleva la partida (sin contar las pausas), y al final cuánto duró.
 - **Dragón con su propio reloj:** con reloj por turno, mover el dragón no gasta el tiempo de quien puso la ficha. Cada paso le da 20 s a quien lo mueve (si se le acaba, el dragón da un paso al azar) y al terminar, quien jugó la ficha recupera el tiempo que le quedaba.

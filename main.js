@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as R from './rules.js?v=11';
-import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=8';
+import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from './hall.js?v=8';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -47,7 +47,42 @@ controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 // el tablero vive en su propio grupo, agrandado respecto de la mesa: 1 unidad = 1 ficha adentro del grupo
 const BS = 1.6;
 const board = new THREE.Group(); board.scale.setScalar(BS); scene.add(board);
-const toWorld = v => v.multiplyScalar(BS); // posición del tablero → mundo (el grupo está en el origen)
+// El tablero se corre (y si hace falta se achica) para quedar siempre centrado sobre la mesa.
+const toWorld = v => v.multiplyScalar(board.scale.x).add(board.position); // posición del tablero → mundo
+const toBoard = v => v.sub(board.position).divideScalar(board.scale.x);   // mundo → posición del tablero
+const boardGoal = { s: BS, x: 0, z: 0 };
+/** Calcula dónde tiene que quedar el tablero: el centro del mapa en el centro de la mesa, y entero adentro del óvalo. */
+function fitBoard(instant) {
+  const ts = Object.values(state.board); if (!ts.length) return;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const t of ts) { x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); z0 = Math.min(z0, t.y); z1 = Math.max(z1, t.y); }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  // lugar libre en la mesa (dejando borde para las velas y los lugares donde se puede poner la próxima ficha)
+  const ax = TABLE_R.x - 3, az = TABLE_R.z - 3, pad = 1.5;
+  let need = 0;
+  for (const t of ts) {
+    const dx = Math.abs(t.x - cx) + pad, dz = Math.abs(t.y - cz) + pad;
+    need = Math.max(need, Math.hypot(dx / ax, dz / az));
+  }
+  const sc = Math.min(BS, 1 / need);
+  Object.assign(boardGoal, { s: sc, x: -cx * sc, z: -cz * sc });
+  if (instant) { board.scale.setScalar(sc); board.position.set(boardGoal.x, 0, boardGoal.z); }
+}
+const _bt = new THREE.Vector3();
+/** Acerca el tablero a su lugar de a poco; la cámara se mueve con él para que la vista no salte. */
+function slideBoard(dt) {
+  const k = Math.min(1, dt * 3), s0 = board.scale.x;
+  if (Math.abs(s0 - boardGoal.s) < 1e-4 && Math.abs(board.position.x - boardGoal.x) < 1e-3 && Math.abs(board.position.z - boardGoal.z) < 1e-3) return;
+  toBoard(_bt.copy(controls.target));
+  const off = camera.position.clone().sub(controls.target);
+  board.scale.setScalar(s0 + (boardGoal.s - s0) * k);
+  board.position.x += (boardGoal.x - board.position.x) * k;
+  board.position.z += (boardGoal.z - board.position.z) * k;
+  const nt = toWorld(_bt);
+  if (camFly) { camFly.t1.add(nt.clone().sub(controls.target)); }
+  if (camGoal) camGoal.add(nt.clone().sub(controls.target));
+  controls.target.copy(nt); camera.position.copy(nt).add(off.multiplyScalar(board.scale.x / s0));
+}
 scene.add(new THREE.HemisphereLight(0xffe6c4, 0x2a1c10, 0.45));
 // luz de entorno (IBL) suave: da reflejos al oro, metal y copas sin iluminar de más
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.13; pm.dispose(); }
@@ -933,7 +968,7 @@ function pinArrow(color) {
 }
 const _camB = new THREE.Vector3();
 function animArrows(time) {
-  _camB.copy(camera.position).divideScalar(BS);
+  toBoard(_camB.copy(camera.position));
   for (const id in meepleObjs) {
     const g = meepleObjs[id], ar = g.userData.arrow; if (!ar) continue;
     ar.visible = showArrows; if (!showArrows) continue;
@@ -1053,7 +1088,7 @@ function sync(animate = true) {
       hands.carry(placer, g, toWorld(g.position.clone()), 'tile', () => sfx.place());
     }
   }
-  if (changed) { if (animate && hands.busy('tile')) pendingProps = true; else rebuildProps(); }
+  if (changed) { if (animate && hands.busy('tile')) pendingProps = true; else rebuildProps(); fitBoard(!animate); }
 
   const ids = new Set(state.meeples.map(m => m.id));
   for (const id in meepleObjs) if (!ids.has(+id)) { board.remove(meepleObjs[id]); delete meepleObjs[id]; }
@@ -1407,7 +1442,7 @@ canvas.addEventListener('pointermove', e => {
   if (!state) return;
   setPtr(e);
   const p = new THREE.Vector3();
-  if (ray.ray.intersectPlane(ground, p)) { p.divideScalar(BS);
+  if (ray.ray.intersectPlane(ground, p)) { toBoard(p);
     const h = { x: Math.round(p.x), y: Math.round(p.z) };
     if (!hover || hover.x !== h.x || hover.y !== h.y) { hover = h; updateGhost(); }
   }
@@ -1447,7 +1482,7 @@ canvas.addEventListener('pointerup', e => {
   setPtr(e);
   if (state.phase === 'place' && touch && canAct()) {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
     const x = Math.round(p.x), y = Math.round(p.z), L = legal.get(R.key(x, y));
     if (!L) return setPending(null);
     if (pending && pending.x === x && pending.y === y) { $('#tbOk').click(); return; }
@@ -1457,14 +1492,14 @@ canvas.addEventListener('pointerup', e => {
   }
   if (state.phase === 'gold') {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
     const x = Math.round(p.x), y = Math.round(p.z);
     if (R.goldTargets(state).some(q => q.x === x && q.y === y)) dispatch({ type: 'gold', x, y });
     return;
   }
   if (state.phase === 'dragon' || (state.phase === 'place' && abbeyMode)) {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
     const x = Math.round(p.x), y = Math.round(p.z);
     if (state.phase === 'dragon') { if (R.dragonMoves(state).some(q => q.x === x && q.y === y)) dispatch({ type: 'dragon', x, y }); }
     else if (R.abbeySpots(state).some(q => q.x === x && q.y === y)) { abbeyMode = false; dispatch({ type: 'abbeyTile', x, y }); }
@@ -1472,7 +1507,7 @@ canvas.addEventListener('pointerup', e => {
   }
   if (state.phase === 'place') {
     const p = new THREE.Vector3();
-    if (!ray.ray.intersectPlane(ground, p)) return; p.divideScalar(BS);
+    if (!ray.ray.intersectPlane(ground, p)) return; toBoard(p);
     const x = Math.round(p.x), y = Math.round(p.z), L = legal.get(R.key(x, y));
     hover = { x, y };
     if (!L) return;
@@ -1530,7 +1565,7 @@ function viewBoard() {
   if (!state) return;
   const tgt = boardCenter(), seat = Math.max(0, viewerSeat());
   const ks = Object.values(state.board);
-  const span = BS * Math.max(4, ...ks.map(t => Math.hypot(t.x * BS - tgt.x, t.y * BS - tgt.z) / BS));
+  const S = board.scale.x, span = S * Math.max(4, ...ks.map(t => toWorld(new THREE.Vector3(t.x, 0, t.y)).distanceTo(tgt) / S));
   const off = seats.viewOffset(seat, state.players.length, 3 + span * 0.6, 5 + span * 1.05);
   flyTo(tgt.clone().add(off), tgt);
 }
@@ -2765,6 +2800,7 @@ renderer.setAnimationLoop(() => {
     if (Math.abs(zoomGoal - nd) < 0.01) zoomGoal = null;
   }
   moveWASD(dt);
+  slideBoard(dt);
   controls.update();
   updateLife(dt, time);
   animGoods(time);
