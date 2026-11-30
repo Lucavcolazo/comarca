@@ -1068,6 +1068,18 @@ $('#btnHelp').onclick = () => { buildRules(); $('#help').hidden = false; };
 // ============ online: salas con código (PeerJS, sin servidor propio) ============
 const net = { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false };
 const PEER_PREFIX = 'comarca-sala-';
+// Relay (TURN) para cuando dos casas no logran conectarse directo (routers con NAT estricto).
+// Metered: pegá acá el link de credenciales de tu app, p. ej.
+// 'https://TUAPP.metered.live/api/v1/turn/credentials?apiKey=TU_CLAVE'
+const TURN_URL = '';
+let turnCache = null;
+async function peerOptions() {
+  const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+  if (TURN_URL) {
+    try { turnCache ??= await (await fetch(TURN_URL)).json(); iceServers.push(...turnCache); } catch { turnCache = null; }
+  }
+  return { config: { iceServers } };
+}
 const netMsg = t => ($('#netMsg').textContent = t || '');
 function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from({ length: 5 }, () => A[Math.floor(Math.random() * A.length)]).join(''); }
 function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
@@ -1089,13 +1101,15 @@ function renderRoom() {
   $('#roomWait').hidden = net.mode !== 'client';
 }
 
-function createRoom() {
+async function createRoom() {
   if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS). Revisá tu conexión.');
   const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
   netMsg('Creando sala…');
   net.mode = 'host'; net.code = genCode(); net.seat = 0;
   net.lobby = [{ name, color: PALETTE[0], id: 'host', online: true }];
-  const peer = (net.peer = new Peer(PEER_PREFIX + net.code));
+  const opts = await peerOptions();
+  if (net.mode !== 'host') return;
+  const peer = (net.peer = new Peer(PEER_PREFIX + net.code, opts));
   peer.on('open', () => { peer.wasOpen = true; netMsg(location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'Ojo: el juego está en localhost. Para que tus amigos entren, el juego tiene que estar publicado en una dirección pública.' : ''); renderSetup(); });
   peer.on('error', e => {
     if (e.type === 'unavailable-id' && !peer.wasOpen) { peer.destroy(); net.mode = null; return createRoom(); }
@@ -1170,14 +1184,16 @@ function hostStart() {
   begin(R.newGame({ players: net.lobby, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, exp, size: setupSize }));
   broadcastState();
 }
-function joinRoom(codeArg) {
+async function joinRoom(codeArg) {
   if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS). Revisá tu conexión.');
   const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
   const code = (codeArg || $('#joinCode').value).trim().toUpperCase();
   if (code.length !== 5) return netMsg('El código tiene 5 letras.');
   netMsg('Conectando…');
   net.mode = 'client'; net.code = code; net.lobby = [];
-  const peer = (net.peer = new Peer());
+  const opts = await peerOptions();
+  if (net.mode !== 'client' || net.code !== code) return;
+  const peer = (net.peer = new Peer(opts));
   const giveUp = setTimeout(() => {
     if (net.peer !== peer || net.lobby.length) return;
     netMsg('No se pudo entrar a la sala. Pedile a quien la creó que vuelva a la pestaña del juego y probá de nuevo. Si sigue sin andar, puede ser tu red (datos móviles o wifi con restricciones).');
