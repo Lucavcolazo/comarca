@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=11';
+import * as R from './rules.js?v=12';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from './hall.js?v=8';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1641,7 +1641,7 @@ const PIG_SVG = c => `<svg viewBox="0 0 100 70" width="26" height="20"><ellipse 
 const kindSVG = (c, k, size = 22) => EXTRA_SVG[k] ? EXTRA_SVG[k](c) : k === 'pig' ? PIG_SVG(c)
   : `<svg viewBox="-4 -2 108 104" width="${k === 'big' ? size * 1.35 : size}" height="${k === 'big' ? size * 1.35 : size}"${k === 'builder' ? ' style="transform:scaleX(.8)"' : ''}><path d="${KIND_PATH[k] || MEEPLE_D2}" fill="${c}" stroke="#0006" stroke-width="3"/></svg>`;
 const pickSVG = (c, big) => kindSVG(c, big ? 'big' : 'normal');
-const KIND_NOTE = { normal: P => `te quedan ${P.meeples}`, big: () => 'cuenta como dos', abbot: () => 'monasterio o jardín', mayor: () => 'vale por los escudos', wagon: () => 'se muda al puntuar', builder: () => 'te da turno doble', pig: () => 'granjero cobra 4', barn: () => 'cobra los campos', princess: () => 'echa a un caballero', fairy: () => 'junto a una figura tuya' };
+const KIND_NOTE = { normal: P => `te quedan ${P.meeples}`, big: () => 'cuenta como dos', abbot: () => 'monasterio o jardín', mayor: () => 'vale por los escudos', wagon: () => 'se muda al puntuar', builder: () => 'te da turno doble', pig: () => 'tu granjero cobra 4 por ciudad', barn: () => 'cobra los campos', princess: () => 'echa a un caballero', fairy: () => 'junto a una figura tuya' };
 function renderExtra() {
   const el = $('#extraAct'), P = state.players[R.actor(state)];
   let h = '';
@@ -1671,9 +1671,48 @@ function renderPick() {
   renderExtra();
   if (state.phase !== 'meeple' || !canAct()) { el.innerHTML = ''; return; }
   const P0 = state.players[state.cur], ks = availKinds(), sel = selKind(), ab = R.myAbbot(state);
-  el.innerHTML = ks.map(k => `<button data-kind="${k}" class="${k === sel ? 'on' : ''}">${kindSVG(P0.color, k)}<span>${KIND_NAME[k]}<small>${KIND_NOTE[k](P0)}</small></span></button>`).join('') +
+  el.innerHTML = ks.map(k => `<button data-kind="${k}" class="${k === sel ? 'on' : ''}${(k === 'pig' || k === 'builder') && k !== sel ? ' glow' : ''}">${kindSVG(P0.color, k)}<span>${KIND_NAME[k]}<small>${KIND_NOTE[k](P0)}</small></span></button>`).join('') +
+    (ks.includes('pig') && sel !== 'pig' ? '<div class="pickHint">🐷 <b>Podés poner el cerdo</b> en el campo donde ya tenés granjero: al final cobrás 4 por cada ciudad en vez de 3.</div>' : '') +
+    (ks.includes('builder') && sel !== 'builder' ? '<div class="pickHint">🔨 <b>Podés poner el constructor</b> donde ya tenés un seguidor: cada vez que agrandes esa construcción jugás otra ficha.</div>' : '') +
     (ab ? `<button data-abbot="1" class="abbotBtn">${kindSVG(P0.color, 'abbot')}<span>Retirar el abad<small>cobrás ${R.abbotValue(state)} y termina el turno</small></span></button>` : '');
 }
+
+// ============ explicaciones de la tarjeta de cada jugador (al pasar el mouse o tocar) ============
+const FIG_TIP = {
+  big: 'Seguidor grande: vale por dos al ver quién tiene mayoría en una construcción.',
+  abbot: 'Abad: va en un monasterio o un jardín. En tu turno, en vez de poner figura, lo podés retirar y cobrar lo que vale en ese momento.',
+  mayor: 'Alcalde: va en una ciudad y su fuerza es la cantidad de escudos de esa ciudad (con 0 escudos no pesa).',
+  wagon: 'Carreta: va en un camino, ciudad o monasterio. Cuando esa construcción puntúa, se puede mudar a otra sin terminar que esté conectada.',
+  builder: 'Constructor: se pone en un camino o ciudad donde ya tenés un seguidor. Cada vez que agrandás esa construcción, jugás otra ficha (turno doble).',
+  pig: 'Cerdo: se pone en un campo donde ya tenés un granjero. Si al final ganás ese campo, cobrás 4 por cada ciudad terminada en vez de 3.',
+  barn: 'Granero: va en un campo de la ficha que ponés. Al final cobra los campos que toca, aunque otros tengan granjeros.',
+};
+const ROLE_TIP = {
+  Caballero: 'Caballeros: seguidores en ciudades. Al cerrarse la ciudad cobran 2 por ficha y por escudo.',
+  Ladrón: 'Ladrones: seguidores en caminos. Al cerrarse el camino cobran 1 por ficha.',
+  Monje: 'Monjes: seguidores en monasterios. Cobran 9 cuando el monasterio queda rodeado de 8 fichas.',
+  Granjero: 'Granjeros: seguidores acostados en campos. No vuelven hasta el final: ahí cobran 3 por cada ciudad terminada que toca su campo.',
+  Abad: 'Abad en el tablero, en un monasterio o jardín.',
+  Constructor: 'Constructor en el tablero: si agrandás su construcción, jugás otra ficha.',
+  Cerdo: 'Cerdo en el tablero: tu granjero de ese campo cobra 4 por ciudad en vez de 3.',
+  Alcalde: 'Alcalde en el tablero: pesa tanto como los escudos de su ciudad.',
+  Carreta: 'Carreta en el tablero: al puntuar se muda a otra construcción conectada.',
+  Granero: 'Granero en el tablero: cobra los campos al final.',
+};
+const tipEl = document.createElement('div'); tipEl.id = 'tip'; tipEl.hidden = true; document.body.appendChild(tipEl);
+let tipFor = null;
+function showTip(el) {
+  tipFor = el; tipEl.innerHTML = el.dataset.tip; tipEl.hidden = false;
+  const r = el.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  let x = r.left + r.width / 2 - w / 2, y = r.top - h - 8;
+  if (y < 6) y = r.bottom + 8;
+  tipEl.style.left = Math.max(6, Math.min(innerWidth - w - 6, x)) + 'px'; tipEl.style.top = y + 'px';
+}
+function hideTip() { tipFor = null; tipEl.hidden = true; }
+document.addEventListener('pointerover', e => { if (e.pointerType === 'touch') return; const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else if (tipFor) hideTip(); });
+document.addEventListener('click', e => { const el = e.target.closest?.('[data-tip]'); if (el && el !== tipFor) showTip(el); else hideTip(); });
+setInterval(() => { if (tipFor && !tipFor.isConnected) { const k = tipFor.dataset.key, el = k && document.querySelector(`[data-key="${k}"]`); if (el) showTip(el); else hideTip(); } }, 300);
+const tipAttr = (key, html) => `data-key="${key}" data-tip="${String(html).replace(/"/g, '&quot;')}"`;
 // seguidores de cada jugador: los que tiene en la mano (llenos) y los que están en el tablero (huecos), y qué rol cumple cada uno
 const ROLE_PL = { Ladrón: 'ladrones', Caballero: 'caballeros', Monje: 'monjes', Granjero: 'granjeros', Abad: 'abades', Constructor: 'constructores', Cerdo: 'cerdos', Alcalde: 'alcaldes', Carreta: 'carretas', Granero: 'graneros' };
 const meepleIcon = (c, { off = false, size = 15, lying = false } = {}) =>
@@ -1681,19 +1720,19 @@ const meepleIcon = (c, { off = false, size = 15, lying = false } = {}) =>
 function followersHTML(p, i) {
   const onBoard = state.meeples.filter(m => m.pl === i), kindOf = m => m.kind || (m.big ? 'big' : 'normal');
   const used = onBoard.filter(m => kindOf(m) === 'normal').length;
-  const hand = Array.from({ length: 7 }, (_, k) => meepleIcon(p.color, { off: k >= 7 - used })).join('');
+  const hand = `<span class="hand7" ${tipAttr(`h${i}`, `<b>Seguidores</b>: los llenos los tenés en la mano, los huecos están puestos en el tablero. Quedan ${7 - used} de 7.`)}>${Array.from({ length: 7 }, (_, k) => meepleIcon(p.color, { off: k >= 7 - used })).join('')}</span>`;
   const extra = [['big', 'Seguidor grande', 21], ['abbot', 'Abad', 17], ['mayor', 'Alcalde', 15], ['wagon', 'Carreta', 15], ['builder', 'Constructor', 15], ['pig', 'Cerdo', 15], ['barn', 'Granero', 15]]
     .filter(([k]) => (p[k === 'big' ? 'big' : k] || 0) + onBoard.filter(m => kindOf(m) === k).length > 0)
-    .map(([k, t, sz]) => `<span class="bigp${p[k] > 0 ? '' : ' offk'}" title="${t}${p[k] > 0 ? '' : ' (en el tablero)'}">${k === 'big' ? meepleIcon(p.color, { off: p.big <= 0, size: sz }) : kindSVG(p.color, k, sz)}</span>`).join('');
+    .map(([k, t, sz]) => `<span class="bigp${p[k] > 0 ? '' : ' offk'}" ${tipAttr(`f${i}${k}`, `${FIG_TIP[k].replace(/^([^:]+):/, '<b>$1</b>:')}<br><i>${p[k] > 0 ? 'La tenés en la mano.' : 'Está puesta en el tablero.'}</i>`)}>${k === 'big' ? meepleIcon(p.color, { off: p.big <= 0, size: sz }) : kindSVG(p.color, k, sz)}</span>`).join('');
   const roles = {};
   for (const m of onBoard) {
     const k = kindOf(m), tl = state.board[R.key(m.x, m.y)];
     const r = { abbot: 'Abad', builder: 'Constructor', pig: 'Cerdo', mayor: 'Alcalde', wagon: 'Carreta', barn: 'Granero' }[k] || ROLE[R.DEFS[tl.id].feats[m.li].t];
     if (r) roles[r] = (roles[r] || 0) + 1;
   }
-  const chips = Object.entries(roles).map(([r, n]) => `<span class="rc">${r === 'Cerdo' ? '' : meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] || r.toLowerCase() : r.toLowerCase()}</span>`).join('');
-  const mini = (p.goldBars ? `<span class="rc" title="Lingotes de oro">🪙 ${p.goldBars}</span>` : '') + (p.robTarget >= 0 ? `<span class="rc" title="Su ladrón está sobre ${esc(state.players[p.robTarget].name)}">🗡 sobre ${esc(state.players[p.robTarget].name)}</span>` : '') + (state.opts.exp?.includes('messages') && p.track ? `<span class="rc" title="Las dos figuras en el marcador">✉ ${p.track[0]} · ${p.track[1]}</span>` : '');
-  const crowns = mini + (state.king?.pl === i ? '<span class="rc crown">👑 Rey</span>' : '') + (state.robber?.pl === i ? '<span class="rc crown">🗡 Ladrón</span>' : '') + (p.abbeyTile > 0 ? '<span class="rc">⛪ abadía</span>' : '');
+  const chips = Object.entries(roles).map(([r, n]) => `<span class="rc" ${tipAttr(`r${i}${r}`, ROLE_TIP[r] || r)}>${r === 'Cerdo' ? '' : meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] || r.toLowerCase() : r.toLowerCase()}</span>`).join('');
+  const mini = (p.goldBars ? `<span class="rc" ${tipAttr(`g${i}`, `<b>Lingotes de oro</b>: al final valen 1 punto cada uno si tenés 1 a 3, 2 si tenés 4 a 6, 3 si tenés 7 a 9 y 4 si tenés 10 o más.`)}>🪙 ${p.goldBars}</span>` : '') + (p.robTarget >= 0 ? `<span class="rc" ${tipAttr(`t${i}`, `<b>Ladrón</b> (mini-expansión): está sobre ${esc(state.players[p.robTarget].name)}. La próxima vez que ese jugador cobre, se lleva la mitad. Si sigue ahí al final, +3.`)}>🗡 sobre ${esc(state.players[p.robTarget].name)}</span>` : '') + (state.opts.exp?.includes('messages') && p.track ? `<span class="rc" ${tipAttr(`m${i}`, '<b>Mensajes</b>: dónde están tus dos figuras en el marcador. Si en tu turno una cae en un múltiplo de 5, sacás un mensaje.')}>✉ ${p.track[0]} · ${p.track[1]}</span>` : '');
+  const crowns = mini + (state.king?.pl === i ? `<span class="rc crown" ${tipAttr(`k${i}`, `<b>Rey</b> (premio): lo tiene quien cerró la ciudad más grande hasta ahora (${state.king.size} fichas). Al final suma 1 por cada ciudad terminada del tablero. Lo pierde si alguien cierra una más grande.`)}>👑 Rey</span>` : '') + (state.robber?.pl === i ? `<span class="rc crown" ${tipAttr(`b${i}`, `<b>Barón ladrón</b> (premio): lo tiene quien cerró el camino más largo hasta ahora (${state.robber.size} fichas). Al final suma 1 por cada camino terminado del tablero. Lo pierde si alguien cierra uno más largo.`)}>🛣 Barón ladrón</span>` : '') + (p.abbeyTile > 0 ? `<span class="rc" ${tipAttr(`a${i}`, '<b>Abadía</b>: tenés tu ficha de abadía sin jugar. En tu turno, en vez de la ficha que te tocó, podés ponerla en un hueco rodeado de fichas (botón "Poner tu abadía").')}>⛪ abadía</span>` : '');
   return `<div class="pw"><span class="hand">${hand}${extra}</span><span class="cnt">${p.meeples}/7</span></div>${chips || crowns ? `<div class="roles">${crowns}${chips}</div>` : ''}`;
 }
 function updateHUD() {
@@ -1703,7 +1742,7 @@ function updateHUD() {
     <div class="pl ${i === state.cur && state.phase !== 'over' ? 'on' : ''}" style="--pc:${p.color}">
       <div class="pl-top ${net.mode && net.lobby[i] && net.lobby[i].online === false ? 'off-line' : ''}"><span class="dot"></span><span class="nm">${esc(p.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="sc">${p.score}</span></div>
       ${followersHTML(p, i)}
-      ${state.opts.exp?.includes('traders') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" title="${k}">${k} ${p.goods[k] || 0}</span>`).join('')}</div>` : ''}
+      ${state.opts.exp?.includes('traders') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" ${tipAttr(`d${i}${k}`, `<b>${k[0].toUpperCase() + k.slice(1)}</b>: te la llevás al cerrar una ciudad que la tiene. Al final, quien tenga más de cada mercancía suma +10.`)}>${k} ${p.goods[k] || 0}</span>`).join('')}</div>` : ''}
     </div>`).join('');
   updateTrack();
   const P0 = state.players[state.cur];
@@ -2072,7 +2111,7 @@ function buildRules() {
     ['Música', null,
       '<p id="musicCredits">Temas con licencias libres, descargados de chosic.com (lista armada por Patoje para su juego Agartha):</p><ul class="credits">' + TRACKS.map(t => `<li><b>${t.title}</b> · ${t.author} <small>(${t.license})</small></li>`).join('') + '</ul><p><small>Licencias: <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a></small></p>'],
     ['Rey y Ladrón', ruleCanvas(3, 1, [{ id: 'K1', x: 0, y: 0 }, { id: 'K5', x: 1, y: 0 }, { id: 'K3', x: 2, y: 0 }]),
-      '<p>Quien cierra la <b>ciudad más grande</b> hasta el momento se queda con el <b>Rey</b>; quien cierra el <b>camino más largo</b>, con el <b>Ladrón</b>. Pasan de mano cuando alguien cierra uno más grande.</p><p>Al final, el Rey suma 1 por cada ciudad terminada del tablero y el Ladrón 1 por cada camino terminado.</p>'],
+      '<p>Quien cierra la <b>ciudad más grande</b> hasta el momento se queda con el <b>Rey</b>; quien cierra el <b>camino más largo</b>, con el <b>Barón ladrón</b> (no confundir con los ladrones, que son seguidores en caminos). Pasan de mano cuando alguien cierra uno más grande.</p><p>Al final, el Rey suma 1 por cada ciudad terminada del tablero y el Barón ladrón 1 por cada camino terminado.</p>'],
     ['La Princesa y el Dragón', ruleCanvas(3, 1, [{ id: 'P1', x: 0, y: 0 }, { id: 'P14', x: 1, y: 0 }, { id: 'P11', x: 2, y: 0 }]),
       '<p><b>Volcán</b>: el dragón aparece ahí. <b>Ficha con dragón</b>: se mueve 6 casillas, un paso por jugador empezando por quien la puso, y se come todas las figuras de las fichas que pisa.</p><p><b>Hada</b>: en vez de poner seguidor, la ponés junto a una figura tuya. La protege del dragón, te da 1 punto al empezar cada turno y 3 cuando esa construcción puntúa.</p><p><b>Princesa</b>: en vez de poner seguidor, echás a un caballero de esa ciudad. <b>Portal mágico</b>: podés poner el seguidor en cualquier lugar libre y sin terminar del tablero.</p>'],
     ['Abadía y Alcalde', ruleCanvas(3, 1, [{ id: 'AB', x: 0, y: 0 }, { id: 'M1', x: 1, y: 0 }, { id: 'M11', x: 2, y: 0 }]),
