@@ -155,10 +155,10 @@ export function buildHall(scene, tableTex) {
   }
 
   // polvo flotando en la luz
-  const N = 500, pos = new Float32Array(N * 3), seeds = new Float32Array(N);
+  const N = 150, pos = new Float32Array(N * 3), seeds = new Float32Array(N);
   for (let i = 0; i < N; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 20; pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = Math.random() * 38; pos[i * 3 + 2] = Math.sin(a) * r; seeds[i] = Math.random() * 100; }
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: '#ffe2b0', size: 0.18, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: '#ffe2b0', size: 0.22, map: glowTex, alphaTest: 0.01, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
   hall.add(dust);
 
   return {
