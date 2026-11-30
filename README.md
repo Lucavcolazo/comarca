@@ -37,6 +37,18 @@ Si alguien se desconecta en medio de la partida, puede volver a entrar con el mi
 
 ## Opciones
 
-- **Duración:** completa (todas las fichas), media (50) o corta (30).
-- **Mercaderes:** ciudades con miel, lana y sal. Quien cierra la ciudad se lleva la mercancía; al final, +10 por cada mercancía en la que tengas más.
-- **Caminos reales:** posadas (camino ×2, 0 si queda sin terminar), mercados (ciudad ×3, 0 si queda sin terminar) y un seguidor grande que cuenta como dos seguidores.
+- **Duración:** completa (todas las fichas), media (50) o corta (30). De 2 a 6 jugadores.
+- **El río** (12 fichas), **granjeros**, **el Abad** (monasterios y jardines) y **seguidor grande**.
+- **Posadas y Catedrales** (18 fichas): posadas (camino ×2, 0 si queda abierto) y catedrales (ciudad ×3, 0 si queda abierta).
+- **Comerciantes y Constructores** (24 fichas): vino, trigo y tela (+10 al que más tenga de cada una), constructor (turno doble) y cerdo (granjero cobra 4 por ciudad).
+
+## Créditos
+
+- Las fichas oficiales del río, el base con jardines y las dos expansiones, y la lista de música, vienen del juego [Agartha](https://github.com/Patoje/Agartha) de Patoje.
+- Música descargada de chosic.com, con licencias libres:
+  - Alexander Nakarada: One Bard Band, Tavern Brawl (ft. Kevin MacLeod), Forest Walk, Adventure, Now We Ride (CC BY 4.0)
+  - RandomMind: The Old Tower Inn, King's Feast, Market Day, Exploration, Rejoicing (CC0)
+  - Darren Curtis: Fireside Tales, Ale And Anecdotes, A Robust Crew (CC BY 3.0)
+  - Keys of Moon: Minstrel's Song (CC BY 4.0)
+  - PeriTune: Bustling Village (CC BY 4.0)
+- Licencias: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) · [CC0](https://creativecommons.org/publicdomain/zero/1.0/)

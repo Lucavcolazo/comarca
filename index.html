@@ -35,7 +35,7 @@ button:active{transform:scale(.97)}
 .icon{width:34px;height:34px;padding:0;display:grid;place-items:center;font-weight:700}
 
 /* jugadores */
-#players{position:fixed;top:72px;left:12px;width:220px;display:flex;flex-direction:column;gap:8px}
+#players{position:fixed;top:72px;left:12px;width:220px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 150px);overflow-y:auto;scrollbar-width:thin}
 .pl{padding:10px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(10px);transition:transform .2s,border-color .2s}
 .pl.on{border-color:var(--pc);box-shadow:0 0 0 1px var(--pc),0 8px 24px rgba(0,0,0,.35);transform:translateX(4px)}
 .pl-top{display:flex;align-items:center;gap:8px}
@@ -43,7 +43,7 @@ button:active{transform:scale(.97)}
 .nm{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc{font:700 20px Cinzel,serif;color:var(--gold);font-variant-numeric:tabular-nums}
 .pw{display:flex;align-items:flex-end;gap:6px;margin-top:7px}
-.pw .hand{display:flex;align-items:flex-end;gap:2px;flex:1}
+.pw .hand{display:flex;align-items:flex-end;gap:2px;flex:1;flex-wrap:wrap;row-gap:4px}
 .pw .cnt{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
 .mi{display:block;flex:none}
 .mi.lying{transform:rotate(-90deg)}
@@ -146,7 +146,9 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 .goods{display:flex;gap:6px;margin-top:6px}
 .gd{font:700 12px "Alegreya Sans";padding:1px 7px 1px 18px;border-radius:99px;background:rgba(255,255,255,.07);position:relative}
 .gd::before{content:"";position:absolute;left:5px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%}
-.gd-miel::before{background:#f3c64a}.gd-lana::before{background:#f4efe2}.gd-sal::before{background:#9fc3d8}
+.gd-vino::before{background:#8d3a8f}.gd-trigo::before{background:#e0b33c}.gd-tela::before{background:#4f86c6}
+.pw .offk{opacity:.35}
+.pick .abbotBtn{border-color:rgba(201,162,39,.45)}
 .seg,.seg3{display:flex;gap:4px;width:100%;background:rgba(0,0,0,.25);border-radius:12px;padding:3px}
 .seg button,.seg3 button{flex:1;border:0;background:transparent;padding:7px 6px;font-size:13px}
 .seg button.on,.seg3 button.on{background:var(--gold);color:#2a1d0c;font-weight:700}
@@ -188,6 +190,11 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   #tileCard{width:200px}
   .brand{display:none}
 }
+#soundPanel{position:fixed;top:64px;right:100px;width:250px;padding:14px;z-index:40;display:flex;flex-direction:column;gap:10px;font-size:13px}
+#soundPanel[hidden]{display:none}
+.sp-row{display:flex;flex-direction:column;gap:4px}.sp-row label{display:flex;align-items:center;gap:6px;font-weight:600}.sp-row input[type=range]{width:100%;accent-color:var(--gold)}
+#sNow{color:var(--mute);font-size:12px;line-height:1.35}#sNow b{color:var(--ink)}
+.credits{margin:4px 0 8px;padding-left:18px;font-size:13px}.credits li{margin:2px 0}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 </style>
 </head>
@@ -218,6 +225,12 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
       </button>
     </div>
   </header>
+  <div id="soundPanel" class="panel" hidden>
+    <div class="sp-row"><label><input type="checkbox" id="sMusic"> Música</label><input type="range" id="sMusicVol" min="0" max="100"></div>
+    <div class="sp-row"><label><input type="checkbox" id="sSfx"> Efectos y avisos</label><input type="range" id="sSfxVol" min="0" max="100"></div>
+    <div id="sNow"></div>
+    <div class="row"><button id="sNext">Siguiente tema</button><button id="sCredits">Créditos</button></div>
+  </div>
   <aside id="players"></aside>
   <section id="track" class="panel">
     <div id="me"></div>
@@ -282,11 +295,13 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
     <div class="lbl">Duración</div>
     <div id="size" class="seg3"><button data-size="full" class="on">Completa</button><button data-size="medium">Media · 50</button><button data-size="short">Corta · 30</button></div>
     <div class="lbl">Expansiones</div>
-    <label class="opt"><input type="checkbox" data-exp="goods"><span>Mercaderes<small>12 fichas con miel, lana y sal. Quien cierra la ciudad se lleva la mercancía; al final, +10 por cada mercancía en la que tengas más.</small></span></label>
-    <label class="opt"><input type="checkbox" data-exp="royal"><span>Caminos reales<small>Posadas (camino ×2, pero 0 si queda sin terminar), mercados (ciudad ×3, 0 sin terminar) y un seguidor grande que cuenta como dos seguidores.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="inns"><span>Posadas y Catedrales<small>18 fichas. Posada: el camino cerrado vale 2 por ficha, pero 0 si queda abierto al final. Catedral: la ciudad cerrada vale 3 por ficha, pero 0 si queda abierta.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="traders"><span>Comerciantes y Constructores<small>24 fichas con vino, trigo y tela: se las lleva quien cierra la ciudad y el que más tiene de cada una suma 10 al final. Constructor: turno doble. Cerdo: tu granjero cobra 4 por ciudad.</small></span></label>
     <div class="lbl">Opciones</div>
     <label class="opt"><input type="checkbox" id="optRiver" checked><span>Empezar con el río<small>Primero se juegan las 12 fichas del río y después el resto.</small></span></label>
     <label class="opt"><input type="checkbox" id="optFarmers" checked><span>Granjeros<small>Seguidores en los campos que puntúan al final por ciudades completas.</small></span></label>
+    <label class="opt"><input type="checkbox" id="optAbbot" checked><span>El Abad<small>Una figura más que va en monasterios o jardines. En vez de poner un seguidor podés retirarlo y cobrar lo que vale en ese momento.</small></span></label>
+    <label class="opt"><input type="checkbox" id="optBig" checked><span>Seguidor grande<small>Uno por jugador: cuenta como dos para ver quién tiene más.</small></span></label>
     </div>
     <button id="start" class="big">Empezar partida</button>
     <button id="continue" class="ghostbtn" hidden>Continuar partida guardada</button>
@@ -311,6 +326,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=14"></script>
+<script type="module" src="./main.js?v=16"></script>
 </body>
 </html>

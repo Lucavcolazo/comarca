@@ -22,7 +22,7 @@ function def(id, count, feats, opt = {}) {
   if (miss !== -1) throw new Error(`Ficha ${id}: falta el segmento ${miss}`);
   // Un campo toca una ciudad si algún segmento suyo es vecino (en el anillo) de un segmento de ciudad
   feats.forEach(ft => {
-    if (ft.t !== 'field') return;
+    if (ft.t !== 'field' || ft.adj) return;
     const adj = new Set();
     for (const g of ft.s) for (const d of [11, 1]) {
       const j = segFeat[(g + d) % 12];
@@ -33,77 +33,119 @@ function def(id, count, feats, opt = {}) {
   return { id, count, feats, segFeat, river: feats.some(f => f.t === 'river'), ...opt };
 }
 
-// ---------- Fichas de tierra (72) ----------
-export const BASE = [
-  def('A', 2, [{ t: 'monastery' }, { t: 'road', s: [7] }, { t: 'field', s: fl(N, E, [6, 8], W) }]),
-  def('B', 4, [{ t: 'monastery' }, { t: 'field', s: fl(N, E, S, W) }]),
-  def('C', 1, [{ t: 'city', s: fl(N, E, S, W), shield: 1 }]),
-  def('D', 4, [{ t: 'city', s: N }, { t: 'road', s: [4, 10] }, { t: 'field', s: [3, 11] }, { t: 'field', s: [5, 6, 7, 8, 9] }]),
-  def('E', 5, [{ t: 'city', s: N }, { t: 'field', s: fl(E, S, W) }]),
-  def('F', 2, [{ t: 'city', s: fl(E, W), shield: 1 }, { t: 'field', s: N }, { t: 'field', s: S }]),
-  def('G', 1, [{ t: 'city', s: fl(N, S) }, { t: 'field', s: E }, { t: 'field', s: W }]),
-  def('H', 3, [{ t: 'city', s: E }, { t: 'city', s: W }, { t: 'field', s: fl(N, S) }]),
-  def('I', 2, [{ t: 'city', s: N }, { t: 'city', s: E }, { t: 'field', s: fl(S, W) }]),
-  def('J', 3, [{ t: 'city', s: N }, { t: 'road', s: [4, 7] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [3, 8, 9, 10, 11] }]),
-  def('K', 3, [{ t: 'city', s: N }, { t: 'road', s: [10, 7] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [3, 4, 5, 6, 11] }]),
-  def('L', 3, [{ t: 'city', s: N }, { t: 'road', s: [4] }, { t: 'road', s: [7] }, { t: 'road', s: [10] }, { t: 'field', s: [3, 11] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [8, 9] }]),
-  def('M', 2, [{ t: 'city', s: fl(N, W), shield: 1 }, { t: 'field', s: fl(E, S) }]),
-  def('N', 3, [{ t: 'city', s: fl(N, W) }, { t: 'field', s: fl(E, S) }]),
-  def('O', 2, [{ t: 'city', s: fl(N, W), shield: 1 }, { t: 'road', s: [4, 7] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [3, 8] }]),
-  def('P', 3, [{ t: 'city', s: fl(N, W) }, { t: 'road', s: [4, 7] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [3, 8] }]),
-  def('Q', 1, [{ t: 'city', s: fl(N, E, W), shield: 1 }, { t: 'field', s: S }]),
-  def('R', 3, [{ t: 'city', s: fl(N, E, W) }, { t: 'field', s: S }]),
-  def('S', 2, [{ t: 'city', s: fl(N, E, W), shield: 1 }, { t: 'road', s: [7] }, { t: 'field', s: [6] }, { t: 'field', s: [8] }]),
-  def('T', 1, [{ t: 'city', s: fl(N, E, W) }, { t: 'road', s: [7] }, { t: 'field', s: [6] }, { t: 'field', s: [8] }]),
-  def('U', 8, [{ t: 'road', s: [1, 7] }, { t: 'field', s: [2, 3, 4, 5, 6] }, { t: 'field', s: [8, 9, 10, 11, 0] }]),
-  def('V', 9, [{ t: 'road', s: [10, 7] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [11, 0, 1, 2, 3, 4, 5, 6] }]),
-  def('W', 4, [{ t: 'road', s: [4] }, { t: 'road', s: [7] }, { t: 'road', s: [10] }, { t: 'field', s: [11, 0, 1, 2, 3] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [8, 9] }]),
-  def('X', 1, [{ t: 'road', s: [1] }, { t: 'road', s: [4] }, { t: 'road', s: [7] }, { t: 'road', s: [10] }, { t: 'field', s: [2, 3] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [11, 0] }]),
-];
+// Fichas oficiales (edición C3 de la Big Box 2022). Datos de losetas tomados del juego Agartha de Patoje
+// (github.com/Patoje/Agartha), que los transcribió de las imágenes de referencia de WikiCarpedia.
+// Notación: c(lados) ciudad · r(segmentos) camino · f(segmentos, ciudades vecinas) campo · m() monasterio · gd() jardín.
+const c = (s, o = {}) => ({ t: 'city', s, ...o });
+const r = (s, o = {}) => ({ t: 'road', s, ...o });
+const rv = (s, o = {}) => ({ t: 'river', s, ...o });
+const f = (s, adj, o = {}) => ({ t: 'field', s, ...(adj ? { adj } : {}), ...o });
+const m = (o = {}) => ({ t: 'monastery', ...o });
+const gd = (o = {}) => ({ t: 'garden', ...o });
+const ALL = fl(N, E, S, W);
 
-// ---------- Fichas de río (12): naciente, 10 intermedias, lago ----------
-const ALL_BUT_S = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11];
+// ---------- Juego base (72). Una copia de E, H, I, M, N, R, U y V trae jardín (para el Abad) ----------
+const BASE_SPECS = [
+  ['A', 2, 0, () => [m(), r([7]), f([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11])], 'Monasterio con camino'],
+  ['B', 4, 0, () => [m(), f(ALL)], 'Monasterio'],
+  ['C', 1, 0, () => [c(ALL, { shield: 1 })], 'Ciudad completa con escudo'],
+  ['D', 4, 0, () => [c(N), r([4, 10]), f([3, 11]), f([5, 6, 7, 8, 9])], 'Ciudad y camino recto (ficha inicial)'],
+  ['E', 5, 1, () => [c(N), f(fl(E, S, W))], 'Ciudad en un lado'],
+  ['F', 2, 0, () => [c(fl(E, W), { shield: 1 }), f(N), f(S)], 'Ciudad que cruza con escudo'],
+  ['G', 1, 0, () => [c(fl(N, S)), f(E), f(W)], 'Ciudad que cruza'],
+  ['H', 3, 1, () => [c(E), c(W), f(fl(N, S))], 'Dos ciudades enfrentadas'],
+  ['I', 2, 1, () => [c(N), c(E), f(fl(S, W))], 'Dos ciudades en esquina'],
+  ['J', 3, 0, () => [c(N), r([4, 7]), f([5, 6]), f([3, 8, 9, 10, 11])], 'Ciudad y curva a la derecha'],
+  ['K', 3, 0, () => [c(N), r([10, 7]), f([8, 9]), f([3, 4, 5, 6, 11])], 'Ciudad y curva a la izquierda'],
+  ['L', 3, 0, () => [c(N), r([4]), r([7]), r([10]), f([3, 11]), f([5, 6]), f([8, 9])], 'Ciudad y cruce de tres'],
+  ['M', 2, 1, () => [c(fl(N, W), { shield: 1 }), f(fl(E, S))], 'Ciudad en esquina con escudo'],
+  ['N', 3, 1, () => [c(fl(N, W)), f(fl(E, S))], 'Ciudad en esquina'],
+  ['O', 2, 0, () => [c(fl(N, W), { shield: 1 }), r([4, 7]), f([5, 6]), f([3, 8])], 'Ciudad en esquina con escudo y curva'],
+  ['P', 3, 0, () => [c(fl(N, W)), r([4, 7]), f([5, 6]), f([3, 8])], 'Ciudad en esquina y curva'],
+  ['Q', 1, 0, () => [c(fl(N, E, W), { shield: 1 }), f(S)], 'Ciudad en tres lados con escudo'],
+  ['R', 3, 1, () => [c(fl(N, E, W)), f(S)], 'Ciudad en tres lados'],
+  ['S', 2, 0, () => [c(fl(N, E, W), { shield: 1 }), r([7]), f([6]), f([8])], 'Ciudad en tres lados con escudo y camino'],
+  ['T', 1, 0, () => [c(fl(N, E, W)), r([7]), f([6]), f([8])], 'Ciudad en tres lados y camino'],
+  ['U', 8, 1, () => [r([1, 7]), f([2, 3, 4, 5, 6]), f([8, 9, 10, 11, 0])], 'Camino recto'],
+  ['V', 9, 1, () => [r([10, 7]), f([8, 9]), f([11, 0, 1, 2, 3, 4, 5, 6])], 'Camino en curva'],
+  ['W', 4, 0, () => [r([4]), r([7]), r([10]), f([11, 0, 1, 2, 3]), f([5, 6]), f([8, 9])], 'Cruce de tres caminos'],
+  ['X', 1, 0, () => [r([1]), r([4]), r([7]), r([10]), f([2, 3]), f([5, 6]), f([8, 9]), f([11, 0])], 'Cruce de cuatro caminos'],
+];
+export const BASE = BASE_SPECS.flatMap(([id, n, gardens, feats, name]) => [
+  def(id, n - gardens, feats(), { name }),
+  ...(gardens ? [def(id + 'g', gardens, [...feats(), gd()], { name: name + ' (con jardín)', letter: id })] : []),
+]);
+
+// ---------- El Río (12, edición C3): nacimiento, 10 intermedias y lago con monasterio ----------
 export const RIVER = [
-  def('R0', 1, [{ t: 'river', s: [7] }, { t: 'field', s: ALL_BUT_S }], { spring: true }),
-  def('RL', 1, [{ t: 'river', s: [7] }, { t: 'field', s: ALL_BUT_S }], { lake: true }),
-  def('R1', 2, [{ t: 'river', s: [1, 7] }, { t: 'field', s: [2, 3, 4, 5, 6] }, { t: 'field', s: [8, 9, 10, 11, 0] }]),
-  def('R2', 2, [{ t: 'river', s: [7, 10] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [11, 0, 1, 2, 3, 4, 5, 6] }]),
-  def('R3', 1, [{ t: 'river', s: [1, 7] }, { t: 'road', s: [4, 10] }, { t: 'field', s: [2, 3] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [11, 0] }], { bridge: true }),
-  def('R4', 1, [{ t: 'river', s: [1, 7] }, { t: 'city', s: E }, { t: 'city', s: W }, { t: 'field', s: [2, 6] }, { t: 'field', s: [8, 0] }]),
-  def('R5', 1, [{ t: 'city', s: fl(N, E) }, { t: 'river', s: [7, 10] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [6, 11] }]),
-  def('R6', 1, [{ t: 'river', s: [1, 7] }, { t: 'monastery', pos: [0.76, 0.5] }, { t: 'field', s: [2, 3, 4, 5, 6] }, { t: 'road', s: [10], end: [0.38, 0.5] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [11, 0] }]),
-  def('R7', 1, [{ t: 'river', s: [1, 4] }, { t: 'road', s: [7, 10] }, { t: 'field', s: [2, 3] }, { t: 'field', s: [5, 6, 11, 0] }, { t: 'field', s: [8, 9] }]),
-  def('R8', 1, [{ t: 'river', s: [4, 10] }, { t: 'city', s: S }, { t: 'field', s: [11, 0, 1, 2, 3] }, { t: 'field', s: [5, 9] }]),
+  def('RA', 1, [rv([7]), r([1, 4]), f([2, 3]), f([5, 6, 8, 9, 10, 11, 0])], { spring: true, name: 'Nacimiento del río y camino en curva' }),
+  def('RB', 1, [c(N), rv([4, 10]), r([7]), f([11], [0]), f([3], [0]), f([5, 6]), f([8, 9])], { bridge: 'v', name: 'Río, ciudad y puente' }),
+  def('RC', 1, [c(N), c(S), rv([4, 10]), f([3, 11], [0]), f([5, 9], [1])], { name: 'Río entre dos ciudades' }),
+  def('RD', 1, [rv([1, 7]), f([2, 3, 4, 5, 6]), f([8, 9, 10, 11, 0])], { island: true, name: 'Río recto con isla' }),
+  def('RE', 1, [c(fl(N, E)), rv([10, 7]), f([6, 11], [0]), f([8, 9])], { name: 'Río y ciudad en esquina' }),
+  def('RF', 1, [rv([1, 7]), f([2, 3, 4, 5, 6]), f([8, 9, 10, 11, 0])], { name: 'Río serpenteante' }),
+  def('RG', 1, [rv([1, 10]), f([11, 0]), f([2, 3, 4, 5, 6, 7, 8, 9])], { name: 'Río en curva' }),
+  def('RH', 1, [m({ pos: [0.5, 0.22] }), rv([4, 10]), r([7]), f([11, 0, 1, 2, 3]), f([5, 6]), f([8, 9])], { bridge: 'v', name: 'Río, monasterio y puente' }),
+  def('RI', 1, [r([1, 10]), rv([7, 4]), f([11, 0]), f([2, 3, 8, 9]), f([5, 6])], { name: 'Río en curva y camino en curva' }),
+  def('RJ', 1, [rv([7, 4]), f([5, 6]), f([8, 9, 10, 11, 0, 1, 2, 3]), gd({ pos: [0.3, 0.3] })], { name: 'Río en curva con jardín' }),
+  def('RK', 1, [rv([1, 7]), r([4, 10]), f([11, 0]), f([2, 3]), f([5, 6]), f([8, 9])], { bridge: 'h', name: 'Río y camino con puente' }),
+  def('RL', 1, [rv([1], { end: [0.5, 0.34] }), m({ pos: [0.5, 0.8] }), f([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0])], { lake: true, name: 'Lago con monasterio' }),
 ];
 
-// ---------- Expansión «Mercaderes»: ciudades con mercancías (miel, lana, sal) ----------
-export const EXP_GOODS = [
-  def('GM1', 2, [{ t: 'city', s: N, good: 'miel' }, { t: 'road', s: [4, 10] }, { t: 'field', s: [3, 11] }, { t: 'field', s: [5, 6, 7, 8, 9] }]),
-  def('GM2', 2, [{ t: 'city', s: fl(N, W), good: 'lana' }, { t: 'road', s: [4, 7] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [3, 8] }]),
-  def('GM3', 2, [{ t: 'city', s: fl(E, W), good: 'sal' }, { t: 'field', s: N }, { t: 'field', s: S }]),
-  def('GM4', 1, [{ t: 'city', s: fl(N, E, W), good: 'miel' }, { t: 'road', s: [7] }, { t: 'field', s: [6] }, { t: 'field', s: [8] }]),
-  def('GM5', 1, [{ t: 'city', s: N, good: 'lana' }, { t: 'city', s: S, good: 'sal' }, { t: 'field', s: fl(E, W) }]),
-  def('GM6', 1, [{ t: 'city', s: N, good: 'sal' }, { t: 'monastery', pos: [0.5, 0.62] }, { t: 'road', s: [7] }, { t: 'field', s: [3, 4, 5, 6, 8, 9, 10, 11] }]),
-  def('GM7', 1, [{ t: 'city', s: fl(N, E), good: 'sal' }, { t: 'road', s: [10, 7] }, { t: 'field', s: [8, 9] }, { t: 'field', s: [6, 11] }]),
-  def('GM8', 1, [{ t: 'city', s: fl(N, E, S, W), good: 'miel' }]),
-  def('GM9', 1, [{ t: 'city', s: N, good: 'lana' }, { t: 'road', s: [4] }, { t: 'road', s: [7] }, { t: 'road', s: [10] }, { t: 'field', s: [3, 11] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [8, 9] }]),
+// ---------- Posadas y Catedrales (18): posadas, catedrales, seguidor grande ----------
+const EXP_INNS = [
+  def('IA', 1, [r([10, 7], { inn: 1 }), f([8, 9]), f([11, 0, 1, 2, 3, 4, 5, 6])], { name: 'Posada junto a camino en curva' }),
+  def('IB', 1, [r([10, 4], { inn: 1 }), f([11, 0, 1, 2, 3]), f([5, 6, 7, 8, 9]), gd({ pos: [0.5, 0.78] })], { name: 'Posada junto a camino recto, con jardín' }),
+  def('IC', 1, [r([10], { inn: 1 }), r([4]), r([7]), f([11, 0, 1, 2, 3]), f([5, 6]), f([8, 9])], { name: 'Posada en un cruce de tres' }),
+  def('ID', 1, [m(), r([10]), f([11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9])], { name: 'Monasterio con camino' }),
+  def('IE', 1, [r([1, 10]), r([4, 7]), f([11, 0]), f([2, 3, 8, 9]), f([5, 6])], { name: 'Dos caminos en curva' }),
+  def('IF', 1, [c(fl(N, W)), r([4]), f([3], [0]), f([5, 6, 7, 8], [0])], { name: 'Ciudad en esquina y camino hasta la puerta' }),
+  def('IG', 1, [c(fl(N, W)), f(fl(E, S), [0])], { name: 'Ciudad en esquina' }),
+  def('IH', 1, [c(ALL), f([], [0]), gd()], { name: 'Ciudad en anillo con campo interior y jardín' }),
+  def('II', 1, [c(N), c(S), r([10]), r([4]), f([11], [0]), f([3], [0]), f([5], [1]), f([9], [1])], { name: 'Dos ciudades y aldea en el medio' }),
+  def('IJ', 1, [c(N), r([7]), f([3, 4, 5, 6], [0]), f([8, 9, 10, 11], [0])], { name: 'Ciudad y camino hasta la puerta' }),
+  def('IK', 2, [c(ALL, { cathedral: 1 })], { name: 'Catedral' }),
+  def('IL', 1, [c(fl(N, W), { shield: 1 }), r([4, 7], { inn: 1 }), f([5, 6]), f([3, 8], [0])], { name: 'Ciudad en esquina con escudo, posada y curva' }),
+  def('IM', 1, [c(N), r([10, 7], { inn: 1 }), f([8, 9]), f([3, 4, 5, 6, 11], [0])], { name: 'Ciudad, posada y curva' }),
+  def('IN', 1, [c(fl(N, W)), r([7], { inn: 1 }), f([3, 4, 5, 6], [0]), f([8], [0])], { name: 'Ciudad en esquina, posada y camino' }),
+  def('IO', 1, [c(fl(N, E, W)), f(S, [0])], { name: 'Ciudad en tres lados' }),
+  def('IP', 1, [c(fl(N, W), { shield: 1 }), c(S), f(E, [0, 1])], { name: 'Ciudad en esquina con escudo y otra ciudad' }),
+  def('IQ', 1, [c(fl(E, S, W), { shield: 1 }), r([1]), f([0], [0]), f([2], [0])], { name: 'Ciudad en tres lados con escudo y camino' }),
 ];
-// ---------- Expansión «Caminos reales»: posadas, mercados y seguidor grande ----------
-export const EXP_ROYAL = [
-  def('CR1', 2, [{ t: 'road', s: [1, 7], inn: 1 }, { t: 'field', s: [2, 3, 4, 5, 6] }, { t: 'field', s: [8, 9, 10, 11, 0] }]),
-  def('CR2', 2, [{ t: 'road', s: [10, 7], inn: 1 }, { t: 'field', s: [8, 9] }, { t: 'field', s: [11, 0, 1, 2, 3, 4, 5, 6] }]),
-  def('CR3', 1, [{ t: 'road', s: [4], inn: 1 }, { t: 'road', s: [7] }, { t: 'road', s: [10] }, { t: 'field', s: [11, 0, 1, 2, 3] }, { t: 'field', s: [5, 6] }, { t: 'field', s: [8, 9] }]),
-  def('CR4', 1, [{ t: 'city', s: N }, { t: 'road', s: [4, 10], inn: 1 }, { t: 'field', s: [3, 11] }, { t: 'field', s: [5, 6, 7, 8, 9] }]),
-  def('CR5', 1, [{ t: 'city', s: fl(N, E, W), market: 1 }, { t: 'field', s: S }]),
-  def('CR6', 1, [{ t: 'city', s: fl(N, E, S, W), market: 1 }]),
-  def('CR7', 1, [{ t: 'city', s: fl(N, W), market: 1, shield: 1 }, { t: 'field', s: fl(E, S) }]),
-  def('CR8', 1, [{ t: 'city', s: N }, { t: 'city', s: S }, { t: 'road', s: [4, 10] }, { t: 'field', s: [3, 11] }, { t: 'field', s: [5, 9] }]),
+
+// ---------- Comerciantes y Constructores (24): vino, trigo y tela; constructor y cerdo ----------
+const tr = { good: 'trigo' }, te = { good: 'tela' }, vi = { good: 'vino' };
+const EXP_TRADERS = [
+  def('TA', 1, [c(N), r([4]), f([3], [0]), f([5, 6, 7, 8, 9, 10, 11], [0])], { name: 'Ciudad y camino hasta la puerta' }),
+  def('TB', 1, [r([1, 7]), r([10, 4]), f([11, 0]), f([2, 3]), f([5, 6]), f([8, 9])], { bridge: 'h', name: 'Caminos que se cruzan por un puente' }),
+  def('TC', 1, [c(N), r([7]), r([10, 4]), f([11], [0]), f([3], [0]), f([5, 6]), f([8, 9])], { bridge: 'h', name: 'Ciudad, camino y puente' }),
+  def('TD', 1, [c(W), c(fl(N, E), tr), r([7]), f([8], [0, 1]), f([6], [1])], { name: 'Trigo: dos ciudades y camino' }),
+  def('TE', 1, [c(fl(E, W), tr), r([7]), f(N, [0]), f([6], [0]), f([8], [0])], { name: 'Trigo: ciudad que cruza y camino' }),
+  def('TF', 2, [c(fl(N, W), tr), r([7]), f([3, 4, 5, 6], [0]), f([8], [0])], { name: 'Trigo: ciudad en esquina y camino' }),
+  def('TG', 1, [c(fl(N, W), tr), f(fl(E, S), [0])], { name: 'Trigo: ciudad en esquina' }),
+  def('TH', 1, [c(fl(N, E, W), tr), f(S, [0])], { name: 'Trigo: ciudad en tres lados' }),
+  def('TJ', 1, [m(), r([10]), r([4]), f([11, 0, 1, 2, 3]), f([5, 6, 7, 8, 9])], { name: 'Monasterio entre dos caminos' }),
+  def('TK', 1, [c(fl(N, E), te), r([7]), f([8, 9, 10, 11], [0]), f([6], [0]), gd({ pos: [0.24, 0.76] })], { name: 'Tela: ciudad en esquina, camino y jardín' }),
+  def('TL', 1, [c(fl(N, E), te), r([7]), f([8, 9, 10, 11], [0]), f([6], [0])], { name: 'Tela: ciudad en esquina y camino' }),
+  def('TM', 1, [c(ALL, te), f([], [0])], { name: 'Tela: ciudad en anillo con campo interior' }),
+  def('TN', 1, [c(ALL, te), f([], [0]), f([], [0])], { name: 'Tela: ciudad con dos campos interiores' }),
+  def('TO', 1, [c(fl(N, W), te), r([7]), f([3, 4, 5, 6], [0]), f([8], [0])], { name: 'Tela: ciudad en esquina y camino' }),
+  def('TP', 1, [c(fl(E, S, W), vi), f(N, [0]), f([], [0])], { name: 'Vino: ciudad en tres lados con campo interior' }),
+  def('TQ', 1, [c(fl(E, W), vi), f(N, [0]), f(S, [0])], { name: 'Vino: ciudad que cruza' }),
+  def('TR', 1, [c(fl(E, W), vi), r([1]), r([7]), f([0], [0]), f([2], [0]), f([6], [0]), f([8], [0])], { name: 'Vino: ciudad que cruza con dos caminos' }),
+  def('TS', 1, [c(fl(E, W), vi), f(N, [0]), r([7]), f([6], [0]), f([8], [0])], { name: 'Vino: ciudad que cruza y camino' }),
+  def('TT', 1, [c(fl(N, W), vi), f(fl(E, S), [0])], { name: 'Vino: ciudad en esquina' }),
+  def('TU', 1, [c(fl(N, W), vi), r([4, 7]), f([5, 6]), f([3, 8], [0]), gd({ pos: [0.76, 0.76] })], { name: 'Vino: ciudad en esquina, curva y jardín' }),
+  def('TV', 1, [c(fl(N, E, W), vi), r([7]), f([6], [0]), f([8], [0])], { name: 'Vino: ciudad en tres lados y camino' }),
+  def('TW', 1, [c(fl(N, S, W), vi), f(E, [0])], { name: 'Vino: ciudad en tres lados' }),
+  def('TX', 1, [c(fl(N, W), vi), c(fl(E, S)), f([], [0, 1])], { name: 'Vino: dos ciudades en diagonal con campo interior' }),
 ];
-export const EXPANSIONS = { goods: EXP_GOODS, royal: EXP_ROYAL };
-export const GOODS = ['miel', 'lana', 'sal'];
+
+export const EXPANSIONS = { inns: EXP_INNS, traders: EXP_TRADERS };
+export const GOODS = ['vino', 'trigo', 'tela'];
 
 export const DEFS = {};
-for (const d of [...BASE, ...RIVER, ...EXP_GOODS, ...EXP_ROYAL]) DEFS[d.id] = d;
+for (const d of [...BASE, ...RIVER, ...EXP_INNS, ...EXP_TRADERS]) DEFS[d.id] = d;
 
 // ---------- utilidades ----------
 function rand(st) {
@@ -132,7 +174,7 @@ function union(st, a, b) {
   for (const t of B.tiles) if (!A.tiles.includes(t)) A.tiles.push(t);
   A.open += B.open; A.shields += B.shields; A.adj.push(...B.adj);
   A.done = A.done || B.done;
-  A.inn = A.inn || B.inn; A.market = A.market || B.market;
+  A.inn = A.inn || B.inn; A.cathedral = A.cathedral || B.cathedral;
   for (const g in B.goods) A.goods[g] = (A.goods[g] || 0) + B.goods[g];
   B.goods = {};
   B.tiles = []; B.adj = [];
@@ -199,7 +241,7 @@ function placeRaw(st, id, x, y, rot) {
     p: base + i, t: ft.t, tiles: [k],
     open: (ft.t === 'city' || ft.t === 'road' || ft.t === 'river') ? ft.sides.length : 0,
     shields: ft.shield ? 1 : 0, adj: (ft.adj || []).map(j => base + j), done: false,
-    inn: !!ft.inn, market: !!ft.market, goods: ft.good ? { [ft.good]: 1 } : {},
+    inn: !!ft.inn, cathedral: !!ft.cathedral, goods: ft.good ? { [ft.good]: 1 } : {},
   }));
   st.board[k] = { id, rot, base, x, y };
   for (let s = 0; s < 4; s++) {
@@ -238,41 +280,88 @@ function drawNext(st) {
 export function remaining(st) { return st.deck.length + st.riverDeck.length + (st.current ? 1 : 0); }
 
 // ---------- seguidores y puntuación ----------
-export function meepleOptions(st) {
+// Tipos de figura: seguidor, seguidor grande (cuenta 2), abad (monasterios y jardines),
+// constructor (turno doble) y cerdo (el granjero cobra 4 por ciudad). Constructor y cerdo no cuentan para la mayoría.
+export const KINDS = ['normal', 'big', 'abbot', 'builder', 'pig'];
+const STRENGTH = { normal: 1, big: 2, abbot: 1, builder: 0, pig: 0 };
+const SUPPLY = { normal: 'meeples', big: 'big', abbot: 'abbot', builder: 'builder', pig: 'pig' };
+export const supplyOf = (P, k) => P[SUPPLY[k]] || 0;
+const kindOf = m => m.kind || (m.big ? 'big' : 'normal');
+const isFollower = m => STRENGTH[kindOf(m)] > 0;
+
+/** Lugares de la ficha recién puesta donde el jugador actual puede poner cada tipo de figura. */
+export function meepleSpots(st) {
   if (st.phase !== 'meeple' || !st.last) return [];
-  const P = st.players[st.cur];
-  if (P.meeples <= 0 && !(P.big > 0)) return [];
+  const P = st.players[st.cur], me = st.cur;
   const t = st.board[key(st.last.x, st.last.y)];
-  const d = DEFS[t.id];
   const out = [];
-  d.feats.forEach((ft, i) => {
+  DEFS[t.id].feats.forEach((ft, i) => {
     if (ft.t === 'river') return;
-    if (ft.t === 'field' && !st.opts.farmers) return;
-    const r = find(st, t.base + i);
-    if (st.meeples.some(m => find(st, m.fid) === r)) return;
-    out.push(i);
+    const root = find(st, t.base + i);
+    const here = st.meeples.filter(m => find(st, m.fid) === root);
+    let kinds;
+    if (here.length) {
+      // ya ocupado: solo constructor (camino o ciudad) o cerdo (campo), donde tengas un seguidor tuyo
+      const mine = here.some(m => m.pl === me && (kindOf(m) === 'normal' || kindOf(m) === 'big'));
+      const helper = ft.t === 'city' || ft.t === 'road' ? 'builder' : ft.t === 'field' ? 'pig' : null;
+      kinds = mine && helper && !here.some(m => m.pl === me && kindOf(m) === helper) ? [helper] : [];
+    } else if (ft.t === 'city' || ft.t === 'road') kinds = ['normal', 'big'];
+    else if (ft.t === 'field') kinds = st.opts.farmers ? ['normal', 'big'] : [];
+    else if (ft.t === 'monastery') kinds = ['normal', 'big', 'abbot'];
+    else if (ft.t === 'garden') kinds = ['abbot'];
+    else kinds = [];
+    kinds = kinds.filter(k => supplyOf(P, k) > 0);
+    if (kinds.length) out.push({ li: i, kinds });
   });
   return out;
 }
+/** Índices de la ficha donde puede ir una figura del tipo `kind` (por defecto, un seguidor común). */
+export function meepleOptions(st, kind = 'normal') { return meepleSpots(st).filter(s => s.kinds.includes(kind)).map(s => s.li); }
+export const myAbbot = st => st.phase === 'meeple' && st.meeples.find(m => m.pl === st.cur && kindOf(m) === 'abbot');
+/** Lo que valdría retirar ahora el abad del jugador actual. */
+export function abbotValue(st) {
+  const a = myAbbot(st); if (!a) return 0;
+  const g = st.feats[find(st, a.fid)], tt = st.board[g.tiles[0]];
+  return countAround(st, tt.x, tt.y);
+}
 
-const LABEL = { city: 'Ciudad', road: 'Camino', monastery: 'Monasterio', field: 'Campo' };
+const LABEL = { city: 'Ciudad', road: 'Camino', monastery: 'Monasterio', garden: 'Jardín', field: 'Campo' };
 
-function award(st, root, pts, label, final) {
+function giveBack(st, ms) {
+  for (const m of ms) { const P = st.players[m.pl], k = SUPPLY[kindOf(m)]; P[k] = (P[k] || 0) + 1; }
+  st.meeples = st.meeples.filter(m => !ms.includes(m));
+}
+
+function award(st, root, pts, label, final, pigBonus = 0) {
   const ms = st.meeples.filter(m => find(st, m.fid) === root);
   if (!ms.length) return;
-  if (pts > 0) {
-    const cnt = {};
-    ms.forEach(m => (cnt[m.pl] = (cnt[m.pl] || 0) + (m.big ? 2 : 1)));
-    const mx = Math.max(...Object.values(cnt));
+  const cnt = {};
+  ms.forEach(m => { const s = STRENGTH[kindOf(m)]; if (s) cnt[m.pl] = (cnt[m.pl] || 0) + s; });
+  const vals = Object.values(cnt);
+  if (pts > 0 && vals.length) {
+    const mx = Math.max(...vals);
     const winners = Object.keys(cnt).filter(p => cnt[p] === mx).map(Number);
-    winners.forEach(p => (st.players[p].score += pts));
-    st.events.push({ at: { x: ms[0].x, y: ms[0].y, li: ms[0].li }, pts, players: winners, label });
-    st.log.push(`${winners.map(p => st.players[p].name).join(' y ')} +${pts} · ${label}`);
+    const lead = ms.find(isFollower) || ms[0];
+    for (const p of winners) {
+      const extra = pigBonus && ms.some(m => m.pl === p && kindOf(m) === 'pig') ? pigBonus : 0;
+      st.players[p].score += pts + extra;
+      st.events.push({ at: { x: lead.x, y: lead.y, li: lead.li }, pts: pts + extra, players: [p], label: label + (extra ? ' con cerdo' : '') });
+      st.log.push(`${st.players[p].name} +${pts + extra} · ${label}${extra ? ' con cerdo' : ''}`);
+    }
   }
-  if (!final) {
-    st.meeples = st.meeples.filter(m => !ms.includes(m));
-    ms.forEach(m => (m.big ? st.players[m.pl].big++ : st.players[m.pl].meeples++));
-  }
+  if (!final) giveBack(st, ms);
+}
+
+// constructor y cerdo vuelven a la mano si su dueño ya no tiene seguidores en esa construcción
+function sweepHelpers(st) {
+  const back = st.meeples.filter(h => (kindOf(h) === 'builder' || kindOf(h) === 'pig') &&
+    !st.meeples.some(m => m.pl === h.pl && isFollower(m) && find(st, m.fid) === find(st, h.fid)));
+  if (back.length) giveBack(st, back);
+}
+
+function cityValue(g, done) {
+  if (done) return (g.cathedral ? 3 : 2) * (g.tiles.length + g.shields);
+  return g.cathedral ? 0 : g.tiles.length + g.shields;
 }
 
 function scoreTurn(st) {
@@ -285,8 +374,8 @@ function scoreTurn(st) {
     const g = st.feats[r];
     if (g.open === 0 && !g.done) {
       g.done = true;
-      const pts = g.t === 'city' ? (g.market ? 3 : 2) * g.tiles.length + 2 * g.shields : (g.inn ? 2 : 1) * g.tiles.length;
-      award(st, r, pts, LABEL[g.t] + (g.t === 'city' ? ' completa' : ' completo') + (g.market ? ' con mercado' : g.inn ? ' con posada' : ''), false);
+      const pts = g.t === 'city' ? cityValue(g, true) : (g.inn ? 2 : 1) * g.tiles.length;
+      award(st, r, pts, LABEL[g.t] + (g.t === 'city' ? ' completa' : ' completo') + (g.cathedral ? ' con catedral' : g.inn ? ' con posada' : ''), false);
       if (g.t === 'city') {
         const got = GOODS.filter(k => g.goods[k]).map(k => `${g.goods[k]} ${k}`);
         if (got.length) {
@@ -302,11 +391,12 @@ function scoreTurn(st) {
     const tt = st.board[key(x + dx, y + dy)];
     if (!tt) continue;
     DEFS[tt.id].feats.forEach((ft, i) => {
-      if (ft.t !== 'monastery') return;
+      if (ft.t !== 'monastery' && ft.t !== 'garden') return;
       const fi = tt.base + i, g = st.feats[fi];
-      if (!g.done && countAround(st, tt.x, tt.y) === 9) { g.done = true; award(st, fi, 9, 'Monasterio completo', false); }
+      if (!g.done && countAround(st, tt.x, tt.y) === 9) { g.done = true; award(st, fi, 9, LABEL[ft.t] + ' completo', false); }
     });
   }
+  sweepHelpers(st);
 }
 
 function endGame(st) {
@@ -319,17 +409,17 @@ function endGame(st) {
     seen.add(r);
     const g = st.feats[r];
     if (g.done) continue;
-    let pts = 0, label = '';
+    let pts = 0, label = '', pig = 0;
     if (g.t === 'road') { pts = g.inn ? 0 : g.tiles.length; label = g.inn ? 'Posada sin camino terminado' : 'Camino sin terminar'; }
-    else if (g.t === 'city') { pts = g.market ? 0 : g.tiles.length + g.shields; label = g.market ? 'Mercado sin terminar' : 'Ciudad sin terminar'; }
-    else if (g.t === 'monastery') { const tt = st.board[g.tiles[0]]; pts = countAround(st, tt.x, tt.y); label = 'Monasterio sin terminar'; }
+    else if (g.t === 'city') { pts = cityValue(g, false); label = g.cathedral ? 'Catedral sin terminar' : 'Ciudad sin terminar'; }
+    else if (g.t === 'monastery' || g.t === 'garden') { const tt = st.board[g.tiles[0]]; pts = countAround(st, tt.x, tt.y); label = LABEL[g.t] + ' sin terminar'; }
     else if (g.t === 'field') {
       const cities = new Set(g.adj.map(c => find(st, c)).filter(c => st.feats[c].open === 0));
-      pts = 3 * cities.size; label = `Campo (${cities.size} ciudad${cities.size === 1 ? '' : 'es'})`;
+      pts = 3 * cities.size; pig = cities.size; label = `Campo (${cities.size} ciudad${cities.size === 1 ? '' : 'es'})`;
     }
-    award(st, r, pts, label, true);
+    award(st, r, pts, label, true, pig);
   }
-  if (st.opts.exp && st.opts.exp.includes('goods')) for (const k of GOODS) {
+  if (st.opts.exp && st.opts.exp.includes('traders')) for (const k of GOODS) {
     const mx = Math.max(...st.players.map(p => p.goods[k] || 0));
     if (mx <= 0) continue;
     st.players.forEach((p, i) => {
@@ -343,21 +433,22 @@ function endGame(st) {
 }
 
 // ---------- API ----------
-export function newGame({ players, river = true, farmers = true, exp = [], size = 'full', seed = (Date.now() & 0x7fffffff) }) {
+export function newGame({ players, river = true, farmers = true, abbot = true, big = true, exp = [], size = 'full', seed = (Date.now() & 0x7fffffff) }) {
+  const traders = exp.includes('traders');
   const st = {
-    v: 1, rng: seed | 0,
-    players: players.map(p => ({ name: p.name, color: p.color, score: 0, meeples: 7, big: exp.includes('royal') ? 1 : 0, goods: {} })),
+    v: 2, rng: seed | 0,
+    players: players.map(p => ({ name: p.name, color: p.color, score: 0, meeples: 7, big: big ? 1 : 0, abbot: abbot ? 1 : 0, builder: traders ? 1 : 0, pig: traders ? 1 : 0, goods: {} })),
     cur: 0, board: {}, feats: [], meeples: [], nextId: 1,
     deck: [], riverDeck: [], current: null, phase: 'place', last: null, river: null,
-    opts: { river, farmers, exp, size }, log: [], events: [], turn: 1, undo: null,
+    opts: { river, farmers, abbot, big, exp, size }, log: [], events: [], turn: 1, undo: null, bonus: false, inBonus: false,
   };
   const base = [];
   for (const d of [...BASE, ...exp.flatMap(e => EXPANSIONS[e] || [])]) for (let i = 0; i < d.count; i++) base.push(d.id);
   if (river) {
     const mids = [];
-    for (const d of RIVER) if (d.id !== 'R0' && d.id !== 'RL') for (let i = 0; i < d.count; i++) mids.push(d.id);
+    for (const d of RIVER) if (d.id !== 'RA' && d.id !== 'RL') for (let i = 0; i < d.count; i++) mids.push(d.id);
     st.riverDeck = [...shuffle(st, mids), 'RL'];
-    placeRaw(st, 'R0', 0, 0, 0);
+    placeRaw(st, 'RA', 0, 0, 0);
     st.river = { x: 0, y: 1, dir: 0, lastTurn: 0 };
   } else {
     base.splice(base.indexOf('D'), 1);
@@ -371,14 +462,33 @@ export function newGame({ players, river = true, farmers = true, exp = [], size 
   return st;
 }
 
-// Acciones: {type:'place',x,y,rot} | {type:'meeple',feat:índice|null} | {type:'undo'}
+function endTurn(st) {
+  st.undo = null;
+  scoreTurn(st);
+  if (st.bonus && !st.inBonus) { st.inBonus = true; st.log.push(`${st.players[st.cur].name} juega otra ficha gracias a su constructor.`); }
+  else { st.inBonus = false; st.cur = (st.cur + 1) % st.players.length; }
+  st.bonus = false;
+  st.turn++;
+  st.phase = 'place';
+  drawNext(st);
+}
+
+// Acciones: {type:'place',x,y,rot} | {type:'meeple',feat:índice|null, kind} | {type:'abbot'} (retirar el abad) | {type:'undo'}
 export function applyAction(st, a) {
+  st = JSON.parse(JSON.stringify(st));
   st.events = [];
+  if (st.phase === 'over') return st;
   if (a.type === 'place') {
     if (st.phase !== 'place' || !st.current || !canPlace(st, st.current, a.x, a.y, a.rot)) return st;
     const snap = JSON.stringify({ ...st, undo: null, events: [] });
     placeRaw(st, st.current, a.x, a.y, a.rot);
     st.last = { x: a.x, y: a.y };
+    // constructor: si la ficha agranda una construcción donde está tu constructor, jugás otra vez
+    if (!st.inBonus) {
+      const t = st.board[key(a.x, a.y)];
+      const mine = new Set(st.meeples.filter(m => m.pl === st.cur && kindOf(m) === 'builder').map(m => find(st, m.fid)));
+      st.bonus = mine.size > 0 && DEFS[t.id].feats.some((_, i) => mine.has(find(st, t.base + i)));
+    }
     st.current = null;
     st.phase = 'meeple';
     st.undo = snap;
@@ -390,23 +500,32 @@ export function applyAction(st, a) {
     s.events = [];
     return s;
   }
+  if (a.type === 'abbot') {
+    const ab = myAbbot(st);
+    if (!ab) return st;
+    const pts = abbotValue(st), P = st.players[st.cur];
+    const ft = st.feats[find(st, ab.fid)];
+    P.score += pts;
+    st.events.push({ at: { x: ab.x, y: ab.y, li: ab.li }, pts, players: [st.cur], label: `Abad retirado del ${ft.t === 'garden' ? 'jardín' : 'monasterio'}` });
+    st.log.push(`${P.name} +${pts} · retira el abad`);
+    giveBack(st, [ab]);
+    endTurn(st);
+    return st;
+  }
   if (a.type === 'meeple') {
     if (st.phase !== 'meeple') return st;
     if (a.feat != null) {
-      if (!meepleOptions(st).includes(a.feat)) return st;
+      const kind = a.kind || (a.big ? 'big' : 'normal');
+      const P = st.players[st.cur];
+      // compatibilidad: si pidió un seguidor común y no le quedan, usa el grande
+      const k = kind === 'normal' && P.meeples <= 0 && P.big > 0 ? 'big' : kind;
+      if (!meepleOptions(st, k).includes(a.feat)) return st;
       const t = st.board[key(st.last.x, st.last.y)];
       const ft = DEFS[t.id].feats[a.feat];
-      const P = st.players[st.cur];
-      const big = P.big > 0 && (!!a.big || P.meeples <= 0);
-      st.meeples.push({ id: st.nextId++, pl: st.cur, fid: t.base + a.feat, x: t.x, y: t.y, li: a.feat, farmer: ft.t === 'field', big });
-      if (big) P.big--; else P.meeples--;
+      st.meeples.push({ id: st.nextId++, pl: st.cur, fid: t.base + a.feat, x: t.x, y: t.y, li: a.feat, kind: k, big: k === 'big', farmer: ft.t === 'field' && (k === 'normal' || k === 'big') });
+      P[SUPPLY[k]]--;
     }
-    st.undo = null;
-    scoreTurn(st);
-    st.cur = (st.cur + 1) % st.players.length;
-    st.turn++;
-    st.phase = 'place';
-    drawNext(st);
+    endTurn(st);
     return st;
   }
   return st;

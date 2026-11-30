@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=6';
+import * as R from './rules.js?v=7';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER } from './hall.js?v=7';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -13,7 +13,7 @@ const $ = s => document.querySelector(s);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const TS = 512;        // resolución de textura por ficha
 const TOP = 0.06;      // grosor de la ficha
-const SAVE_KEY = 'comarca-save-v1';
+const SAVE_KEY = 'comarca-save-v2';
 
 // ============ escena ============
 const canvas = $('#c');
@@ -159,6 +159,7 @@ function buildInfo(id) {
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
   const g = cv.getContext('2d');
   const sh = d.feats.map(ft => ft.t === 'city' ? cityShape(ft.sides, S) : (ft.t === 'road' || ft.t === 'river') ? pathShape(ft, S) : {});
+  d.feats.forEach((ft, i) => { if (ft.cathedral) sh[i].spot = [0.5, 0.8]; });
   const idx = t => d.feats.map((f, i) => (f.t === t ? i : -1)).filter(i => i >= 0);
   const cities = idx('city'), roads = idx('road'), rivers = idx('river'), monks = idx('monastery');
   const W = x => x * S;
@@ -177,7 +178,7 @@ function buildInfo(id) {
   g.lineCap = 'round'; g.lineJoin = 'round';
   // río
   const ponds = [];
-  for (const i of rivers) if (sh[i].end) ponds.push({ x: sh[i].end[0], y: sh[i].end[1], r: d.lake ? 0.25 : 0.11 });
+  for (const i of rivers) if (sh[i].end) ponds.push({ x: sh[i].end[0], y: sh[i].end[1], r: d.lake ? 0.21 : 0.11 });
   for (const i of rivers) stroke(sh[i].path, '#557f39', 0.23);
   for (const p of ponds) circle([p.x, p.y], p.r + 0.035, '#557f39');
   for (const i of rivers) stroke(sh[i].path, '#2c73b3', 0.16);
@@ -185,6 +186,7 @@ function buildInfo(id) {
   for (const i of rivers) stroke(sh[i].path, '#4c97d4', 0.1);
   for (const p of ponds) circle([p.x + 0.01, p.y - 0.01], p.r * 0.72, '#4c97d4');
   for (const i of rivers) stroke(sh[i].path, 'rgba(255,255,255,.35)', 0.008, [0.03, 0.05]);
+  if (d.island) { g.save(); g.translate(W(0.5), W(0.5)); g.scale(1, 1.8); g.fillStyle = '#c9b98a'; g.beginPath(); g.arc(0, 0, W(0.045), 0, 7); g.fill(); g.fillStyle = '#7fb446'; g.beginPath(); g.arc(0, 0, W(0.034), 0, 7); g.fill(); g.restore(); }
   // monasterios: patio
   for (const i of monks) { const p = d.feats[i].pos || [0.5, 0.5]; circle(p, 0.17, '#a8956a'); circle(p, 0.155, '#d2c194'); }
   // caminos
@@ -193,10 +195,12 @@ function buildInfo(id) {
   for (const i of roads) stroke(sh[i].path, 'rgba(120,95,60,.25)', 0.006, [0.012, 0.03]);
   if (roads.length >= 3) { circle([0.5, 0.5], 0.08, '#6f5a3b'); circle([0.5, 0.5], 0.066, '#e4d4aa'); }
   if (d.bridge) {
+    g.save(); if (d.bridge === 'v') { g.translate(S / 2, S / 2); g.rotate(Math.PI / 2); g.translate(-S / 2, -S / 2); }
     g.fillStyle = '#7a4e2a'; g.fillRect(W(0.37), W(0.455), W(0.26), W(0.09));
     g.strokeStyle = '#4a2f18'; g.lineWidth = 2;
     for (let x = 0.38; x < 0.63; x += 0.028) { g.beginPath(); g.moveTo(W(x), W(0.455)); g.lineTo(W(x), W(0.545)); g.stroke(); }
     g.fillStyle = '#3e2a16'; g.fillRect(W(0.37), W(0.442), W(0.26), W(0.016)); g.fillRect(W(0.37), W(0.542), W(0.26), W(0.016));
+    g.restore();
   }
   // ciudades
   const stones = ['#a88d63', '#cbb48a', '#9a7f57', '#d6c29b'];
@@ -208,6 +212,19 @@ function buildInfo(id) {
     g.globalAlpha = 1; g.restore();
     stroke(s.wall, '#4d3d27', 0.056); stroke(s.wall, '#dcc89c', 0.036); stroke(s.wall, '#a99266', 0.014, [0.016, 0.018]);
   }
+  // campos rodeados por la ciudad (fichas en anillo)
+  const inner = d.feats.map((ft, i) => (ft.t === 'field' && !ft.sides.length ? i : -1)).filter(i => i >= 0);
+  const PP = inner.length === 2 ? [[0.3, 0.5], [0.7, 0.5]] : [[0.5, 0.5]];
+  const patches = inner.map((i, k) => ({ i, x: PP[k][0], y: PP[k][1], r: inner.length === 2 ? 0.13 : 0.19 }));
+  const blockers = [];
+  for (const pt of patches) {
+    circle([pt.x, pt.y], pt.r + 0.03, '#4d3d27'); circle([pt.x, pt.y], pt.r + 0.016, '#dcc89c'); circle([pt.x, pt.y], pt.r, '#7fb446');
+    for (let k = 0; k < 120; k++) { const a = rnd() * 6.28, rr = Math.sqrt(rnd()) * pt.r * 0.95; g.fillStyle = greens[k % 5]; g.fillRect(W(pt.x + Math.cos(a) * rr), W(pt.y + Math.sin(a) * rr), 3, 2); }
+    blockers.push({ x: pt.x, y: pt.y, r: pt.r + 0.07 });
+  }
+  const cathedrals = [];
+  d.feats.forEach(ft => { if (ft.cathedral) { cathedrals.push([0.5, 0.42]); blockers.push({ x: 0.5, y: 0.42, r: 0.21 }); } });
+  for (const [cx, cy] of cathedrals) { g.fillStyle = '#8c7a5c'; g.fillRect(W(cx - 0.05), W(cy - 0.14), W(0.1), W(0.28)); g.fillRect(W(cx - 0.13), W(cy - 0.04), W(0.26), W(0.08)); }
   const inFill = (p, x, y) => g.isPointInPath(p, W(x), W(y));
   const inFillM = (p, x, y, m) => inFill(p, x, y) && inFill(p, x + m, y) && inFill(p, x - m, y) && inFill(p, x, y + m) && inFill(p, x, y - m);
   // escudos (valen doble)
@@ -216,7 +233,7 @@ function buildInfo(id) {
     if (!d.feats[i].shield) continue;
     const sp = sh[i].spot;
     const cand = [[0.15, 0.02], [-0.15, 0.02], [0.02, 0.15], [0.02, -0.15], [0.12, 0.12], [-0.12, -0.12]].map(o => [sp[0] + o[0], sp[1] + o[1]]);
-    const p = cand.find(c => inFillM(sh[i].fill, c[0], c[1], 0.06)) || [sp[0] + 0.1, sp[1]];
+    const p = cand.find(c => inFillM(sh[i].fill, c[0], c[1], 0.06) && !blockers.some(b => Math.hypot(c[0] - b.x, c[1] - b.y) < b.r)) || [sp[0] + 0.1, sp[1]];
     shieldPts.push(p);
     const a = W(0.05);
     g.save(); g.translate(W(p[0]), W(p[1]));
@@ -229,7 +246,7 @@ function buildInfo(id) {
 
   // mercancías y mercados (expansiones)
   const OFFS = [[0.16, 0.04], [-0.16, 0.04], [0.04, 0.17], [0.04, -0.16], [0.14, 0.14], [-0.14, -0.13], [-0.13, 0.14], [0.14, -0.13]];
-  const freeIn = (i, m) => OFFS.map(o => [sh[i].spot[0] + o[0], sh[i].spot[1] + o[1]]).find(c => inFillM(sh[i].fill, c[0], c[1], m) && !shieldPts.some(p => Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.12));
+  const freeIn = (i, m) => OFFS.map(o => [sh[i].spot[0] + o[0], sh[i].spot[1] + o[1]]).find(c => inFillM(sh[i].fill, c[0], c[1], m) && !shieldPts.some(p => Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.12) && !blockers.some(b => Math.hypot(c[0] - b.x, c[1] - b.y) < b.r));
   const markets = [];
   for (const i of cities) {
     const ft = d.feats[i];
@@ -245,7 +262,9 @@ function buildInfo(id) {
     }
   }
   // zonas ocupadas (para ubicar árboles y granjeros)
+  const gardensP = {};
   function busy(x, y, m) {
+    for (const k in gardensP) { const p = gardensP[k]; if (Math.hypot(x - p[0], y - p[1]) < 0.11 + m) return true; }
     if (x < 0.02 || y < 0.02 || x > 0.98 || y > 0.98) return true;
     for (const i of cities) { const f = sh[i].fill; if (inFill(f, x, y) || inFill(f, x + m, y) || inFill(f, x - m, y) || inFill(f, x, y + m) || inFill(f, x, y - m)) return true; }
     g.lineWidth = W(0.1 + 2 * m); for (const i of roads) if (g.isPointInStroke(sh[i].path, W(x), W(y))) return true;
@@ -256,8 +275,33 @@ function buildInfo(id) {
     return false;
   }
 
+  // jardines (para el Abad): seto con flores
+  d.feats.forEach((ft, i) => {
+    if (ft.t !== 'garden') return;
+    let p = ft.pos;
+    if (!p && patches.length) p = [patches[0].x - 0.07, patches[0].y];
+    if (!p) {
+      // grilla de lugares posibles, del centro hacia afuera
+      const C = [];
+      for (let x = 0.14; x <= 0.87; x += 0.06) for (let y = 0.14; y <= 0.87; y += 0.06) C.push([x, y]);
+      C.sort((a, b) => Math.hypot(a[0] - 0.5, a[1] - 0.5) - Math.hypot(b[0] - 0.5, b[1] - 0.5));
+      p = C.find(c => !busy(c[0], c[1], 0.07)) || C.find(c => !busy(c[0], c[1], 0.03)) || C.find(c => !busy(c[0], c[1], 0)) || [0.5, 0.5];
+    }
+    gardensP[i] = p;
+    const a = W(0.075);
+    g.save(); g.translate(W(p[0]), W(p[1]));
+    g.fillStyle = '#2f5d22'; g.beginPath(); g.roundRect(-a, -a, 2 * a, 2 * a, a * 0.35); g.fill();
+    g.fillStyle = '#5f9a3a'; g.beginPath(); g.roundRect(-a * 0.78, -a * 0.78, 1.56 * a, 1.56 * a, a * 0.25); g.fill();
+    g.fillStyle = '#d9c79a'; g.fillRect(-a * 0.78, -a * 0.1, 1.56 * a, a * 0.2); g.fillRect(-a * 0.1, -a * 0.78, a * 0.2, 1.56 * a);
+    const fl = ['#f2d24b', '#e86a8c', '#f7f4ea', '#c98be0'];
+    for (let k = 0; k < 18; k++) { g.fillStyle = fl[k % 4]; g.beginPath(); g.arc((rnd() - 0.5) * 1.3 * a, (rnd() - 0.5) * 1.3 * a, a * 0.08, 0, 7); g.fill(); }
+    g.restore();
+  });
+
   // dónde se para un seguidor en cada elemento
   const spots = d.feats.map((ft, i) => {
+    if (ft.t === 'garden') return gardensP[i];
+    if (ft.t === 'field' && !ft.sides.length) { const pt = patches.find(q => q.i === i); return gardensP[d.feats.findIndex(q => q.t === 'garden')] && patches.length === 1 ? [pt.x + 0.09, pt.y] : [pt.x, pt.y]; }
     if (ft.t === 'city' || ft.t === 'road' || ft.t === 'river') return sh[i].spot;
     if (ft.t === 'monastery') { const p = ft.pos || [0.5, 0.5]; return [p[0] - 0.15, p[1] + 0.12]; }
     const an = ft.s.map(gg => anchor(gg, 0.13));
@@ -304,6 +348,7 @@ function buildInfo(id) {
       if (!inFillM(f, x, y, 0.05)) continue;
       if (spots.some(q => Math.hypot(x - q[0], y - q[1]) < 0.15)) continue;
       if (shieldPts.some(p => Math.hypot(x - p[0], y - p[1]) < 0.075)) continue;
+      if (blockers.some(b => Math.hypot(x - b.x, y - b.y) < b.r)) continue;
       if (houses.some(h => Math.hypot(x - h.x, y - h.y) < 0.075)) continue;
       const w = 0.05 + rnd() * 0.032, tall = rnd() < 0.09;
       houses.push({
@@ -335,6 +380,7 @@ function buildInfo(id) {
     if (roads.length >= 3) { const w = wellMesh(); w.position.set(0, TOP, 0); grp.add(w); }
     for (const p of inns) { const m = innMesh(); m.position.set(p.x - 0.5, TOP, p.y - 0.5); m.rotation.y = p.a; grp.add(m); }
     for (const p of markets) { const m = marketMesh(); m.position.set(p[0] - 0.5, TOP, p[1] - 0.5); grp.add(m); }
+    for (const p of cathedrals) { const m = cathedralMesh(); m.position.set(p[0] - 0.5, TOP, p[1] - 0.5); grp.add(m); }
     if (d.spring) for (let k = 0; k < 5; k++) {
       const a = k * 1.3 + 0.4, r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.025 + (k % 3) * 0.008), M('#8d8a82'));
       r.position.set(Math.cos(a) * 0.14, TOP + 0.01, Math.sin(a) * 0.14); r.castShadow = true; grp.add(r);
@@ -460,6 +506,22 @@ function innMesh() {
   for (const m of [body, r, beam, sign, barrel]) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
   return g;
 }
+function cathedralMesh() {
+  const g = new THREE.Group(), stone = M('#d8c7a2'), roof = M('#5d5a66');
+  const nave = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.24), stone); nave.position.set(0, 0.045, 0.02);
+  const nr = new THREE.Mesh(GABLE, roof); nr.scale.set(0.1, 0.06, 0.25); nr.position.set(0, 0.09, 0.02);
+  const tr = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.075, 0.07), stone); tr.position.set(0, 0.0375, 0.04);
+  const trr = new THREE.Mesh(GABLE, roof); trr.scale.set(0.08, 0.05, 0.25); trr.rotation.y = Math.PI / 2; trr.position.set(0, 0.075, 0.04);
+  const parts = [nave, nr, tr, trr];
+  for (const x of [-0.035, 0.035]) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.17, 0.04), stone); t.position.set(x, 0.085, -0.1);
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.09, 4), roof); sp.position.set(x, 0.215, -0.1); sp.rotation.y = Math.PI / 4;
+    parts.push(t, sp);
+  }
+  const rose = new THREE.Mesh(new THREE.CircleGeometry(0.018, 12), M('#3a6fb3')); rose.position.set(0, 0.075, -0.121); rose.rotation.y = Math.PI; parts.push(rose);
+  for (const m of parts) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
+  return g;
+}
 function marketMesh() {
   const g = new THREE.Group();
   for (const [dx, dz, c] of [[-0.03, -0.02, '#c8372d'], [0.035, 0.01, '#2f63c4'], [-0.01, 0.04, '#e2a521']]) {
@@ -470,17 +532,24 @@ function marketMesh() {
   }
   return g;
 }
-const GOOD_STYLE = { miel: ['#f3c64a', '#a8741a'], lana: ['#f4efe2', '#8d8577'], sal: ['#cfe3ee', '#5b7d93'] };
+const GOOD_STYLE = { vino: ['#efdcf2', '#6b2a6e'], trigo: ['#f6e3a1', '#a7791c'], tela: ['#d7e6f5', '#2f5f9e'] };
 function drawGood(g, kind, x, y, r) {
-  const [bg, fg] = GOOD_STYLE[kind];
+  const [bg, fg] = GOOD_STYLE[kind] || ['#eee', '#555'];
   g.save(); g.translate(x, y);
   g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(3, 4, r, 0, 7); g.fill();
   g.fillStyle = bg; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
   g.lineWidth = 3; g.strokeStyle = '#3d2b18'; g.stroke();
-  g.fillStyle = fg; g.strokeStyle = fg; g.lineWidth = 3;
-  if (kind === 'miel') { g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.lineTo(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5); } g.closePath(); g.fill(); }
-  else if (kind === 'lana') { for (const [a, b] of [[-0.25, -0.1], [0.25, -0.1], [0, 0.22], [0, -0.3]]) { g.beginPath(); g.arc(a * r, b * r, r * 0.3, 0, 7); g.stroke(); } }
-  else { g.beginPath(); g.moveTo(0, -r * 0.55); g.lineTo(r * 0.45, 0); g.lineTo(0, r * 0.55); g.lineTo(-r * 0.45, 0); g.closePath(); g.fill(); }
+  g.fillStyle = fg; g.strokeStyle = fg; g.lineWidth = 3; g.lineCap = 'round';
+  if (kind === 'vino') { // racimo de uvas
+    for (const [a, b] of [[-0.3, -0.3], [0, -0.3], [0.3, -0.3], [-0.15, -0.02], [0.15, -0.02], [0, 0.26]]) { g.beginPath(); g.arc(a * r, b * r, r * 0.17, 0, 7); g.fill(); }
+    g.beginPath(); g.moveTo(0, -r * 0.48); g.lineTo(r * 0.12, -r * 0.7); g.stroke();
+  } else if (kind === 'trigo') { // espiga
+    g.beginPath(); g.moveTo(0, r * 0.65); g.lineTo(0, -r * 0.6); g.stroke();
+    for (let k = 0; k < 4; k++) { const y0 = -r * 0.45 + k * r * 0.25; for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(sx * r * 0.14, y0, r * 0.1, r * 0.17, sx * 0.5, 0, 7); g.fill(); } }
+  } else { // rollo de tela
+    g.fillRect(-r * 0.5, -r * 0.35, r, r * 0.7);
+    g.fillStyle = bg; for (let k = -1; k <= 1; k++) g.fillRect(-r * 0.5, k * r * 0.2 - r * 0.03, r, r * 0.06);
+  }
   g.restore();
 }
 
@@ -620,16 +689,42 @@ const woodTex = (() => {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
   return t;
 })();
-const ROLE = { road: 'Ladrón', city: 'Caballero', monastery: 'Monje', field: 'Granjero' };
+// abad: túnica con capucha en punta
+const abbotGeo = (() => {
+  const m = new THREE.Shape();
+  m.moveTo(-0.4, 0); m.lineTo(0.4, 0); m.quadraticCurveTo(0.34, 0.35, 0.27, 0.6); m.quadraticCurveTo(0.25, 0.69, 0.2, 0.73);
+  m.quadraticCurveTo(0.29, 0.92, 0.12, 1.08); m.lineTo(0, 1.22); m.lineTo(-0.12, 1.08); m.quadraticCurveTo(-0.29, 0.92, -0.2, 0.73);
+  m.quadraticCurveTo(-0.25, 0.69, -0.27, 0.6); m.quadraticCurveTo(-0.34, 0.35, -0.4, 0);
+  const g = new THREE.ExtrudeGeometry(m, { depth: MEEPLE_D - 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.035, bevelSegments: 3, curveSegments: 10 });
+  g.translate(0, 0.035, -(MEEPLE_D - 0.08) / 2); g.scale(MEEPLE_H, MEEPLE_H, MEEPLE_H); g.computeVertexNormals();
+  return g;
+})();
+// cerdo: cuerpo, cabeza, hocico, orejas y patas
+const pigGeo = (() => {
+  const P = [];
+  const add = (geo, x, y, z, sx = 1, sy = 1, sz = 1) => { geo.scale(sx, sy, sz); geo.translate(x, y, z); P.push(geo.toNonIndexed()); };
+  add(new THREE.SphereGeometry(1, 14, 10), 0, 0.075, 0, 0.065, 0.05, 0.095);
+  add(new THREE.SphereGeometry(1, 12, 8), 0, 0.095, 0.085, 0.042, 0.04, 0.04);
+  add(new THREE.CylinderGeometry(0.018, 0.02, 0.025, 10).rotateX(Math.PI / 2), 0, 0.09, 0.128);
+  for (const sx of [-1, 1]) add(new THREE.ConeGeometry(0.014, 0.03, 6), sx * 0.026, 0.135, 0.08);
+  for (const [x, z] of [[-0.035, -0.05], [0.035, -0.05], [-0.035, 0.05], [0.035, 0.05]]) add(new THREE.CylinderGeometry(0.012, 0.012, 0.04, 6), x, 0.02, z);
+  add(new THREE.TorusGeometry(0.012, 0.004, 5, 10, Math.PI * 1.5), 0, 0.09, -0.1);
+  return mergeGeometries(P);
+})();
+const ROLE = { road: 'Ladrón', city: 'Caballero', monastery: 'Monje', field: 'Granjero', garden: 'Abad' };
+const KIND_NAME = { normal: 'Seguidor', big: 'Seguidor grande', abbot: 'Abad', builder: 'Constructor', pig: 'Cerdo' };
 function makePawn(color, opts = {}) {
   const outer = new THREE.Group(), inner = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color, map: woodTex, roughness: 0.7, metalness: 0, transparent: !!opts.ghost, opacity: opts.ghost ? 0.55 : 1 });
-  const m = new THREE.Mesh(meepleGeo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true;
+  const kind = opts.kind || (opts.big ? 'big' : 'normal');
+  const m = new THREE.Mesh(kind === 'abbot' ? abbotGeo : kind === 'pig' ? pigGeo : meepleGeo, mat); m.castShadow = !opts.ghost; m.receiveShadow = true;
+  if (kind === 'pig') mat.map = null;
+  if (kind === 'builder') m.scale.set(0.8, 1.12, 0.9);
   if (opts.farmer) { // el granjero va acostado boca arriba, como en el juego de mesa
     m.rotation.x = -Math.PI / 2; m.position.set(0, MEEPLE_H * MEEPLE_D / 2, MEEPLE_H / 2);
   }
   inner.add(m);
-  inner.scale.setScalar(opts.big ? 1.4 : 1);
+  inner.scale.setScalar(kind === 'big' ? 1.4 : kind === 'pig' ? 1.15 : 1);
   outer.add(inner);
   outer.userData.mat = mat;
   return outer;
@@ -651,8 +746,10 @@ const legal = new Map();
 const tileObjs = {}, meepleObjs = {};
 const pops = [];
 let pendingProps = false;
-let useBig = false;
-function bigMode() { const P = state && state.players[state.cur]; return !!P && P.big > 0 && (useBig || P.meeples <= 0); }
+// figura elegida en el panel (seguidor, grande, abad, constructor o cerdo)
+let pickKind = 'normal';
+function availKinds() { const ks = new Set(); for (const sp of R.meepleSpots(state)) sp.kinds.forEach(k => ks.add(k)); return R.KINDS.filter(k => ks.has(k)); }
+function selKind() { const ks = availKinds(); return ks.includes(pickKind) ? pickKind : ks[0] || 'normal'; }
 
 const markerGroup = new THREE.Group(); board.add(markerGroup);
 const markerMat = new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.25, depthWrite: false });
@@ -708,7 +805,7 @@ function sync(animate = true) {
     const g = makeTile(state.board[k]); g.userData.tag = 'ficha'; board.add(g); tileObjs[k] = g; changed = true;
     if (animate) {
       const n = state.players.length, placer = state.phase === 'meeple' ? state.cur : (state.cur - 1 + n) % n;
-      hands.carry(placer, g, toWorld(g.position.clone()), 'tile');
+      hands.carry(placer, g, toWorld(g.position.clone()), 'tile', () => sfx.place());
     }
   }
   if (changed) { if (animate && hands.busy('tile')) pendingProps = true; else rebuildProps(); }
@@ -716,11 +813,11 @@ function sync(animate = true) {
   const ids = new Set(state.meeples.map(m => m.id));
   for (const id in meepleObjs) if (!ids.has(+id)) { board.remove(meepleObjs[id]); delete meepleObjs[id]; }
   for (const m of state.meeples) if (!meepleObjs[m.id]) {
-    const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, big: m.big }); g.userData.tag = 'seguidor';
+    const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, kind: m.kind || (m.big ? 'big' : 'normal') }); g.userData.tag = 'seguidor';
     g.position.copy(spotWorld(m.x, m.y, m.li));
     faceSeat(g, m.pl);
     board.add(g); meepleObjs[m.id] = g;
-    if (animate) hands.carry(m.pl, g, toWorld(g.position.clone()), 'pawn');
+    if (animate) hands.carry(m.pl, g, toWorld(g.position.clone()), 'pawn', () => sfx.meeple());
   }
 
   // casillas válidas
@@ -737,14 +834,15 @@ function sync(animate = true) {
   optGroup.clear(); hoverOpt = null;
   if (state.phase === 'meeple' && canAct()) {
     const pc = state.players[state.cur].color;
-    for (const li of R.meepleOptions(state)) {
+    const kind = selKind();
+    for (const li of R.meepleOptions(state, kind)) {
       const pos = spotWorld(state.last.x, state.last.y, li);
       const tl = state.board[R.key(state.last.x, state.last.y)];
-      const farmer = R.DEFS[tl.id].feats[li].t === 'field';
+      const farmer = R.DEFS[tl.id].feats[li].t === 'field' && (kind === 'normal' || kind === 'big');
       const grp = new THREE.Group(); grp.position.copy(pos);
       const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#fff6d8', transparent: true, opacity: 0.9, depthWrite: false }));
       ring.position.y = 0.003;
-      const pawn = makePawn(pc, { ghost: true, farmer, big: bigMode() }); faceSeat(pawn, state.cur);
+      const pawn = makePawn(pc, { ghost: true, farmer, kind }); faceSeat(pawn, state.cur);
       const hit = new THREE.Mesh(hitGeo, hitMat); hit.userData.li = li;
       grp.add(ring, pawn, hit); grp.userData = { li, pawn, ring, hit };
       optGroup.add(grp);
@@ -768,20 +866,75 @@ function dispatch(a) {
   afterState(info);
   if (net.mode === 'host') broadcastState();
 }
-// ============ sonido: aviso de turno (sintetizado, sin archivos) ============
-const snd = { ctx: null, on: true };
-try { snd.on = localStorage.getItem('comarca-sound') !== 'off'; } catch { }
+// ============ sonido: música de fondo + efectos sintetizados ============
+// Música medieval con licencias libres (lista y créditos tomados del juego Agartha de Patoje).
+const TRACKS = [
+  ['one-bard-band', 'One Bard Band', 'Alexander Nakarada', 'CC BY 4.0'],
+  ['tavern-brawl', 'Tavern Brawl', 'Alexander Nakarada ft. Kevin MacLeod', 'CC BY 4.0'],
+  ['forest-walk', 'Forest Walk', 'Alexander Nakarada', 'CC BY 4.0'],
+  ['adventure', 'Adventure', 'Alexander Nakarada', 'CC BY 4.0'],
+  ['now-we-ride', 'Now We Ride', 'Alexander Nakarada', 'CC BY 4.0'],
+  ['old-tower-inn', 'Medieval: The Old Tower Inn', 'RandomMind', 'CC0'],
+  ['kings-feast', "Medieval: King's Feast", 'RandomMind', 'CC0'],
+  ['market-day', 'Market Day', 'RandomMind', 'CC0'],
+  ['exploration', 'Medieval: Exploration', 'RandomMind', 'CC0'],
+  ['rejoicing', 'Medieval: Rejoicing', 'RandomMind', 'CC0'],
+  ['fireside-tales', 'Fireside Tales', 'Darren Curtis', 'CC BY 3.0'],
+  ['ale-and-anecdotes', 'Ale And Anecdotes', 'Darren Curtis', 'CC BY 3.0'],
+  ['a-robust-crew', 'A Robust Crew', 'Darren Curtis', 'CC BY 3.0'],
+  ['minstrels-song', "Minstrel's Song", 'Keys of Moon', 'CC BY 4.0'],
+  ['bustling-village', 'Bustling Village', 'PeriTune', 'CC BY 4.0'],
+].map(([file, title, author, license]) => ({ file, title, author, license }));
+const SND_KEY = 'comarca-sonido';
+const snd = { ctx: null, unlocked: false, music: null, queue: [], now: null, cfg: { musicOn: true, musicVol: 0.3, sfxOn: true, sfxVol: 0.7 } };
+try { Object.assign(snd.cfg, JSON.parse(localStorage.getItem(SND_KEY) || '{}')); if (localStorage.getItem('comarca-sound') === 'off') snd.cfg.sfxOn = false; } catch { }
+const saveSnd = () => { try { localStorage.setItem(SND_KEY, JSON.stringify(snd.cfg)); } catch { } };
 function audio() {
   if (!snd.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; snd.ctx = new AC(); }
   if (snd.ctx.state === 'suspended') snd.ctx.resume();
   return snd.ctx;
 }
+function nextTrack() {
+  if (!snd.music) return;
+  if (!snd.queue.length) {
+    const a = TRACKS.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    if (snd.now && a[0].file === snd.now.file) a.push(a.shift());
+    snd.queue = a;
+  }
+  snd.now = snd.queue.shift();
+  snd.music.src = `music/${snd.now.file}.mp3`;
+  if (snd.cfg.musicOn && snd.unlocked) snd.music.play().catch(() => { });
+  renderSoundPanel();
+}
+function applyMusic() {
+  if (!snd.music) { snd.music = new Audio(); snd.music.preload = 'none'; snd.music.addEventListener('ended', nextTrack); snd.music.addEventListener('error', () => setTimeout(nextTrack, 1500)); }
+  snd.music.volume = snd.cfg.musicVol;
+  if (snd.cfg.musicOn && snd.unlocked) { if (!snd.music.src) nextTrack(); else snd.music.play().catch(() => { }); }
+  else snd.music.pause();
+}
 // el navegador solo deja sonar después de que tocaste algo en la página
-for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => audio(), { once: true, capture: true });
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { snd.unlocked = true; audio(); applyMusic(); }, { once: true, capture: true });
+// efectos
+function sfxOut(ctx, vol) { const g = ctx.createGain(); g.gain.value = vol * snd.cfg.sfxVol; g.connect(ctx.destination); return g; }
+function sfxReady() { if (!snd.cfg.sfxOn || !snd.unlocked) return null; const c = audio(); return c && c.state === 'running' ? c : null; }
+function tone(freq, dur, { type = 'sine', gain = 0.3, at = 0, slide = 0, attack = 0.005 } = {}) {
+  const c = sfxReady(); if (!c) return;
+  const t = c.currentTime + at, o = c.createOscillator(), env = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+  env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(1, t + attack); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(env).connect(sfxOut(c, gain)); o.start(t); o.stop(t + dur + 0.05);
+}
+function noise(dur, { gain = 0.4, at = 0, freq = 1200, q = 1 } = {}) {
+  const c = sfxReady(); if (!c) return;
+  const t = c.currentTime + at, buf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+  const src = c.createBufferSource(), f = c.createBiquadFilter(); src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  src.connect(f).connect(sfxOut(c, gain)); src.start(t);
+}
 // campana: fundamental + parciales inarmónicos que se apagan rápido
-function bell(ctx, t, freq, vol, dur = 1.6) {
-  const out = ctx.createGain(); out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(vol, t + 0.008); out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  out.connect(ctx.destination);
+function bell(t, freq, vol, dur = 1.6) {
+  const ctx = sfxReady(); if (!ctx) return;
+  const out = sfxOut(ctx, 1); out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(vol * snd.cfg.sfxVol, t + 0.008); out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   for (const [r, a, d] of [[1, 1, 1], [2.01, 0.45, 0.6], [2.76, 0.25, 0.4], [4.07, 0.12, 0.25]]) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'sine'; o.frequency.value = freq * r;
@@ -789,20 +942,41 @@ function bell(ctx, t, freq, vol, dur = 1.6) {
     o.connect(g); g.connect(out); o.start(t); o.stop(t + dur);
   }
 }
+const sfx = {
+  click() { noise(0.04, { freq: 2400, q: 3, gain: 0.3 }); tone(900, 0.05, { type: 'triangle', gain: 0.06 }); },
+  place() { tone(140, 0.18, { slide: 70, gain: 0.5 }); noise(0.09, { freq: 500, q: 0.8, gain: 0.5 }); },
+  meeple() { tone(520, 0.07, { type: 'triangle', gain: 0.22 }); tone(780, 0.09, { type: 'triangle', gain: 0.18, at: 0.05 }); noise(0.03, { freq: 3000, q: 4, gain: 0.22 }); },
+  score() { [988, 1319, 1568].forEach((f, i) => tone(f, 0.22, { type: 'triangle', gain: 0.16, at: i * 0.07 })); },
+  fanfare() { [523, 659, 784, 1046].forEach((f, i) => tone(f, i === 3 ? 1.1 : 0.22, { type: 'triangle', gain: 0.2, at: i * 0.16 })); },
+};
 function playTurn(mine) {
-  if (!snd.on) return;
-  const ctx = audio(); if (!ctx || ctx.state !== 'running') return;
+  const ctx = sfxReady(); if (!ctx) return;
   const t = ctx.currentTime + 0.02;
-  if (mine) { bell(ctx, t, 784, 0.22); bell(ctx, t + 0.14, 988, 0.2); bell(ctx, t + 0.28, 1175, 0.24, 2.2); } // sol-si-re: ¡te toca!
-  else bell(ctx, t, 659, 0.07, 0.9); // toque suave cuando pasa el turno a otro
+  if (mine) { bell(t, 784, 0.22); bell(t + 0.14, 988, 0.2); bell(t + 0.28, 1175, 0.24, 2.2); } // sol-si-re: ¡te toca!
+  else bell(t, 659, 0.07, 0.9); // toque suave cuando pasa el turno a otro
 }
-function renderSoundBtn() {
-  const b = $('#btnSound'); if (!b) return;
-  b.title = snd.on ? 'Silenciar avisos de turno' : 'Activar avisos de turno';
-  b.classList.toggle('muted', !snd.on);
+// clic de madera en botones
+document.addEventListener('click', e => { const b = e.target.closest('button, input[type=checkbox]'); if (b && !b.disabled) sfx.click(); }, true);
+// panel de sonido
+function renderSoundPanel() {
+  const c = snd.cfg, b = $('#btnSound');
+  b.classList.toggle('muted', !c.musicOn && !c.sfxOn);
+  b.title = 'Sonido y música';
+  const el = $('#soundPanel'); if (!el) return;
+  el.querySelector('#sMusic').checked = c.musicOn; el.querySelector('#sMusicVol').value = Math.round(c.musicVol * 100);
+  el.querySelector('#sSfx').checked = c.sfxOn; el.querySelector('#sSfxVol').value = Math.round(c.sfxVol * 100);
+  el.querySelector('#sNow').innerHTML = snd.now ? `<b>${esc(snd.now.title)}</b><br>${esc(snd.now.author)} · ${snd.now.license}` : (c.musicOn ? 'La música arranca cuando tocás algo en la página.' : 'Música apagada');
 }
-$('#btnSound').onclick = () => { snd.on = !snd.on; try { localStorage.setItem('comarca-sound', snd.on ? 'on' : 'off'); } catch { } renderSoundBtn(); if (snd.on) playTurn(true); };
-renderSoundBtn();
+$('#btnSound').onclick = e => { e.stopPropagation(); const el = $('#soundPanel'); el.hidden = !el.hidden; renderSoundPanel(); };
+document.addEventListener('pointerdown', e => { const el = $('#soundPanel'); if (!el.hidden && !el.contains(e.target) && !e.target.closest('#btnSound')) el.hidden = true; });
+$('#sMusic').onchange = e => { snd.cfg.musicOn = e.target.checked; saveSnd(); applyMusic(); renderSoundPanel(); };
+$('#sMusicVol').oninput = e => { snd.cfg.musicVol = e.target.value / 100; saveSnd(); if (snd.music) snd.music.volume = snd.cfg.musicVol; };
+$('#sSfx').onchange = e => { snd.cfg.sfxOn = e.target.checked; saveSnd(); renderSoundPanel(); if (snd.cfg.sfxOn) playTurn(true); };
+$('#sSfxVol').oninput = e => { snd.cfg.sfxVol = e.target.value / 100; saveSnd(); };
+$('#sSfxVol').onchange = () => sfx.meeple();
+$('#sNext').onclick = () => { if (!snd.cfg.musicOn) { snd.cfg.musicOn = true; saveSnd(); } snd.unlocked = true; if (!snd.music) applyMusic(); nextTrack(); };
+$('#sCredits').onclick = () => { $('#soundPanel').hidden = true; buildRules(); $('#help').hidden = false; setTimeout(() => $('#musicCredits')?.scrollIntoView({ block: 'start' }), 50); };
+renderSoundPanel();
 // si la pestaña está escondida, el título avisa
 let titleBlink = 0;
 function notifyTitle() {
@@ -820,14 +994,15 @@ function announceTurn(prev) {
 
 function afterState(info) {
   state.players.forEach((p, i) => { if (info && Math.floor(p.score / 50) > (info.laps[i] ?? 0)) toast(`${p.name} dio la vuelta al tablero · ficha de ${Math.floor(p.score / 50) * 50}`, p.color); });
-  if (!info || info.turn !== state.turn) useBig = false;
+  if (!info || info.turn !== state.turn) pickKind = 'normal';
   for (const ev of state.events || []) { popup(ev); if (ev.pts > 0 || ev.goods) for (const p of ev.players || []) seats.react(p, 'cheer'); }
+  if ((state.events || []).some(ev => ev.pts > 0)) setTimeout(() => sfx.score(), 350);
   if (state.current && (!info || info.current !== state.current || info.turn !== state.turn)) resetRotation();
   sync(true);
   if (net.mode !== 'client') save();
   if (net.mode && state.phase === 'place' && info && info.cur !== state.cur && state.cur === net.seat) toast('¡Es tu turno!', state.players[net.seat].color);
   if (info) announceTurn(info.cur);
-  if (state.phase === 'over' && (!info || info.phase !== 'over')) setTimeout(showOver, 1600);
+  if (state.phase === 'over' && (!info || info.phase !== 'over')) { setTimeout(showOver, 1600); setTimeout(() => sfx.fanfare(), 1400); }
 }
 const canAct = () => !!state && (!net.mode || state.cur === net.seat);
 
@@ -892,7 +1067,7 @@ canvas.addEventListener('pointerup', e => {
     else { for (let k = 1; k < 4; k++) if (L.rots.includes(mod4(r + k))) { rotate(k); break; } }
   } else if (state.phase === 'meeple' && !hands.busy('tile')) {
     const hits = ray.intersectObjects(optGroup.children.map(g => g.userData.hit), false);
-    if (hits.length) { const li = hits[0].object.userData.li, t = optText(li), c = state.players[state.cur].color; dispatch({ type: 'meeple', feat: li, big: bigMode() }); if (t) toast(t.replace(/<[^>]+>/g, ''), c); }
+    if (hits.length) { const li = hits[0].object.userData.li, t = optText(li), c = state.players[state.cur].color; dispatch({ type: 'meeple', feat: li, kind: selKind() }); if (t) toast(t.replace(/<[^>]+>/g, ''), c); }
   }
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -948,52 +1123,66 @@ function viewPlayers() {
 const MEEPLE_D2 = 'M40 100L12 100Q3 100 7 92L25 58L7 51Q-4 47-1 40Q2 34 13 34L35 33Q25 28 25 18Q25 0 50 0Q75 0 75 18Q75 28 65 33L87 34Q98 34 101 40Q104 47 93 51L75 58L93 92Q97 100 88 100L60 100Q50 66 40 100Z';
 const PAWN_SVG = c => `<svg viewBox="-4 -2 108 104" width="13" height="13"><path d="${MEEPLE_D2}" fill="${c}"/></svg>`;
 // qué hace cada cosa de la ficha (para el panel y el aviso al poner un seguidor)
-function roleText(ft) {
-  if (ft.t === 'road') return `<b>Ladrón</b> en este camino: al cerrarlo cobrás 1 punto por ficha${ft.inn ? ', el doble por la posada (0 si queda sin terminar)' : ''}.`;
-  if (ft.t === 'city') return `<b>Caballero</b> en esta ciudad: al cerrar la muralla cobrás ${ft.market ? '3' : '2'} por ficha y 2 por escudo${ft.good ? `. Quien la cierre se lleva la ${ft.good}` : ''}.`;
-  if (ft.t === 'monastery') return '<b>Monje</b> en este monasterio: cuando lo rodeen las 8 fichas de alrededor cobrás 9 puntos.';
-  if (ft.t === 'field') return '<b>Granjero</b> en este campo: se queda acostado hasta el final y da 3 puntos por cada ciudad completa que toque.';
+function roleText(ft, kind = 'normal') {
+  if (kind === 'builder') return `<b>Constructor</b> en ${ft.t === 'city' ? 'esta ciudad' : 'este camino'}: cada vez que la agrandes con una ficha jugás otro turno seguido. Vuelve cuando la construcción se cierra.`;
+  if (kind === 'pig') return '<b>Cerdo</b> en este campo: al final tu granjero cobra 4 por ciudad completa en vez de 3.';
+  if (kind === 'abbot') return `<b>Abad</b> en este ${ft.t === 'garden' ? 'jardín' : 'monasterio'}: cobra 9 cuando lo rodean las 8 fichas. En un turno podés retirarlo en vez de poner seguidor y cobrar 1 por ficha alrededor (él incluido).`;
+  const g = kind === 'big' ? ' (cuenta como dos para la mayoría)' : '';
+  if (ft.t === 'road') return `<b>Ladrón</b>${g} en este camino: al cerrarlo cobrás 1 punto por ficha${ft.inn ? ', el doble por la posada (0 si queda sin terminar)' : ''}.`;
+  if (ft.t === 'city') return `<b>Caballero</b>${g} en esta ciudad: al cerrar la muralla cobrás ${ft.cathedral ? '3' : '2'} por ficha y por escudo${ft.cathedral ? ' por la catedral (0 si queda sin terminar)' : ''}${ft.good ? `. Quien la cierre se lleva el ${ft.good === 'tela' ? 'rollo de tela' : ft.good}` : ''}.`;
+  if (ft.t === 'monastery') return `<b>Monje</b>${g} en este monasterio: cuando lo rodeen las 8 fichas de alrededor cobrás 9 puntos.`;
+  if (ft.t === 'field') return `<b>Granjero</b>${g} en este campo: se queda acostado hasta el final y da 3 puntos por cada ciudad completa que toque.`;
   return '';
 }
 function tileText(id, mine = true) {
   const fs = R.DEFS[id].feats, n = t => fs.filter(f => f.t === t).length, out = [];
   if (n('river')) out.push('un tramo de río');
-  if (n('city')) out.push((n('city') > 1 ? `${n('city')} ciudades` : 'una ciudad') + (fs.some(f => f.shield) ? ' con escudo' : '') + (fs.some(f => f.market) ? ' y mercado' : '') + (fs.some(f => f.good) ? ` con ${fs.filter(f => f.good).map(f => f.good).join(' y ')}` : ''));
+  if (n('city')) out.push((n('city') > 1 ? `${n('city')} ciudades` : 'una ciudad') + (fs.some(f => f.shield) ? ' con escudo' : '') + (fs.some(f => f.cathedral) ? ' y catedral' : '') + (fs.some(f => f.good) ? ` con ${fs.filter(f => f.good).map(f => f.good).join(' y ')}` : ''));
   if (n('road')) out.push((n('road') > 1 ? `un cruce de ${n('road')} caminos` : 'un camino') + (fs.some(f => f.inn) ? ' con posada' : ''));
   if (n('monastery')) out.push('un monasterio');
+  if (n('garden')) out.push('un jardín');
   if (n('field')) out.push(n('field') > 1 ? `${n('field')} campos` : 'un campo');
-  const roles = [...new Set(fs.map(f => ROLE[f.t]).filter(Boolean))].filter(r => r !== 'Granjero' || state?.opts.farmers);
+  const roles = [...new Set(fs.map(f => ROLE[f.t]).filter(Boolean))].filter(r => (r !== 'Granjero' || state?.opts.farmers) && (r !== 'Abad' || state?.opts.abbot));
   const list = out.length > 1 ? out.slice(0, -1).join(', ') + ' y ' + out.at(-1) : out[0];
   return `Tiene ${list}.` + (roles.length ? `<br>Después ${mine ? 'podés' : 'puede'} poner un ${roles.map(r => r.toLowerCase()).join(', un ').replace(/, un ([^,]+)$/, ' o un $1')}.` : '');
 }
 function optText(li) {
   if (li == null || !state?.last) return '';
   const tl = state.board[R.key(state.last.x, state.last.y)];
-  return roleText(R.DEFS[tl.id].feats[li]);
+  return roleText(R.DEFS[tl.id].feats[li], selKind());
 }
-const pickSVG = (c, big) => `<svg viewBox="-4 -2 108 104" width="${big ? 30 : 22}" height="${big ? 30 : 22}"><path d="${MEEPLE_D2}" fill="${c}" stroke="#0006" stroke-width="3"/></svg>`;
+const KIND_PATH = { abbot: 'M10 100L90 100Q75 70 72 50Q70 43 66 40Q73 25 60 12L50 0L40 12Q27 25 34 40Q30 43 28 50Q25 70 10 100Z' };
+const PIG_SVG = c => `<svg viewBox="0 0 100 70" width="26" height="20"><ellipse cx="45" cy="38" rx="34" ry="22" fill="${c}" stroke="#0006" stroke-width="3"/><circle cx="80" cy="32" r="15" fill="${c}" stroke="#0006" stroke-width="3"/><ellipse cx="93" cy="34" rx="6" ry="8" fill="${c}" stroke="#0006" stroke-width="3"/><path d="M73 18l4-12 7 12z" fill="${c}"/><rect x="22" y="54" width="8" height="14" fill="${c}"/><rect x="56" y="54" width="8" height="14" fill="${c}"/></svg>`;
+const kindSVG = (c, k, size = 22) => k === 'pig' ? PIG_SVG(c)
+  : `<svg viewBox="-4 -2 108 104" width="${k === 'big' ? size * 1.35 : size}" height="${k === 'big' ? size * 1.35 : size}"${k === 'builder' ? ' style="transform:scaleX(.8)"' : ''}><path d="${KIND_PATH[k] || MEEPLE_D2}" fill="${c}" stroke="#0006" stroke-width="3"/></svg>`;
+const pickSVG = (c, big) => kindSVG(c, big ? 'big' : 'normal');
+const KIND_NOTE = { normal: P => `te quedan ${P.meeples}`, big: () => 'cuenta como dos', abbot: () => 'monasterio o jardín', builder: () => 'te da turno doble', pig: () => 'granjero cobra 4' };
 function renderPick() {
-  const P0 = state.players[state.cur], opts = state.phase === 'meeple' && canAct() ? R.meepleOptions(state).length : 0;
   const el = $('#pick');
-  if (!opts) { el.innerHTML = ''; return; }
-  const big = bigMode();
-  el.innerHTML = `<button data-big="0" class="${!big ? 'on' : ''}" ${P0.meeples > 0 ? '' : 'disabled'}>${pickSVG(P0.color)}<span>Seguidor<small>te quedan ${P0.meeples}</small></span></button>` +
-    (state.opts.exp?.includes('royal') ? `<button data-big="1" class="${big ? 'on' : ''}" ${P0.big > 0 ? '' : 'disabled'}>${pickSVG(P0.color, true)}<span>Seguidor grande<small>cuenta como dos</small></span></button>` : '');
+  if (state.phase !== 'meeple' || !canAct()) { el.innerHTML = ''; return; }
+  const P0 = state.players[state.cur], ks = availKinds(), sel = selKind(), ab = R.myAbbot(state);
+  el.innerHTML = ks.map(k => `<button data-kind="${k}" class="${k === sel ? 'on' : ''}">${kindSVG(P0.color, k)}<span>${KIND_NAME[k]}<small>${KIND_NOTE[k](P0)}</small></span></button>`).join('') +
+    (ab ? `<button data-abbot="1" class="abbotBtn">${kindSVG(P0.color, 'abbot')}<span>Retirar el abad<small>cobrás ${R.abbotValue(state)} y termina el turno</small></span></button>` : '');
 }
 // seguidores de cada jugador: los que tiene en la mano (llenos) y los que están en el tablero (huecos), y qué rol cumple cada uno
-const ROLE_PL = { Ladrón: 'ladrones', Caballero: 'caballeros', Monje: 'monjes', Granjero: 'granjeros' };
+const ROLE_PL = { Ladrón: 'ladrones', Caballero: 'caballeros', Monje: 'monjes', Granjero: 'granjeros', Abad: 'abades', Constructor: 'constructores', Cerdo: 'cerdos' };
 const meepleIcon = (c, { off = false, size = 15, lying = false } = {}) =>
   `<svg viewBox="-4 -2 108 104" width="${size}" height="${size}" class="mi${lying ? ' lying' : ''}"><path d="${MEEPLE_D2}" fill="${off ? 'none' : c}" stroke="${off ? lighten(c) : c === '#2a2a30' ? '#8d8d99' : '#0005'}" stroke-width="${off ? 7 : 4}" opacity="${off ? 0.6 : 1}"/></svg>`;
 function followersHTML(p, i) {
-  const royal = state.opts.exp?.includes('royal');
-  const onBoard = state.meeples.filter(m => m.pl === i);
-  const used = onBoard.filter(m => !m.big).length;
+  const onBoard = state.meeples.filter(m => m.pl === i), kindOf = m => m.kind || (m.big ? 'big' : 'normal');
+  const used = onBoard.filter(m => kindOf(m) === 'normal').length;
   const hand = Array.from({ length: 7 }, (_, k) => meepleIcon(p.color, { off: k >= 7 - used })).join('');
-  const big = royal ? `<span class="bigp" title="Seguidor grande">${meepleIcon(p.color, { off: p.big <= 0, size: 21 })}</span>` : '';
+  const extra = [['big', 'Seguidor grande', 21], ['abbot', 'Abad', 17], ['builder', 'Constructor', 15], ['pig', 'Cerdo', 15]]
+    .filter(([k]) => (p[k === 'big' ? 'big' : k] || 0) + onBoard.filter(m => kindOf(m) === k).length > 0)
+    .map(([k, t, sz]) => `<span class="bigp${p[k] > 0 ? '' : ' offk'}" title="${t}${p[k] > 0 ? '' : ' (en el tablero)'}">${k === 'big' ? meepleIcon(p.color, { off: p.big <= 0, size: sz }) : kindSVG(p.color, k, sz)}</span>`).join('');
   const roles = {};
-  for (const m of onBoard) { const tl = state.board[R.key(m.x, m.y)], r = ROLE[R.DEFS[tl.id].feats[m.li].t]; if (r) roles[r] = (roles[r] || 0) + 1; }
-  const chips = Object.entries(roles).map(([r, n]) => `<span class="rc">${meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] : r.toLowerCase()}</span>`).join('');
-  return `<div class="pw"><span class="hand">${hand}${big}</span><span class="cnt">${p.meeples}/7</span></div>${chips ? `<div class="roles">${chips}</div>` : ''}`;
+  for (const m of onBoard) {
+    const k = kindOf(m), tl = state.board[R.key(m.x, m.y)];
+    const r = k === 'abbot' ? 'Abad' : k === 'builder' ? 'Constructor' : k === 'pig' ? 'Cerdo' : ROLE[R.DEFS[tl.id].feats[m.li].t];
+    if (r) roles[r] = (roles[r] || 0) + 1;
+  }
+  const chips = Object.entries(roles).map(([r, n]) => `<span class="rc">${r === 'Cerdo' ? '' : meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] || r.toLowerCase() : r.toLowerCase()}</span>`).join('');
+  return `<div class="pw"><span class="hand">${hand}${extra}</span><span class="cnt">${p.meeples}/7</span></div>${chips ? `<div class="roles">${chips}</div>` : ''}`;
 }
 function updateHUD() {
   if (!state) return;
@@ -1002,7 +1191,7 @@ function updateHUD() {
     <div class="pl ${i === state.cur && state.phase !== 'over' ? 'on' : ''}" style="--pc:${p.color}">
       <div class="pl-top ${net.mode && net.lobby[i] && net.lobby[i].online === false ? 'off-line' : ''}"><span class="dot"></span><span class="nm">${esc(p.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="sc">${p.score}</span></div>
       ${followersHTML(p, i)}
-      ${state.opts.exp?.includes('goods') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" title="${k}">${p.goods[k] || 0}</span>`).join('')}</div>` : ''}
+      ${state.opts.exp?.includes('traders') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" title="${k}">${k} ${p.goods[k] || 0}</span>`).join('')}</div>` : ''}
     </div>`).join('');
   updateTrack();
   const P0 = state.players[state.cur];
@@ -1012,7 +1201,7 @@ function updateHUD() {
   if (state.phase === 'over') msg = 'Partida terminada · <a href="#" id="showResults" style="color:var(--gold)">ver resultados</a>';
   else if (!canAct()) msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> está jugando…${net.code ? ` <span class="tag" style="background:#6b5638">Sala ${net.code}</span>` : ''}`;
   else if (state.phase === 'place') msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · colocá la ficha${riverPhase ? ' <span class="tag">Fase del río</span>' : ''}`;
-  else msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${R.meepleOptions(state).length ? 'elegí un seguidor y dónde ponerlo, o terminá el turno' : 'terminá el turno'}`;
+  else msg = `<b style="color:${lighten(cur.color)}">${esc(cur.name)}</b> · ${R.meepleSpots(state).length ? 'elegí un seguidor y dónde ponerlo, o terminá el turno' : 'terminá el turno'}`;
   $('#phase').innerHTML = msg;
   $('#left').textContent = `${R.remaining(state)} fichas`;
   const card = $('#tileCard');
@@ -1026,7 +1215,7 @@ function updateHUD() {
     : mine ? `${who}${net.mode ? 'Tu ficha' : `Ficha de ${esc(cur.name)}`}` : `${who}Ficha de ${esc(cur.name)}`;
   $('#waitInfo').innerHTML = mine ? '' : state.phase === 'place' ? `Esperando a que ${esc(cur.name)} la coloque…` : `Esperando a que ${esc(cur.name)} termine el turno…`;
   $('#bagLeft').textContent = state.phase === 'place' ? `Quedan ${R.remaining(state)} en la bolsa` : '';
-  $('#meepleInfo').innerHTML = state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleOptions(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
+  $('#meepleInfo').innerHTML = state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleSpots(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
   $('#tileInfo').innerHTML = state.phase === 'place' && state.current ? tileText(state.current, canAct()) : '';
   showOptInfo();
   $('#log').innerHTML = state.log.slice(-6).map(l => `<div>${esc(l)}</div>`).join('');
@@ -1064,7 +1253,7 @@ function showOver() {
 
 // ============ guardado ============
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { } }
-function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 1 ? s : null; } catch { return null; } }
+function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 2 ? s : null; } catch { return null; } }
 
 // ============ pantalla de inicio ============
 let setupPlayers = (() => {
@@ -1072,7 +1261,7 @@ let setupPlayers = (() => {
   return [0, 1, 2, 3].map(i => ({ name: `Jugador ${i + 1}`, color: PALETTE[i] }));
 })();
 function renderSetup() {
-  $('#count').innerHTML = [2, 3, 4, 5].map(n => `<button class="${setupPlayers.length === n ? 'on' : ''}" data-n="${n}">${n}</button>`).join('');
+  $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button class="${setupPlayers.length === n ? 'on' : ''}" data-n="${n}">${n}</button>`).join('');
   $('#plist').innerHTML = setupPlayers.map((p, i) => `
     <div class="prow"><button class="chip" data-i="${i}" style="background:${p.color}" title="Cambiar color"></button>
     <input data-i="${i}" value="${esc(p.name)}" maxlength="16"></div>`).join('');
@@ -1107,7 +1296,7 @@ $('#start').onclick = () => {
   setupPlayers.forEach((p, i) => (p.name = p.name.trim() || `Jugador ${i + 1}`));
   try { localStorage.setItem('comarca-players', JSON.stringify(setupPlayers)); } catch { }
   const exp = [...document.querySelectorAll('[data-exp]:checked')].map(i => i.dataset.exp);
-  begin(R.newGame({ players: setupPlayers, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, exp, size: setupSize }));
+  begin(R.newGame({ players: setupPlayers, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize }));
 };
 $('#continue').onclick = () => { const s = loadSave(); if (s) begin(s); };
 $('#btnMenu').onclick = () => { renderSetup(); $('#setup').hidden = false; };
@@ -1147,8 +1336,12 @@ function toast(text, color, badge = /vuelta/.test(text)) {
   el.innerHTML = `${badge ? '<span class="lap big">50</span>' : `<span class="dot" style="--pc:${color}"></span>`}${esc(text)}`;
   document.body.appendChild(el); setTimeout(() => el.remove(), 3200);
 }
-$('#pick').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; useBig = b.dataset.big === '1'; sync(false); updateHUD(); };
-function showOptInfo() { const t = state && state.phase === 'meeple' ? optText(hoverOpt) : ''; $('#roleInfo').innerHTML = t || (state?.phase === 'meeple' && canAct() && R.meepleOptions(state).length ? 'Pasá el mouse por un círculo para ver qué hace ese seguidor.' : ''); }
+$('#pick').onclick = e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.abbot) { dispatch({ type: 'abbot' }); return; }
+  pickKind = b.dataset.kind; sync(false); updateHUD();
+};
+function showOptInfo() { const t = state && state.phase === 'meeple' ? optText(hoverOpt) : ''; $('#roleInfo').innerHTML = t || (state?.phase === 'meeple' && canAct() && R.meepleSpots(state).length ? 'Pasá el mouse por un círculo para ver qué hace esa figura.' : ''); }
 
 // ---------- zoom rápido ----------
 let zoomGoal = null;
@@ -1233,8 +1426,8 @@ function buildRules() {
   const S = [
     ['Tu turno', ruleCanvas(3, 2, [{ id: 'V', x: 0, y: 1, r: 2 }, { id: 'U', x: 1, y: 1, r: 1 }, { ghost: true, x: 2, y: 1, text: '?' }, { ghost: true, x: 1, y: 0 }]),
       '<p><b>1.</b> Robás una ficha y la colocás junto a otra. <b>Todos los bordes tienen que coincidir</b>: ciudad con ciudad, camino con camino, pasto con pasto.</p><p><b>2.</b> Podés poner un seguidor en esa ficha: <b>ladrón</b> en un camino, <b>caballero</b> en una ciudad, <b>monje</b> en un monasterio o <b>granjero</b> en un campo, si nadie ocupa ya ese lugar.</p><p><b>3.</b> Se cobra todo lo que quedó terminado y esos seguidores vuelven a tu mano.</p>'],
-    ['El río', ruleCanvas(2, 3, [{ id: 'R0', x: 1, y: 0 }, { id: 'R1', x: 1, y: 1 }, { id: 'R2', x: 1, y: 2, r: 1 }, { id: 'RL', x: 0, y: 2, r: 3 }]),
-      '<p>La partida arranca en la <b>naciente</b>. Las primeras fichas son de río y siempre continúan el cauce. La última es el <b>lago</b>.</p><p>El río no puede doblar dos veces seguidas para el mismo lado.</p>'],
+    ['El río', ruleCanvas(2, 3, [{ id: 'RA', x: 1, y: 0 }, { id: 'RF', x: 1, y: 1 }, { id: 'RG', x: 1, y: 2, r: 3 }, { id: 'RL', x: 0, y: 2, r: 1 }]),
+      '<p>La partida arranca en el <b>nacimiento</b>. Las primeras 12 fichas son de río y siempre continúan el cauce. La última es el <b>lago con monasterio</b>.</p><p>El río no puede doblar dos veces seguidas para el mismo lado.</p>'],
     ['Ciudades', ruleCanvas(2, 2, [{ id: 'E', x: 0, y: 0, r: 2 }, { id: 'E', x: 0, y: 1, r: 0, pawn: 0, badge: '4 puntos' }, { id: 'M', x: 1, y: 1, r: 1 }]),
       '<p>Una ciudad está completa cuando su muralla queda cerrada.</p><p><b>2 puntos por ficha</b> y <b>2 por cada escudo</b>. Si al final quedó abierta, vale la mitad.</p>'],
     ['Caminos', ruleCanvas(1, 3, [{ id: 'A', x: 0, y: 0 }, { id: 'U', x: 0, y: 1, pawn: 0, color: '#2f63c4' }, { id: 'W', x: 0, y: 2, r: 2, badge: '3 puntos' }]),
@@ -1245,8 +1438,14 @@ function buildRules() {
       '<p>Los granjeros se quedan acostados en el campo hasta el final. Cada campo da <b>3 puntos por cada ciudad completa</b> que toque.</p><p>Caminos, ríos y murallas dividen los campos.</p>'],
     ['Mayoría', ruleCanvas(3, 1, [{ id: 'U', x: 0, y: 0, r: 1, pawn: 0 }, { id: 'U', x: 1, y: 0, r: 1 }, { id: 'U', x: 2, y: 0, r: 1, pawn: 0, color: '#2f63c4' }]),
       '<p>Si al unir fichas dos seguidores terminan en el mismo camino o ciudad, cobra <b>quien tenga más</b>. Si empatan, cobran todos los empatados.</p>'],
-    ['Expansiones', ruleCanvas(3, 1, [{ id: 'GM1', x: 0, y: 0 }, { id: 'CR1', x: 1, y: 0, r: 1 }, { id: 'CR6', x: 2, y: 0 }]),
-      '<p><b>Mercaderes</b>: quien cierra una ciudad se lleva su miel, lana o sal, aunque no tenga seguidores ahí. Al final, +10 al que más tenga de cada una.</p><p><b>Caminos reales</b>: la posada duplica el camino y el mercado vale 3 por ficha, pero <b>no dan nada</b> si quedan sin terminar. El seguidor grande cuenta como dos seguidores.</p>'],
+    ['El Abad', ruleCanvas(2, 1, [{ id: 'Eg', x: 0, y: 0, r: 0 }, { id: 'B', x: 1, y: 0 }]),
+      '<p>Cada jugador tiene un <b>abad</b> que solo va en <b>monasterios</b> o <b>jardines</b>. Cobra 9 cuando quedan rodeados por las 8 fichas.</p><p>En tu turno, en vez de poner un seguidor, podés <b>retirarlo</b> y cobrar 1 punto por cada ficha alrededor (él incluido).</p>'],
+    ['Posadas y Catedrales', ruleCanvas(3, 1, [{ id: 'IA', x: 0, y: 0 }, { id: 'IK', x: 1, y: 0 }, { id: 'IH', x: 2, y: 0 }]),
+      '<p><b>Posada</b>: el camino cerrado vale <b>2 por ficha</b>, pero 0 si al final queda abierto.</p><p><b>Catedral</b>: la ciudad cerrada vale <b>3 por ficha y por escudo</b>, pero 0 si queda abierta.</p><p>El <b>seguidor grande</b> cuenta como dos para ver quién tiene más.</p>'],
+    ['Comerciantes y Constructores', ruleCanvas(3, 1, [{ id: 'TQ', x: 0, y: 0 }, { id: 'TG', x: 1, y: 0 }, { id: 'TM', x: 2, y: 0 }]),
+      '<p><b>Vino, trigo y tela</b>: se las lleva quien cierra la ciudad, aunque no tenga seguidores ahí. Al final, <b>+10</b> al que más tenga de cada una.</p><p><b>Constructor</b>: va en un camino o ciudad donde ya tenés un seguidor. Cada vez que lo agrandás, jugás <b>otro turno</b>.</p><p><b>Cerdo</b>: va en un campo con tu granjero; al final cobrás <b>4 por ciudad</b> en vez de 3.</p>'],
+    ['Música', null,
+      '<p id="musicCredits">Temas con licencias libres, descargados de chosic.com (lista armada por Patoje para su juego Agartha):</p><ul class="credits">' + TRACKS.map(t => `<li><b>${t.title}</b> · ${t.author} <small>(${t.license})</small></li>`).join('') + '</ul><p><small>Licencias: <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a></small></p>'],
     ['Tabla de puntos', null,
       '<p>Cada vez que alguien pasa los 50 puntos recibe una <span class="lap">50</span> y sigue dando vueltas. La tabla está en el panel de la derecha, junto con las fichas que quedan en la bolsa.</p><p><b>Controles:</b> clic en una casilla brillante para colocar · <b>R</b>/<b>Q</b> rotar · <b>WASD</b>, flechas o arrastrar para mover · clic derecho para girar · <b>+</b>/<b>−</b> o rueda para zoom · <b>C</b> ver el tablero · <b>V</b> mirar a los jugadores · <b>Espacio</b> terminar turno.</p>'],
   ];
@@ -1348,7 +1547,7 @@ function hostOnData(conn, m) {
     let p = net.lobby.find(q => q.name === m.name && q.online === false);
     if (!p) {
       if (net.started) return conn.send({ t: 'error', msg: 'La partida ya empezó.' });
-      if (net.lobby.length >= 5) return conn.send({ t: 'error', msg: 'La sala está llena (máximo 5).' });
+      if (net.lobby.length >= 6) return conn.send({ t: 'error', msg: 'La sala está llena (máximo 6).' });
       let name = String(m.name || 'Jugador').slice(0, 16);
       while (net.lobby.some(q => q.name === name)) name += '·';
       p = { name, color: PALETTE.find(c => !net.lobby.some(q => q.color === c)), id: conn.peer, online: true };
@@ -1379,7 +1578,7 @@ function hostStart() {
   const exp = [...document.querySelectorAll('[data-exp]:checked')].map(i => i.dataset.exp);
   net.started = true;
   broadcastLobby();
-  begin(R.newGame({ players: net.lobby, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, exp, size: setupSize }));
+  begin(R.newGame({ players: net.lobby, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize }));
   broadcastState();
 }
 async function joinRoom(codeArg) {
@@ -1590,10 +1789,10 @@ function updateLife(dt, time) {
       const yaw = Math.atan2(-(Math.cos(ang) * bd.sp), -Math.sin(ang) * bd.sp);
       const flap = Math.sin(time * 9 + bd.ph * 5) * 0.7, y = bd.h + Math.sin(time * 0.7 + bd.ph) * 0.15;
       _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, -flap); _lq.multiply(_lq2);
-      put(lWingL, w, x, y, z, _lq, 0.15, 0.15, 0.15);
+      put(lWingL, w, x, y, z, _lq, 0.12, 0.12, 0.12);
       _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, Math.PI + flap); _lq.multiply(_lq2);
-      put(lWingR, w, x, y, z, _lq, 0.15, 0.15, 0.15);
-      _lq.setFromAxisAngle(UP, yaw); put(lBird, w, x, y, z, _lq, 0.15, 0.15, 0.15);
+      put(lWingR, w, x, y, z, _lq, 0.12, 0.12, 0.12);
+      _lq.setFromAxisAngle(UP, yaw); put(lBird, w, x, y, z, _lq, 0.12, 0.12, 0.12);
       w++;
     }
   }
