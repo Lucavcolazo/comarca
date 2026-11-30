@@ -1068,17 +1068,20 @@ $('#btnHelp').onclick = () => { buildRules(); $('#help').hidden = false; };
 // ============ online: salas con código (PeerJS, sin servidor propio) ============
 const net = { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false };
 const PEER_PREFIX = 'comarca-sala-';
-// Relay (TURN) para cuando dos casas no logran conectarse directo (routers con NAT estricto).
-// Metered: pegá acá el link de credenciales de tu app, p. ej.
-// 'https://TUAPP.metered.live/api/v1/turn/credentials?apiKey=TU_CLAVE'
-const TURN_URL = '';
-let turnCache = null;
+// Relay (TURN) de Metered para cuando dos casas no logran conectarse directo (routers con NAT estricto).
+// Las credenciales quedan públicas: lo peor que puede pasar es que alguien gaste el cupo gratis.
+const TURN = { username: '24c02eeeaadce473011d9afa', credential: 'TAAyEDRHBJz/uJok' };
+const ICE_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun.relay.metered.ca:80'] },
+  { urls: 'turn:global.relay.metered.ca:80', ...TURN },
+  { urls: 'turn:global.relay.metered.ca:80?transport=tcp', ...TURN },
+  { urls: 'turn:global.relay.metered.ca:443', ...TURN },
+  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', ...TURN },
+];
+// ?relay=1 obliga a pasar todo por el relay (para probarlo)
+const FORCE_RELAY = new URLSearchParams(location.search).has('relay');
 async function peerOptions() {
-  const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
-  if (TURN_URL) {
-    try { turnCache ??= await (await fetch(TURN_URL)).json(); iceServers.push(...turnCache); } catch { turnCache = null; }
-  }
-  return { config: { iceServers } };
+  return { config: { iceServers: ICE_SERVERS, ...(FORCE_RELAY ? { iceTransportPolicy: 'relay' } : {}) } };
 }
 const netMsg = t => ($('#netMsg').textContent = t || '');
 function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from({ length: 5 }, () => A[Math.floor(Math.random() * A.length)]).join(''); }
