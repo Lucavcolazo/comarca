@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as R from './rules.js?v=12';
-import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from './hall.js?v=8';
+import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from './hall.js?v=9';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -83,10 +83,10 @@ function slideBoard(dt) {
   if (camGoal) camGoal.add(nt.clone().sub(controls.target));
   controls.target.copy(nt); camera.position.copy(nt).add(off.multiplyScalar(board.scale.x / s0));
 }
-scene.add(new THREE.HemisphereLight(0xffe6c4, 0x2a1c10, 0.45));
+scene.add(new THREE.HemisphereLight(0xffe0bc, 0x1c120a, 0.2));
 // luz de entorno (IBL) suave: da reflejos al oro, metal y copas sin iluminar de más
-{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.13; pm.dispose(); }
-const sun = new THREE.DirectionalLight(0xffd8a8, 1.25);
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.07; pm.dispose(); }
+const sun = new THREE.DirectionalLight(0xffcf98, 0.75);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 50 });
@@ -834,7 +834,18 @@ const wallGeo = (() => { // tramo de muralla de largo 1 con dos almenas arriba
 })();
 const towerGeo = new THREE.CylinderGeometry(1, 1.08, 1, 10); towerGeo.translate(0, 0.5, 0);
 const towerRoofGeo = new THREE.ConeGeometry(1.25, 1, 10); towerRoofGeo.translate(0, 0.5, 0);
-const MAXW = 9000, MAXTW = 2000;
+const MAXW = 9000, MAXTW = 2000, MAXWIN = 9000, MAXLAMP = 600;
+// luz de la ciudad: ventanas que brillan (más de 1 → las toma el bloom), faroles con farol encendido
+const winMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.55, 0.55) });
+const winGeo = new THREE.PlaneGeometry(1, 1);
+const lampPostGeo = (() => { const a = new THREE.CylinderGeometry(0.004, 0.006, 0.1, 6).translate(0, 0.05, 0), b = new THREE.BoxGeometry(0.03, 0.006, 0.006).translate(0.012, 0.098, 0); return mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]); })();
+const lampHeadGeo = new THREE.BoxGeometry(0.016, 0.02, 0.016).translate(0.026, 0.085, 0);
+const lampHeadMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.0, 0.7) });
+const winMesh = inst(winGeo, winMat, MAXWIN); winMesh.castShadow = false; winMesh.receiveShadow = false;
+const lampPost = inst(lampPostGeo, new THREE.MeshStandardMaterial({ color: '#2a2420', roughness: 0.6, metalness: 0.4 }), MAXLAMP);
+const lampHead = inst(lampHeadGeo, lampHeadMat, MAXLAMP); lampHead.castShadow = false;
+// unas pocas luces de verdad sobre las ciudades más grandes cerca del centro
+const cityLights = Array.from({ length: 6 }, () => { const l = new THREE.PointLight(0xffa24a, 0, 2.6, 2); board.add(l); return l; });
 const wallMesh = inst(wallGeo, new THREE.MeshStandardMaterial({ color: '#cbb894', roughness: 0.95 }), MAXW);
 const towerMesh = inst(towerGeo, new THREE.MeshStandardMaterial({ color: '#c2ad86', roughness: 0.95 }), MAXTW);
 const towerRoofMesh = inst(towerRoofGeo, new THREE.MeshStandardMaterial({ color: '#9c3a26', roughness: 0.75 }), MAXTW);
@@ -884,7 +895,8 @@ function rebuildTiles() {
 }
 function rebuildProps() {
   rebuildTiles();
-  let h = 0, t = 0, c = 0, p = 0, w = 0, tw = 0;
+  let h = 0, t = 0, c = 0, p = 0, w = 0, tw = 0, wn = 0, lp = 0;
+  const cityCand = [];
   for (const k in state.board) {
     const tl = state.board[k], info = tileInfo(tl.id), yaw = -tl.rot * Math.PI / 2;
     const toW = (x, y) => { const r = rotPt([x, y], tl.rot); return [tl.x + r[0] - 0.5, tl.y + r[1] - 0.5]; };
@@ -907,8 +919,25 @@ function rebuildProps() {
       _q.setFromAxisAngle(UP, hs.a + yaw);
       _m.compose(_v.set(wx, TOP, wz), _q, _s.set(hs.w, hs.h, hs.d)); houseMesh.setMatrixAt(h, _m); houseMesh.setColorAt(h, _c.set(hs.wall));
       _m.compose(_v.set(wx, TOP + hs.h, wz), _q, _s.set(hs.w * 1.18, hs.w * 1.1, hs.d * 1.12)); roofMesh.setMatrixAt(h, _m); roofMesh.setColorAt(h, _c.set(hs.roof));
+      // ventanas encendidas: adelante siempre, atrás en la mitad de las casas
+      for (const side of (h % 2 ? [1, -1] : [1])) {
+        if (wn >= MAXWIN) break;
+        _v2.set(0, 0, side * (hs.d / 2 + 0.002)).applyQuaternion(_q);
+        const qq = side < 0 ? _q.clone().multiply(_lq2.setFromAxisAngle(UP, Math.PI)) : _q;
+        _m.compose(_v.set(wx + _v2.x, TOP + hs.h * 0.5, wz + _v2.z), qq, _s.set(hs.w * 0.3, Math.min(hs.h * 0.32, 0.022), 1)); winMesh.setMatrixAt(wn++, _m);
+      }
       h++;
     }
+    if (info.houses.length >= 6) { let cx = 0, cz = 0; for (const hs of info.houses) { const [a, b] = toW(hs.x, hs.y); cx += a; cz += b; } cityCand.push([cx / info.houses.length, cz / info.houses.length]); }
+    // faroles a la orilla de los caminos (uno cada tanto, siempre igual para cada ficha)
+    info.roadLines.forEach((L, li) => {
+      if (lp >= MAXLAMP || ((tl.x * 7 + tl.y * 13 + li * 5) & 3) === 3 || L.length < 3) return;
+      const i0 = Math.floor(L.length / 2), a = L[i0], b2 = L[i0 + 1] || L[i0 - 1];
+      const dx = b2[0] - a[0], dy = b2[1] - a[1], dl = Math.hypot(dx, dy) || 1, ox = -dy / dl * 0.07, oy = dx / dl * 0.07;
+      const [lx, lz] = toW(a[0] + ox, a[1] + oy);
+      _q.setFromAxisAngle(UP, Math.atan2(-(dy), dx) + yaw + Math.PI / 2);
+      _m.compose(_v.set(lx, TOP + info.h(a[0] + ox, a[1] + oy), lz), _q, _s.set(1, 1, 1)); lampPost.setMatrixAt(lp, _m); lampHead.setMatrixAt(lp++, _m);
+    });
     for (const tr of info.trees) {
       if (t >= MAXT) break;
       const [wx, wz] = toW(tr.x, tr.y), s = tr.s;
@@ -921,8 +950,12 @@ function rebuildProps() {
   }
   syncLife();
   houseMesh.count = roofMesh.count = h; trunkMesh.count = t; crownMesh.count = c; pineMesh.count = p;
-  wallMesh.count = w; towerMesh.count = towerRoofMesh.count = tw;
-  for (const m of [houseMesh, roofMesh, trunkMesh, crownMesh, pineMesh, wallMesh, towerMesh, towerRoofMesh]) {
+  wallMesh.count = w; towerMesh.count = towerRoofMesh.count = tw; winMesh.count = wn; lampPost.count = lampHead.count = lp;
+  // luces de verdad sobre las 6 ciudades más cerca del centro del mapa
+  const bc = boardCenter ? toBoard(boardCenter().clone()) : new THREE.Vector3();
+  cityCand.sort((a, b) => Math.hypot(a[0] - bc.x, a[1] - bc.z) - Math.hypot(b[0] - bc.x, b[1] - bc.z));
+  cityLights.forEach((l, i) => { const cc = cityCand[i]; l.intensity = cc ? 1.6 : 0; if (cc) l.position.set(cc[0], TOP + 0.3, cc[1]); });
+  for (const m of [houseMesh, roofMesh, trunkMesh, crownMesh, pineMesh, wallMesh, towerMesh, towerRoofMesh, winMesh, lampPost, lampHead]) {
     m.instanceMatrix.needsUpdate = true; m.frustumCulled = true; m.computeBoundingSphere();
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
@@ -2933,6 +2966,7 @@ window.comarca = {
   options() { return optGroup.children.map(g => ({ li: g.userData.li, scr: this.toScreen(g.position.x, g.position.z, TOP + 0.1) })); },
   cam(p, t) { camFly = null; camGoal = null; zoomGoal = null; camera.position.set(...p); controls.target.set(...t); controls.update(); },
   board() { return BS; },
+  camAt(x, y, dx, dy, dz) { const t = toWorld(new THREE.Vector3(x, TOP, y)); this.cam([t.x + dx, t.y + dy, t.z + dz], [t.x, t.y, t.z]); },
   animals() { return animalsOnScreen().map(o => ({ kind: o.kind, sx: Math.round(o.sx), sy: Math.round(o.sy), front: o.front })); },
   pov() { return pov && { kind: pov.kind }; },
   toScreen(x, y, z = TOP) { const v = toWorld(new THREE.Vector3(x, z, y)).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)]; },

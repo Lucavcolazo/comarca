@@ -37,7 +37,7 @@ const FLOOR = -17;
 // Las sombras finas del tablero las hace la luz que sigue a la cámara.
 export const SHADOW_LAYER = 2;
 const onShadowLayer = o => o.traverse(m => m.layers.enable(SHADOW_LAYER));
-const CHAND_I = 150, FIRE_I = 260;
+const CHAND_I = 70, FIRE_I = 210, CANDLE_I = 9;
 export const TABLE_R = { x: 24, z: 18 };
 const SEAT_R = { x: TABLE_R.x + 7, z: TABLE_R.z + 7 };
 
@@ -127,7 +127,7 @@ export function buildHall(scene, tableTex) {
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(14, 22), new THREE.MeshBasicMaterial({ color: '#3d5f8f' })); win.add(glass);
   const arch = new THREE.Mesh(new THREE.CircleGeometry(7, 32, 0, Math.PI), new THREE.MeshBasicMaterial({ color: '#3d5f8f' })); arch.position.y = 11; win.add(arch);
   for (const [w, h, x, y] of [[0.8, 29, 0, 3], [14, 0.8, 0, 0], [14, 0.8, 0, -6]]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.6), M('#1a120b')); bar.position.set(x, y, 0.3); win.add(bar); }
-  const moon = new THREE.DirectionalLight(0x7f9fd8, 0.35); moon.position.set(-WX, 40, -10); moon.target.position.set(0, 0, 0); hall.add(moon, moon.target);
+  const moon = new THREE.DirectionalLight(0x7f9fd8, 0.22); moon.position.set(-WX, 40, -10); moon.target.position.set(0, 0, 0); hall.add(moon, moon.target);
 
   // estandartes
   const banners = ['#7a1f1f', '#1f3f7a', '#1f6b3f', '#8a6a1f'];
@@ -169,25 +169,19 @@ export function buildHall(scene, tableTex) {
   const chandLight = new THREE.PointLight(0xffb15c, CHAND_I, 0, 1.55); chandLight.position.set(0, 25, 0); hall.add(chandLight);
 
   // charco de luz cálida sobre la mesa
-  const spot = new THREE.SpotLight(0xffd39a, 170, 0, 0.62, 0.75, 1.35);
+  const spot = new THREE.SpotLight(0xffc98a, 120, 0, 0.55, 0.85, 1.35);
   spot.position.set(0, 42, 0); spot.target.position.set(0, 0, 0);
   spot.castShadow = true; spot.shadow.camera.layers.set(SHADOW_LAYER); spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0006; spot.shadow.camera.near = 10; spot.shadow.camera.far = 70;
   hall.add(spot, spot.target);
 
-  // velas sobre la mesa, cerca del borde
+  // velas sobre la mesa, cerca del borde (cada una con su luz que titila)
+  const candleLights = [];
   for (let k = 0; k < 4; k++) {
     const a = (k / 4) * Math.PI * 2 + Math.PI / 4, x = Math.sin(a) * (TABLE_R.x - 3), z = Math.cos(a) * (TABLE_R.z - 3);
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.25, 16), M('#8a6a2f', { metalness: 0.7, roughness: 0.35 })); plate.position.set(x, 0.12, z); plate.castShadow = true; hall.add(plate);
     addCandle(hall, x, 0.25, z, 3 + (k % 2), 1.2);
+    const cl = new THREE.PointLight(0xffa64d, CANDLE_I, 26, 1.8); cl.position.set(x, 4.6 + (k % 2), z); hall.add(cl); candleLights.push({ l: cl, ph: k * 2.1 });
   }
-  // jarra y copas
-  const jug = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [1.1, 0], [1.4, 0.8], [1.3, 2.4], [0.8, 3.4], [0.9, 4], [0, 4]].map(p => new THREE.Vector2(...p)), 20), M('#7d5a3a', { roughness: 0.5 }));
-  jug.position.set(TABLE_R.x - 6, 0, -4); shadowy(jug); hall.add(jug);
-  for (const [x, z] of [[TABLE_R.x - 8, -1], [-TABLE_R.x + 6, 5]]) {
-    const cup = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.7, 0], [0.15, 0.3], [0.15, 1.3], [0.8, 1.7], [0.9, 2.8], [0.8, 2.8], [0.1, 1.9], [0, 1.9]].map(p => new THREE.Vector2(...p)), 18), M('#b08d3c', { metalness: 0.8, roughness: 0.3 }));
-    cup.position.set(x, 0, z); shadowy(cup); hall.add(cup);
-  }
-
   // polvo flotando en la luz
   const N = 150, pos = new Float32Array(N * 3), seeds = new Float32Array(N);
   for (let i = 0; i < N; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 20; pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = Math.random() * 38; pos[i * 3 + 2] = Math.sin(a) * r; seeds[i] = Math.random() * 100; }
@@ -209,6 +203,7 @@ export function buildHall(scene, tableTex) {
       }
       chandLight.intensity = CHAND_I * (1 + Math.sin(time * 9) * 0.03 + Math.sin(time * 23) * 0.02);
       fireLight.intensity = FIRE_I * (1 + Math.sin(time * 11) * 0.12 + Math.sin(time * 5.1) * 0.1);
+      for (const c of candleLights) c.l.intensity = CANDLE_I * (1 + Math.sin(time * 12 + c.ph) * 0.08 + Math.sin(time * 27 + c.ph * 3) * 0.05);
       chand.rotation.y = Math.sin(time * 0.3) * 0.04;
       const p = dustGeo.attributes.position.array;
       for (let i = 0; i < N; i++) {
