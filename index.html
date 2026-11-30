@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comarca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+:root{
+  --panel:rgba(26,20,15,.78); --line:rgba(233,216,176,.16); --ink:#f3e9d2; --mute:#b8a98a; --gold:#e9c46a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#1a1410;color:var(--ink);font:14px/1.4 "Alegreya Sans",system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:10px;padding:8px 12px;transition:background .15s,transform .1s}
+button:hover{background:rgba(255,255,255,.12)}
+button:active{transform:scale(.97)}
+[hidden]{display:none!important}
+.panel{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+
+/* barra superior */
+.top{position:fixed;top:12px;left:12px;right:12px;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 16px;pointer-events:auto}
+.brand{font:700 20px Cinzel,serif;letter-spacing:.06em;color:var(--gold)}
+#phase{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:#2c73b3;color:#fff;margin-left:6px;vertical-align:1px}
+.top .right{display:flex;gap:6px;align-items:center}
+#left{color:var(--mute);font-variant-numeric:tabular-nums;margin-right:6px;white-space:nowrap}
+.icon{width:34px;height:34px;padding:0;display:grid;place-items:center;font-weight:700}
+
+/* jugadores */
+#players{position:fixed;top:72px;left:12px;width:220px;display:flex;flex-direction:column;gap:8px}
+.pl{padding:10px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(10px);transition:transform .2s,border-color .2s}
+.pl.on{border-color:var(--pc);box-shadow:0 0 0 1px var(--pc),0 8px 24px rgba(0,0,0,.35);transform:translateX(4px)}
+.pl-top{display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--pc);box-shadow:0 0 0 2px rgba(255,255,255,.15);flex:none}
+.nm{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc{font:700 20px Cinzel,serif;color:var(--gold);font-variant-numeric:tabular-nums}
+.pw{display:flex;gap:3px;margin-top:6px}
+.pw .off{opacity:.18}
+
+/* ficha actual */
+#tileCard{position:fixed;right:12px;bottom:12px;width:200px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px}
+#tileLabel{font:700 12px "Alegreya Sans";letter-spacing:.12em;text-transform:uppercase;color:var(--mute);align-self:flex-start}
+.prevWrap{width:150px;height:150px;display:grid;place-items:center}
+#preview{width:140px;height:140px;border-radius:6px;box-shadow:0 0 0 3px var(--pc),0 8px 22px rgba(0,0,0,.5);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
+.row{display:flex;gap:8px;width:100%}
+.row button{flex:1}
+#tileCard[data-phase="meeple"] .prevWrap,#tileCard[data-phase="meeple"] .rot{display:none}
+#tileCard:not([data-phase="meeple"]) .mrow,#tileCard:not([data-phase="meeple"]) #meepleInfo{display:none}
+#tileCard[data-phase="over"]{display:none}
+#meepleInfo{font-size:13px;color:var(--mute);text-align:center}
+#meepleInfo b{color:var(--ink)}
+#skip{background:var(--gold);color:#2a1d0c;border-color:transparent;font-weight:700}
+#skip:hover{background:#f2d384}
+
+#log{position:fixed;left:12px;bottom:12px;width:300px;font-size:12.5px;color:var(--mute);display:flex;flex-direction:column;gap:3px;pointer-events:none;text-shadow:0 1px 2px #000}
+#log div:last-child{color:var(--ink)}
+#keys{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);font-size:12px;color:rgba(243,233,210,.55);white-space:nowrap;pointer-events:none;text-shadow:0 1px 2px #000}
+kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:rgba(255,255,255,.06)}
+
+/* popups de puntos */
+#pops{position:fixed;inset:0;pointer-events:none}
+.pop{position:absolute;transform:translate(-50%,-100%);font:700 28px Cinzel,serif;text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 18px rgba(0,0,0,.6);text-align:center;animation:popin .35s cubic-bezier(.3,1.6,.5,1)}
+.pop small{display:block;font:700 12px "Alegreya Sans";color:#fff;opacity:.9}
+@keyframes popin{from{transform:translate(-50%,-100%) scale(.3)}}
+
+/* modales */
+.modal{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(20,14,9,.55),rgba(10,7,4,.85));z-index:10;padding:16px}
+.card{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:28px;background:linear-gradient(180deg,#2a2018,#1d1611);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.6);position:relative}
+.card h1{font:700 40px Cinzel,serif;letter-spacing:.08em;margin:0;color:var(--gold);text-align:center}
+.card h2{font:700 22px Cinzel,serif;margin:0 0 12px;color:var(--gold)}
+.sub{text-align:center;color:var(--mute);margin:4px 0 22px}
+.lbl{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 0 8px;font-weight:600}
+#count{display:flex;gap:8px}
+#count button{flex:1}
+#count button.on{background:var(--gold);color:#2a1d0c;border-color:transparent;font-weight:700}
+.prow{display:flex;gap:8px;margin-bottom:8px}
+.chip{width:40px;flex:none;border-radius:10px;border:2px solid rgba(255,255,255,.25)}
+.prow input{flex:1;min-width:0;font:inherit;color:var(--ink);background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:10px;padding:9px 12px;outline:none}
+.prow input:focus{border-color:var(--gold)}
+.opt{display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer}
+.opt input{margin-top:3px;accent-color:var(--gold);width:16px;height:16px}
+.opt small{display:block;color:var(--mute)}
+.big{width:100%;margin-top:22px;padding:13px;font-weight:700;font-size:15px;background:var(--gold);color:#2a1d0c;border-color:transparent}
+.big:hover{background:#f2d384}
+.ghostbtn{width:100%;margin-top:8px}
+.x{position:absolute;top:12px;right:12px}
+#ranking{list-style:none;padding:0;margin:0 0 6px}
+#ranking li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;margin-bottom:6px;background:rgba(255,255,255,.04)}
+#ranking li:first-child{background:rgba(233,196,106,.14);box-shadow:inset 0 0 0 1px rgba(233,196,106,.4)}
+.pos{font:700 16px Cinzel;color:var(--mute);width:18px}
+.rules{color:#e4d8be;font-size:14px}
+.rules h3{font:700 15px Cinzel,serif;color:var(--gold);margin:18px 0 6px}
+.rules ul{margin:0;padding-left:18px}
+.rules li{margin:3px 0}
+.rules b{color:#fff}
+
+/* tabla de puntos */
+#track{position:fixed;top:72px;right:12px;padding:10px;transition:opacity .2s,transform .2s}
+#track.closed{opacity:0;transform:translateY(-8px);pointer-events:none}
+#trackGrid{position:relative;width:266px;height:247px}
+.tc{position:absolute;width:18px;height:18px;border-radius:4px;background:rgba(233,216,176,.1);font:700 8px "Alegreya Sans";color:var(--mute);display:grid;place-items:center}
+.tc.five{background:rgba(233,216,176,.2)}
+.tk{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--pc);border:2px solid rgba(255,255,255,.85);box-shadow:0 2px 4px rgba(0,0,0,.5);transition:left .7s cubic-bezier(.3,1.3,.5,1),top .7s cubic-bezier(.3,1.3,.5,1)}
+#trackLegend{position:absolute;left:28px;top:28px;right:28px;bottom:28px;display:flex;flex-direction:column;gap:5px;justify-content:center}
+.lg{display:flex;align-items:center;gap:6px;font-size:13px}
+.lg .nm{flex:1}
+.lg b{font:700 15px Cinzel,serif;color:var(--gold)}
+.lap{font:800 9px "Alegreya Sans";background:radial-gradient(circle at 35% 30%,#f6dc8c,#c9962f);color:#3a2708;border-radius:50%;width:20px;height:20px;display:inline-grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.lap.big{width:30px;height:30px;font-size:12px;flex:none}
+.toast{position:fixed;top:76px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 16px 10px 10px;border-radius:14px;background:var(--panel);border:1px solid var(--pc);box-shadow:0 10px 30px rgba(0,0,0,.5);font-weight:700;z-index:5;animation:toast 3.2s ease forwards}
+@keyframes toast{0%{opacity:0;transform:translate(-50%,-12px)}10%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
+/* zoom */
+#zoom{position:fixed;right:224px;bottom:12px;display:flex;flex-direction:column;gap:6px;padding:6px}
+#zoom .icon{font-size:20px;width:38px;height:38px}
+/* capataz y mercancías */
+.pw .bigp{margin-left:6px;transform:scale(1.35);transform-origin:bottom}
+.goods{display:flex;gap:6px;margin-top:6px}
+.gd{font:700 12px "Alegreya Sans";padding:1px 7px 1px 18px;border-radius:99px;background:rgba(255,255,255,.07);position:relative}
+.gd::before{content:"";position:absolute;left:5px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%}
+.gd-miel::before{background:#f3c64a}.gd-lana::before{background:#f4efe2}.gd-sal::before{background:#9fc3d8}
+.seg,.seg3{display:flex;gap:4px;width:100%;background:rgba(0,0,0,.25);border-radius:12px;padding:3px}
+.seg button,.seg3 button{flex:1;border:0;background:transparent;padding:7px 6px;font-size:13px}
+.seg button.on,.seg3 button.on{background:var(--gold);color:#2a1d0c;font-weight:700}
+
+/* panel lateral */
+#me{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:13px;color:var(--mute)}
+#me b{font:700 22px Cinzel,serif;color:var(--gold);margin-left:auto}
+.sidetabs{margin-bottom:10px}
+#bagGrid{width:266px;max-height:300px;overflow:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.bag{position:relative;border-radius:6px;overflow:hidden;aspect-ratio:1;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.bag img{width:100%;height:100%;display:block}
+.bag span{position:absolute;right:3px;bottom:3px;font:800 12px "Alegreya Sans";background:rgba(20,14,9,.85);color:#fff;border-radius:6px;padding:0 5px}
+.bag.river{box-shadow:0 0 0 2px #2c73b3}
+.bagnote{grid-column:1/-1;font-size:12px;color:var(--mute)}
+/* online */
+#modeTabs{margin-bottom:6px}
+.roomcode{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(233,196,106,.1);border:1px solid rgba(233,196,106,.35);margin-top:14px}
+.roomcode small{color:var(--mute);font-size:12px}
+.roomcode b{font:700 28px Cinzel,serif;letter-spacing:.18em;color:var(--gold);flex:1}
+.rp{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.04);margin-bottom:6px}
+.rp .host{font-size:11px;color:var(--mute);margin-left:auto}
+.netmsg{color:#f2a17f;font-size:13px;min-height:1em;margin:8px 0 0}
+.youtag{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:var(--pc);color:#fff;border-radius:5px;padding:1px 5px}
+.off-line{opacity:.45}
+/* reglas ilustradas */
+.card.wide{width:min(760px,100%)}
+.rsec{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.rsec:first-child{border-top:0}
+.rsec canvas{max-width:220px;max-height:230px;width:auto;height:auto;justify-self:center;border-radius:8px;background:#5a3a22;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.rsec h3{margin-top:0}
+.rsec p{margin:4px 0}
+@media (max-width:640px){.rsec{grid-template-columns:1fr}.rsec canvas{width:100%}}
+
+@media (max-width:760px){
+  #track{display:none}
+  #players{top:auto;bottom:12px;left:12px;width:auto;right:226px;flex-direction:column}
+  .pl{padding:7px 10px}.pw{display:none}
+  #log,#keys{display:none}
+  #tileCard{width:200px}
+  .brand{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" hidden>
+  <header class="top panel">
+    <div class="brand">Comarca</div>
+    <div id="phase"></div>
+    <div class="right">
+      <span id="left"></span>
+      <button id="btnCenter" class="icon" title="Centrar vista (C)">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><path d="M8 0v3M8 13v3M0 8h3M13 8h3"/></svg>
+      </button>
+      <button id="btnTrack" class="icon" title="Tabla de puntos">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><rect x="5" y="5" width="6" height="6" rx="1"/></svg>
+      </button>
+      <button id="btnHelp" class="icon" title="Reglas">?</button>
+      <button id="btnMenu" class="icon" title="Menú">
+        <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.8"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+      </button>
+    </div>
+  </header>
+  <aside id="players"></aside>
+  <section id="track" class="panel">
+    <div id="me"></div>
+    <div class="seg sidetabs"><button data-tab="score" class="on">Puntos</button><button data-tab="bag">Fichas que quedan</button></div>
+    <div id="trackGrid"></div>
+    <div id="bagGrid" hidden></div>
+  </section>
+  <div id="zoom" class="panel">
+    <button id="zoomIn" class="icon" title="Acercar (+)">+</button>
+    <button id="zoomOut" class="icon" title="Alejar (−)">−</button>
+  </div>
+  <section id="tileCard" class="panel">
+    <div id="tileLabel">Tu ficha</div>
+    <div class="prevWrap"><canvas id="preview" width="280" height="280"></canvas></div>
+    <div class="row rot">
+      <button id="rotL" title="Girar a la izquierda (Q)">⟲ Girar</button>
+      <button id="rotR" title="Girar a la derecha (R)">Girar ⟳</button>
+    </div>
+    <div id="meepleInfo"></div>
+    <div id="bigToggle" class="seg" hidden><button data-big="0">Aldeano</button><button data-big="1">Capataz</button></div>
+    <div class="row mrow"><button id="undo" title="Deshacer (Z)">Deshacer</button></div>
+    <div class="row mrow"><button id="skip" title="Espacio">Terminar turno</button></div>
+  </section>
+  <div id="log"></div>
+  <div id="keys">Arrastrar: mover · Clic derecho: girar cámara · Rueda: zoom · <kbd>R</kbd> rotar ficha · <kbd>Espacio</kbd> terminar turno</div>
+</div>
+<div id="pops"></div>
+
+<div id="setup" class="modal">
+  <div class="card">
+    <button id="closeSetup" class="icon x" hidden title="Volver a la partida">✕</button>
+    <h1>Comarca</h1>
+    <p class="sub">Armá el paisaje ficha por ficha: ciudades, caminos, ermitas y campos.</p>
+    <div id="modeTabs" class="seg"><button data-mode="local" class="on">En esta compu</button><button data-mode="online">Online con amigos</button></div>
+    <div id="localBox">
+      <div class="lbl">Jugadores</div>
+      <div id="count"></div>
+      <div class="lbl">Nombres y colores</div>
+      <div id="plist"></div>
+    </div>
+    <div id="onlineBox" hidden>
+      <div id="onJoin">
+        <div class="lbl">Tu nombre</div>
+        <div class="prow"><input id="onName" maxlength="16" placeholder="Tu nombre"></div>
+        <button id="createRoom" class="big" style="margin-top:6px">Crear sala</button>
+        <div class="lbl">O unite con un código</div>
+        <div class="prow"><input id="joinCode" maxlength="5" placeholder="CÓDIGO" style="text-transform:uppercase;letter-spacing:.3em;font-weight:700"><button id="joinRoom">Unirse</button></div>
+      </div>
+      <div id="onRoom" hidden>
+        <div class="roomcode"><small>Código de sala</small><b id="roomCode">-----</b><button id="copyLink">Copiar link</button></div>
+        <div class="lbl">En la sala</div>
+        <div id="roomPlayers"></div>
+        <p id="roomWait" class="sub" hidden>Esperando que quien creó la sala empiece la partida…</p>
+      </div>
+      <p id="netMsg" class="netmsg"></p>
+    </div>
+    <div id="optsBox">
+    <div class="lbl">Duración</div>
+    <div id="size" class="seg3"><button data-size="full" class="on">Completa</button><button data-size="medium">Media · 50</button><button data-size="short">Corta · 30</button></div>
+    <div class="lbl">Expansiones</div>
+    <label class="opt"><input type="checkbox" data-exp="goods"><span>Mercaderes<small>12 fichas con miel, lana y sal. Quien cierra la ciudad se lleva la mercancía; al final, +10 por cada mercancía en la que tengas más.</small></span></label>
+    <label class="opt"><input type="checkbox" data-exp="royal"><span>Caminos reales<small>Posadas (camino ×2, pero 0 si queda sin terminar), mercados (ciudad ×3, 0 sin terminar) y un capataz que cuenta como dos aldeanos.</small></span></label>
+    <div class="lbl">Opciones</div>
+    <label class="opt"><input type="checkbox" id="optRiver" checked><span>Empezar con el río<small>Primero se juegan las 12 fichas del río y después el resto.</small></span></label>
+    <label class="opt"><input type="checkbox" id="optFarmers" checked><span>Campesinos<small>Aldeanos en los campos que puntúan al final por ciudades completas.</small></span></label>
+    </div>
+    <button id="start" class="big">Empezar partida</button>
+    <button id="continue" class="ghostbtn" hidden>Continuar partida guardada</button>
+  </div>
+</div>
+
+<div id="over" class="modal" hidden>
+  <div class="card">
+    <h2>Fin de la partida</h2>
+    <ol id="ranking"></ol>
+    <button id="again" class="big">Nueva partida</button>
+    <button id="viewMap" class="ghostbtn">Ver el mapa</button>
+  </div>
+</div>
+
+<div id="help" class="modal" hidden>
+  <div class="card rules wide">
+    <button class="icon x" data-close>✕</button>
+    <h2>Cómo se juega</h2>
+    <div id="rulesBody"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "icon-tile-stack",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-30T05:10:12.049Z",
+        "reason": "Claude triage: the flagged .icon.x elements are absolutely positioned close buttons in the modal corner, not icon tiles stacked above the heading"
+      }
+    ]
+  }
+}
