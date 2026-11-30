@@ -640,8 +640,8 @@ function crown(st, g) {
     const changed = cur.pl !== st.cur;
     st[k] = { pl: st.cur, size: g.tiles.length };
     if (changed) {
-      st.log.push(`${st.players[st.cur].name} se queda con ${k === 'king' ? 'el Rey (ciudad más grande)' : 'el Ladrón (camino más largo)'}`);
-      st.events.push({ at: null, pts: 0, players: [st.cur], label: k === 'king' ? 'Rey' : 'Ladrón', crown: k });
+      st.log.push(`${st.players[st.cur].name} se queda con ${k === 'king' ? 'el Rey (ciudad más grande)' : 'el Barón ladrón (camino más largo)'}`);
+      st.events.push({ at: null, pts: 0, players: [st.cur], label: k === 'king' ? 'Rey' : 'Barón ladrón', crown: k });
     }
   }
 }
@@ -730,7 +730,7 @@ function endGame(st) {
   });
   if (has(st, 'king')) {
     const done = t => new Set(st.feats.map((g, i) => (g.p === i && g.t === t && g.open === 0 ? i : -1)).filter(i => i >= 0)).size;
-    for (const [k, t, name] of [['king', 'city', 'Rey'], ['robber', 'road', 'Ladrón']]) {
+    for (const [k, t, name] of [['king', 'city', 'Rey'], ['robber', 'road', 'Barón ladrón']]) {
       const h = st[k]; if (h.pl < 0) continue;
       const n = done(t);
       addPts(st, h.pl, n, 'Rey y Ladrón');

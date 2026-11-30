@@ -231,6 +231,14 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 #extraAct:empty{display:none}
 #extraAct button{justify-content:center;padding:8px 10px}
 #extraAct button.on{border-color:#b07cff;background:rgba(176,124,255,.2)}
+#tip{position:fixed;z-index:80;max-width:260px;padding:8px 11px;border-radius:9px;background:#1d1510f2;border:1px solid var(--gold);color:var(--ink);font-size:12.5px;line-height:1.4;box-shadow:0 8px 24px #000a;pointer-events:none}
+#tip[hidden]{display:none}
+#tip b{color:var(--gold)}
+[data-tip]{cursor:help}
+.pickHint{margin:6px 0 2px;padding:7px 9px;border-radius:8px;background:rgba(233,196,106,.12);border:1px dashed rgba(233,196,106,.6);font-size:12px;line-height:1.35}
+#pick button.glow{box-shadow:0 0 0 1px var(--gold),0 0 12px rgba(233,196,106,.55);animation:glowPulse 1.6s ease-in-out infinite}
+@keyframes glowPulse{50%{box-shadow:0 0 0 1px var(--gold),0 0 4px rgba(233,196,106,.2)}}
+.hand7{display:inline-flex;align-items:flex-end;gap:2px}
 .rc.crown{background:rgba(201,162,39,.25);color:#ffe7a3}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 
@@ -465,6 +473,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=31"></script>
+<script type="module" src="./main.js?v=32"></script>
 </body>
 </html>
