@@ -255,13 +255,13 @@ function buildInfo(id) {
   // mercancías y mercados (expansiones)
   const OFFS = [[0.16, 0.04], [-0.16, 0.04], [0.04, 0.17], [0.04, -0.16], [0.14, 0.14], [-0.14, -0.13], [-0.13, 0.14], [0.14, -0.13]];
   const freeIn = (i, m) => OFFS.map(o => [sh[i].spot[0] + o[0], sh[i].spot[1] + o[1]]).find(c => inFillM(sh[i].fill, c[0], c[1], m) && !shieldPts.some(p => Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.12) && !blockers.some(b => Math.hypot(c[0] - b.x, c[1] - b.y) < b.r));
-  const markets = [];
+  const markets = [], goodPts = [];
   for (const i of cities) {
     const ft = d.feats[i];
     if (ft.good) {
       const p = freeIn(i, 0.05) || [sh[i].spot[0] + 0.1, sh[i].spot[1]];
       shieldPts.push(p);
-      drawGood(g, ft.good, W(p[0]), W(p[1]), W(0.042));
+      goodPts.push({ li: i, kind: ft.good, p });
     }
     if (ft.market) {
       const p = freeIn(i, 0.09) || [sh[i].spot[0], sh[i].spot[1] + 0.14];
@@ -490,7 +490,7 @@ function buildInfo(id) {
     }
     for (const t of [0.07, 0.5, 0.93]) { const q = bez(c, t); towers.push({ x: q[0], y: q[1], big: t === 0.5 }); }
   }
-  return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds, wallSegs, towers };
+  return { canvas: cv, preview, tex, mats: [sideMat, sideMat, topMat, bottomMat, sideMat, sideMat], spots, houses, trees, extras, roadLines, riverLines, fieldPts, cityPts, ponds, wallSegs, towers, goodPts };
 }
 
 // Versión "vista desde arriba" con casas, árboles y monasterio dibujados (para la tarjeta de la ficha)
@@ -942,7 +942,14 @@ function addOpt(pos, data, pawnOpts) {
   if (!pawnOpts) pawn.userData.mat = { opacity: 1 };
   else faceSeat(pawn, state.cur);
   const hit = new THREE.Mesh(hitGeo, hitMat); hit.userData = data;
-  grp.add(ring, pawn, hit); grp.userData = { li: data.li, key: data.key, pawn, ring, hit };
+  let icon = null;
+  if (data.princess != null || data.fairy != null) { // apunta a una figura que ya está: aro grande y un ícono flotando encima
+    ring.geometry = bigRingGeo; hit.scale.set(1.7, 1.3, 1.7);
+    icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: targetIcon(data.princess != null ? 'princess' : 'fairy'), depthTest: false, transparent: true }));
+    icon.scale.set(0.2, 0.2, 1); icon.position.y = 0.38; icon.renderOrder = 5;
+    grp.add(icon);
+  }
+  grp.add(ring, pawn, hit); grp.userData = { li: data.li, key: data.key, pawn, ring, hit, icon };
   optGroup.add(grp);
 }
 
@@ -951,6 +958,23 @@ const markerMat = new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: t
 const markerGeo = new THREE.PlaneGeometry(0.92, 0.92); markerGeo.rotateX(-Math.PI / 2);
 const optGroup = new THREE.Group(); board.add(optGroup);
 const ringGeo = new THREE.RingGeometry(0.085, 0.105, 32); ringGeo.rotateX(-Math.PI / 2);
+const bigRingGeo = new THREE.RingGeometry(0.13, 0.17, 40); bigRingGeo.rotateX(-Math.PI / 2);
+const targetIcons = {};
+function targetIcon(kind) { // corona dorada (princesa) o chispa verde (hada) para marcar a quién se elige
+  if (targetIcons[kind]) return targetIcons[kind];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(20,14,6,.78)'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill();
+  g.lineWidth = 6; g.strokeStyle = kind === 'princess' ? '#ffd76b' : '#9dffc4'; g.stroke();
+  if (kind === 'princess') {
+    g.fillStyle = '#f1c232'; g.strokeStyle = '#6b4a10'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(26, 88); g.lineTo(26, 46); g.lineTo(45, 64); g.lineTo(64, 34); g.lineTo(83, 64); g.lineTo(102, 46); g.lineTo(102, 88); g.closePath(); g.fill(); g.stroke();
+  } else {
+    g.fillStyle = '#9dffc4';
+    g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, r = k % 2 ? 14 : 38; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.closePath(); g.fill();
+  }
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  return (targetIcons[kind] = tx);
+}
 const hitGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.4, 12); hitGeo.translate(0, 0.2, 0);
 const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
@@ -1045,6 +1069,8 @@ function sync(animate = true) {
       const farmer = R.DEFS[tl.id].feats[o.li].t === 'field' && (kind === 'normal' || kind === 'big');
       addOpt(spotWorld(o.x, o.y, o.li), { li: o.li, x: o.x, y: o.y, color: o.portal ? '#d9c2ff' : undefined }, { color: pc, ghost: true, farmer, kind });
     }
+    // la princesa se puede usar tocando directo al caballero con corona, sin elegirla antes en el panel
+    if (kind !== 'princess' && kind !== 'fairy') for (const m of R.princessTargets(state)) addOpt(spotWorld(m.x, m.y, m.li), { princess: m.id, li: -1, color: '#ffd76b' });
   }
   if (state.phase === 'magic' && canAct()) for (const o of R.magicTargets(state, magicFig())) addOpt(spotWorld(o.x, o.y, o.li), { ...o, magic: magicFig(), color: magicFig() === 'mage' ? '#b07cff' : '#ff9d3c' });
   if (state.phase === 'flier' && canAct()) for (const o of R.flySpots(state)) addOpt(spotWorld(o.x, o.y, o.li), { ...o, land: true, color: '#9fd8ff' }, { color: state.players[state.cur].color, ghost: true, kind: 'normal' });
@@ -1846,7 +1872,9 @@ $('#pick').onclick = e => {
   if (b.dataset.abbot) { dispatch({ type: 'abbot' }); return; }
   pickKind = b.dataset.kind; sync(false); updateHUD();
 };
-function showOptInfo() { const t = state && state.phase === 'meeple' ? optText(hoverOpt) : ''; $('#roleInfo').innerHTML = t || (state?.phase === 'meeple' && canAct() && R.meepleSpots(state).length ? 'Pasá el mouse por un círculo para ver qué hace esa figura.' : ''); }
+function showOptInfo() {
+  const k = state?.phase === 'meeple' && canAct() ? selKind() : '';
+  const t = state && state.phase === 'meeple' ? optText(hoverOpt) || (k === 'princess' ? 'Tocá el caballero marcado con la <b>corona</b> para echarlo de la ciudad.' : k === 'fairy' ? 'Tocá la figura tuya marcada para ponerle el <b>hada</b> al lado.' : '') : ''; $('#roleInfo').innerHTML = t || (state?.phase === 'meeple' && canAct() && R.meepleSpots(state).length ? 'Pasá el mouse por un círculo para ver qué hace esa figura.' : ''); }
 
 // ---------- zoom rápido ----------
 let zoomGoal = null;
@@ -2320,8 +2348,75 @@ function figureMesh(color, hat) {
   g.traverse(m => { if (m.isMesh) m.castShadow = true; });
   return g;
 }
+const goodsGroup = new THREE.Group(); board.add(goodsGroup);
+const plinthGeo = (() => { const a = new THREE.CylinderGeometry(0.055, 0.068, 0.05, 16).translate(0, 0.025, 0); const b = new THREE.CylinderGeometry(0.044, 0.055, 0.03, 16).translate(0, 0.065, 0); return mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]); })();
+const plinthMat = new THREE.MeshStandardMaterial({ color: '#9c8f7a', roughness: 0.85 });
+const padGeo = new THREE.RingGeometry(0.022, 0.04, 24); padGeo.rotateX(-Math.PI / 2);
+const beamGeo = new THREE.CylinderGeometry(0.075, 0.032, 0.2, 20, 1, true); beamGeo.translate(0, 0.1, 0);
+const HOLO = { vino: '#d58cff', trigo: '#ffd25a', tela: '#7cc8ff' };
+const holoTex = {};
+function holoIcon(kind) { // ícono de la mercancía como holograma: trazos claros con brillo, fondo transparente
+  if (holoTex[kind]) return holoTex[kind];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+  const col = HOLO[kind] || '#ffffff';
+  const grd = g.createRadialGradient(64, 64, 10, 64, 64, 62); grd.addColorStop(0, col + '55'); grd.addColorStop(1, col + '00');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = col; g.lineWidth = 4; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.stroke();
+  g.shadowColor = col; g.shadowBlur = 10;
+  g.translate(64, 64); const r = 46; const lt = '#' + new THREE.Color(col).lerp(new THREE.Color('#fff'), 0.2).getHexString(); g.fillStyle = lt; g.strokeStyle = lt; g.lineWidth = 6; g.lineCap = 'round';
+  if (kind === 'vino') {
+    for (const [a, b] of [[-0.3, -0.25], [0, -0.25], [0.3, -0.25], [-0.15, 0.03], [0.15, 0.03], [0, 0.3]]) { g.beginPath(); g.arc(a * r, b * r, r * 0.16, 0, 7); g.fill(); }
+    g.beginPath(); g.moveTo(0, -r * 0.42); g.lineTo(r * 0.14, -r * 0.68); g.stroke();
+  } else if (kind === 'trigo') {
+    g.beginPath(); g.moveTo(0, r * 0.7); g.lineTo(0, -r * 0.65); g.stroke();
+    for (let k = 0; k < 4; k++) { const y0 = -r * 0.5 + k * r * 0.26; for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(sx * r * 0.15, y0, r * 0.1, r * 0.18, sx * 0.5, 0, 7); g.fill(); } }
+  } else {
+    g.fillRect(-r * 0.55, -r * 0.38, r * 1.1, r * 0.76);
+    g.fillStyle = col; for (let k = -1; k <= 1; k++) g.fillRect(-r * 0.55, k * r * 0.22 - r * 0.035, r * 1.1, r * 0.07);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.shadowBlur = 0; g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,.35)';
+  for (let y = 0; y < 128; y += 4) g.fillRect(0, y, 128, 1.5); // líneas de barrido
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  return (holoTex[kind] = tx);
+}
+const holoMats = {};
+function holoMat(kind) {
+  return (holoMats[kind] ||= {
+    icon: new THREE.SpriteMaterial({ map: holoIcon(kind), color: new THREE.Color(1.15, 1.15, 1.15), transparent: true, depthWrite: false, toneMapped: false }),
+    beam: new THREE.MeshBasicMaterial({ color: HOLO[kind], transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+    pad: new THREE.MeshBasicMaterial({ color: new THREE.Color(HOLO[kind]).multiplyScalar(1.6), transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }),
+  });
+}
+// cada ciudad con mercancía muestra su ícono flotando sobre un zócalo de piedra hasta que se cierra y alguien se la lleva
+function syncGoods() {
+  goodsGroup.clear();
+  if (!state) return;
+  for (const t of Object.values(state.board)) {
+    const info = tileInfo(t.id);
+    for (const gp of info.goodPts || []) {
+      const g = state.feats[R.find(state, t.base + gp.li)];
+      if (g && (g.done || g.open === 0)) continue;
+      const q = rotPt(gp.p, t.rot), M = holoMat(gp.kind), grp = new THREE.Group();
+      grp.position.set(t.x + q[0] - 0.5, TOP, t.y + q[1] - 0.5);
+      const plinth = new THREE.Mesh(plinthGeo, plinthMat); plinth.castShadow = true;
+      const pad = new THREE.Mesh(padGeo, M.pad); pad.position.y = 0.081;
+      const beam = new THREE.Mesh(beamGeo, M.beam); beam.position.y = 0.081;
+      const icon = new THREE.Sprite(M.icon); icon.scale.set(0.26, 0.26, 1); icon.position.y = 0.36; icon.renderOrder = 3;
+      grp.add(plinth, pad, beam, icon); grp.userData.icon = icon; grp.userData.ph = Math.abs(t.x * 7 + t.y * 13) % 6.28;
+      goodsGroup.add(grp);
+    }
+  }
+}
+function animGoods(time) {
+  for (const grp of goodsGroup.children) {
+    const ic = grp.userData.icon, ph = grp.userData.ph;
+    ic.position.y = 0.36 + Math.sin(time * 2 + ph) * 0.02;
+  }
+  for (const k in holoMats) holoMats[k].icon.opacity = 0.85 + Math.sin(time * 14) * 0.06 - (Math.sin(time * 3.7) > 0.985 ? 0.4 : 0); // parpadeo de holograma
+}
 function syncMinis() {
   miniGroup.clear();
+  syncGoods();
   if (!state) return;
   for (const [k, n] of Object.entries(state.gold || {})) {
     const [x, y] = k.split(',').map(Number);
@@ -2380,13 +2475,42 @@ const fishGeo = new THREE.ConeGeometry(0.35, 1.6, 6); fishGeo.rotateZ(-Math.PI /
 const lFish = lifeInst(fishGeo, new THREE.MeshStandardMaterial({ color: '#fff', roughness: 0.3, metalness: 0.4 }), 200, false);
 const rippleGeo = new THREE.RingGeometry(0.75, 1, 24); rippleGeo.rotateX(-Math.PI / 2);
 const lRipple = lifeInst(rippleGeo, new THREE.MeshBasicMaterial({ color: '#d8f0ff', transparent: true, opacity: 0.55, depthWrite: false }), 200, false);
-const wingGeo = new THREE.BufferGeometry();
-wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0.35, 0, 0, -0.35, 0, 0, -0.1, 0, 1.2], 3)); wingGeo.computeVertexNormals();
-const wingMat = new THREE.MeshStandardMaterial({ color: '#2f2a26', side: THREE.DoubleSide, roughness: 1 });
-const lWingL = lifeInst(wingGeo, wingMat, 20), lWingR = lifeInst(wingGeo, wingMat, 20);
-const birdBodyGeo = new THREE.SphereGeometry(1, 8, 6); birdBodyGeo.scale(0.32, 0.28, 1); 
-const lBird = lifeInst(birdBodyGeo, wingMat, 20);
-const life = { byTile: {}, ripples: [], birds: Array.from({ length: 9 }, (_, i) => ({ r: 2.5 + Math.random() * 4, h: 1.3 + Math.random() * 1.2, sp: (0.15 + Math.random() * 0.15) * (i % 3 ? 1 : -1), ph: Math.random() * 6.28 })) };
+// pájaro tipo gaviota: el frente es +x, las alas salen hacia ±z; ala en dos tramos (el de afuera se dobla más al aletear) y punta oscura
+function wingPart(z0, z1, front0, back0, front1, back1, c0, c1) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([front0, 0, z0, back0, 0, z0, front1, 0, z1, back0, 0, z0, back1, 0, z1, front1, 0, z1], 3));
+  const C = c => new THREE.Color(c).toArray();
+  g.setAttribute('color', new THREE.Float32BufferAttribute([...C(c0), ...C(c0), ...C(c1), ...C(c0), ...C(c1), ...C(c1)], 3));
+  g.computeVertexNormals(); return g;
+}
+const birdMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
+const innerL = wingPart(0.08, 0.62, 0.22, -0.22, 0.16, -0.26, '#f3efe6', '#e6e1d6');
+const outerL = wingPart(0, 0.62, 0.16, -0.26, -0.18, -0.36, '#e6e1d6', '#3a3836');
+const mirrorZ = g => { const m = g.clone(); m.scale(1, 1, -1); return m; };
+const lWinIL = lifeInst(innerL, birdMat, 20), lWinIR = lifeInst(mirrorZ(innerL), birdMat, 20);
+const lWinOL = lifeInst(outerL, birdMat, 20), lWinOR = lifeInst(mirrorZ(outerL), birdMat, 20);
+const birdBodyGeo = (() => {
+  const body = new THREE.SphereGeometry(1, 12, 8); body.scale(0.42, 0.11, 0.11);
+  const head = new THREE.SphereGeometry(0.085, 10, 8); head.translate(0.4, 0.04, 0);
+  const beak = new THREE.ConeGeometry(0.03, 0.12, 6); beak.rotateZ(-Math.PI / 2); beak.translate(0.52, 0.03, 0);
+  const tail = new THREE.ConeGeometry(0.1, 0.24, 4); tail.rotateZ(Math.PI / 2); tail.scale(1, 0.25, 1); tail.translate(-0.46, 0.01, 0);
+  const parts = [body, head, beak, tail].map(g => g.toNonIndexed());
+  const cols = ['#f6f3ec', '#f6f3ec', '#e8a23a', '#d9d4c8'];
+  parts.forEach((g, i) => { const c = new THREE.Color(cols[i]).toArray(); g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => c).flat(), 3)); });
+  return mergeGeometries(parts);
+})();
+const lBird = lifeInst(birdBodyGeo, birdMat, 20);
+const life = { byTile: {}, ripples: [], birds: Array.from({ length: 9 }, (_, i) => ({ r: 0.55 + Math.random() * 0.5, h: 1.4 + Math.random() * 1.1, sp: (0.12 + Math.random() * 0.08) * (i % 3 ? 1 : -1), ph: Math.random() * 6.28, fl: Math.random() * 6.28, wob: Math.random() * 6.28 })) };
+let boardBox = { n: -1, cx: 0, cz: 0, r: 3 };
+function birdCenter() { // centro y tamaño del tablero (no de la cámara): los pájaros dan vueltas sobre el mapa
+  const ks = Object.keys(state.board);
+  if (boardBox.n !== ks.length) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const k of ks) { const t = state.board[k]; x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); z0 = Math.min(z0, t.y); z1 = Math.max(z1, t.y); }
+    boardBox = { n: ks.length, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, r: Math.max(2.5, Math.hypot(x1 - x0, z1 - z0) / 2 + 1.2) };
+  }
+  return boardBox;
+}
 const CLOTHES = ['#8a3b2c', '#3b5f8a', '#5f7d3a', '#a27a3a', '#6d4b7a', '#c9b48a', '#3d3d3d'];
 
 function spawnTile(t) {
@@ -2415,6 +2539,7 @@ function syncLife() {
   for (const k in life.byTile) if (!state.board[k]) delete life.byTile[k];
   for (const k in state.board) if (!life.byTile[k]) life.byTile[k] = spawnTile(state.board[k]);
 }
+const _v2 = new THREE.Vector3();
 const _lq = new THREE.Quaternion(), _lq2 = new THREE.Quaternion(), _ax = new THREE.Vector3(1, 0, 0), _az = new THREE.Vector3(0, 0, 1);
 function lineAt(line, t) {
   const f = Math.max(0, Math.min(0.9999, t)) * (line.length - 1), i = Math.floor(f), u = f - i, a = line[i], b = line[i + 1];
@@ -2482,21 +2607,32 @@ function updateLife(dt, time) {
   // pájaros
   let w = 0;
   if (state) {
-    const c = controls.target.clone().divideScalar(BS);
+    const c = birdCenter();
+    const pos = (bd, t) => { const a = bd.ph + t * bd.sp, R0 = c.r * bd.r * (1 + 0.18 * Math.sin(2 * a + bd.wob)); return [c.cx + Math.cos(a) * R0, c.cz + Math.sin(a) * R0 * 0.85]; };
     for (const bd of life.birds) {
-      const ang = bd.ph + time * bd.sp, x = c.x + Math.cos(ang) * bd.r, z = c.z + Math.sin(ang) * bd.r;
-      const yaw = Math.atan2(-(Math.cos(ang) * bd.sp), -Math.sin(ang) * bd.sp);
-      const flap = Math.sin(time * 9 + bd.ph * 5) * 0.7, y = bd.h + Math.sin(time * 0.7 + bd.ph) * 0.15;
-      _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, -flap); _lq.multiply(_lq2);
-      put(lWingL, w, x, y, z, _lq, 0.12, 0.12, 0.12);
-      _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, Math.PI + flap); _lq.multiply(_lq2);
-      put(lWingR, w, x, y, z, _lq, 0.12, 0.12, 0.12);
-      _lq.setFromAxisAngle(UP, yaw); put(lBird, w, x, y, z, _lq, 0.12, 0.12, 0.12);
+      const [x, z] = pos(bd, time), [x2, z2] = pos(bd, time + 0.05);
+      const yaw = Math.atan2(-(z2 - z), x2 - x), bank = Math.sign(bd.sp) * 0.35;
+      // ratos aleteando y ratos planeando con las alas un poco arriba
+      const flapping = Math.sin(time * 0.5 + bd.fl) > 0.35;
+      const f = flapping ? Math.sin(time * 11 + bd.ph * 5) * 0.55 : 0.12 + Math.sin(time * 1.3 + bd.ph) * 0.04;
+      const y = bd.h + Math.sin(time * 0.6 + bd.ph) * 0.12;
+      const S = 0.16;
+      _lq.setFromAxisAngle(UP, yaw); _lq2.setFromAxisAngle(_ax, bank); _lq.multiply(_lq2);
+      put(lBird, w, x, y, z, _lq, S, S, S);
+      const base = _lq.clone();
+      // tramo de adentro, y el de afuera desde la punta del de adentro con más ángulo
+      for (const [inner, outer, sg] of [[lWinIL, lWinOL, -1], [lWinIR, lWinOR, 1]]) {
+        _lq2.setFromAxisAngle(_ax, sg * f); const qi = base.clone().multiply(_lq2);
+        put(inner, w, x, y, z, qi, S, S, S);
+        _v2.set(0, 0, -sg * 0.62 * S).applyQuaternion(qi);
+        _lq2.setFromAxisAngle(_ax, sg * f * 0.8); const qo = qi.clone().multiply(_lq2);
+        put(outer, w, x + _v2.x, y + _v2.y, z + _v2.z, qo, S, S, S);
+      }
       w++;
     }
   }
-  lBody.count = lHead.count = b; lPBody.count = lPHead.count = p; lFish.count = f; lRipple.count = r; lWingL.count = lWingR.count = lBird.count = w;
-  for (const m of [lBody, lHead, lPBody, lPHead, lFish, lRipple, lWingL, lWingR, lBird]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  lBody.count = lHead.count = b; lPBody.count = lPHead.count = p; lFish.count = f; lRipple.count = r; lWinIL.count = lWinIR.count = lWinOL.count = lWinOR.count = lBird.count = w;
+  for (const m of [lBody, lHead, lPBody, lPHead, lFish, lRipple, lWinIL, lWinIR, lWinOL, lWinOR, lBird]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }
 
 // ============ loop ============
@@ -2573,6 +2709,7 @@ renderer.setAnimationLoop(() => {
   moveWASD(dt);
   controls.update();
   updateLife(dt, time);
+  animGoods(time);
   updateCreatures(dt, time);
   sun.target.position.copy(controls.target);
   sun.position.copy(controls.target).add(_p.set(3, 18, 2));
@@ -2593,6 +2730,7 @@ renderer.setAnimationLoop(() => {
     const on = o.userData.hit.userData === hoverOpt;
     o.userData.pawn.userData.mat.opacity = on ? 1 : 0.5 + Math.sin(time * 4) * 0.1;
     o.userData.ring.scale.setScalar(on ? 1.25 : 1 + Math.sin(time * 4) * 0.06);
+    if (o.userData.icon) { o.userData.icon.position.y = 0.38 + Math.sin(time * 3) * 0.03; o.userData.icon.scale.setScalar(on ? 0.25 : 0.2); }
   }
 
   for (let i = pops.length - 1; i >= 0; i--) {
