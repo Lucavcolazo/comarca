@@ -1096,11 +1096,16 @@ function createRoom() {
   net.mode = 'host'; net.code = genCode(); net.seat = 0;
   net.lobby = [{ name, color: PALETTE[0], id: 'host', online: true }];
   const peer = (net.peer = new Peer(PEER_PREFIX + net.code));
-  peer.on('open', () => { netMsg(location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'Ojo: el juego está en localhost. Para que tus amigos entren, el juego tiene que estar publicado en una dirección pública.' : ''); renderSetup(); });
+  peer.on('open', () => { peer.wasOpen = true; netMsg(location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'Ojo: el juego está en localhost. Para que tus amigos entren, el juego tiene que estar publicado en una dirección pública.' : ''); renderSetup(); });
   peer.on('error', e => {
-    if (e.type === 'unavailable-id') { peer.destroy(); net.mode = null; return createRoom(); }
+    if (e.type === 'unavailable-id' && !peer.wasOpen) { peer.destroy(); net.mode = null; return createRoom(); }
+    if (e.type === 'unavailable-id' || ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(e.type)) return keepHostReachable(peer);
     netMsg('Error de conexión: ' + e.type);
   });
+  // Si el navegador corta la conexión con el servidor de encuentro (pestaña en segundo plano,
+  // celular que cambia de app, wifi que parpadea), los que ya están siguen conectados pero nadie
+  // nuevo puede encontrar la sala. Volvemos a registrarla enseguida y cada vez que la pestaña vuelve.
+  peer.on('disconnected', () => keepHostReachable(peer));
   peer.on('connection', conn => {
     conn.on('data', m => hostOnData(conn, m));
     conn.on('close', () => {
@@ -1112,6 +1117,20 @@ function createRoom() {
     });
   });
 }
+let reconnectTimer = 0;
+function keepHostReachable(peer, delay = 800) {
+  if (net.mode !== 'host' || net.peer !== peer || peer.destroyed || !peer.disconnected) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    if (net.peer !== peer || peer.destroyed || !peer.disconnected) return;
+    try { peer.reconnect(); } catch { }
+    keepHostReachable(peer, Math.min(delay * 2, 8000)); // si sigue sin red, reintenta con espera creciente
+  }, delay);
+}
+setInterval(() => { if (net.peer) keepHostReachable(net.peer); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && net.peer) keepHostReachable(net.peer, 0); });
+window.addEventListener('online', () => { if (net.peer) keepHostReachable(net.peer, 0); });
+
 function hostOnData(conn, m) {
   if (m.t === 'hello') {
     let p = net.lobby.find(q => q.name === m.name && q.online === false);
@@ -1159,9 +1178,15 @@ function joinRoom(codeArg) {
   netMsg('Conectando…');
   net.mode = 'client'; net.code = code; net.lobby = [];
   const peer = (net.peer = new Peer());
+  const giveUp = setTimeout(() => {
+    if (net.peer !== peer || net.lobby.length) return;
+    netMsg('No se pudo entrar a la sala. Pedile a quien la creó que vuelva a la pestaña del juego y probá de nuevo. Si sigue sin andar, puede ser tu red (datos móviles o wifi con restricciones).');
+    try { peer.destroy(); } catch { }
+    net.mode = null; net.code = null; renderSetup();
+  }, 15000);
   peer.on('open', () => {
     const conn = (net.host = peer.connect(PEER_PREFIX + code, { reliable: true }));
-    conn.on('open', () => conn.send({ t: 'hello', name }));
+    conn.on('open', () => { clearTimeout(giveUp); conn.send({ t: 'hello', name }); });
     conn.on('data', clientOnData);
     conn.on('close', () => { toast('Se perdió la conexión con la sala', '#c8372d', false); netMsg('Se perdió la conexión con la sala.'); });
   });
@@ -1209,6 +1234,7 @@ renderSetup();
 // acceso de depuración desde la consola
 window.__THREE_GAME_DIAGNOSTICS__ = { renderer: renderer.info, get state() { return state && { phase: state.phase, tiles: Object.keys(state.board).length }; } };
 window.comarca = {
+  net,
   breakdown() {
     const out = {}; let total = 0;
     scene.traverseVisible(o => { if (!(o.isMesh || o.isPoints || o.isSprite)) return; let p = o, tag = 'otros'; while (p) { if (p.userData.tag) { tag = p.userData.tag; break; } p = p.parent; } const key = tag + (o.isInstancedMesh ? ' (inst)' : ''); out[key] = (out[key] || 0) + 1; total++; });
