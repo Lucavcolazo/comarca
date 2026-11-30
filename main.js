@@ -918,6 +918,32 @@ let hover = null;
 let hoverOpt = null;
 const legal = new Map();
 const tileObjs = {}, meepleObjs = {};
+// Flechita sobre cada figura puesta, del color de su jugador, para encontrarlas en el mapa (se ve a través de las casas)
+const arrowGeo = (() => { const c = new THREE.ConeGeometry(0.05, 0.1, 20); c.rotateX(Math.PI); c.translate(0, 0.05, 0); return c; })();
+const arrowRimGeo = (() => { const c = new THREE.ConeGeometry(0.064, 0.126, 20); c.rotateX(Math.PI); c.translate(0, 0.055, 0); return c; })();
+const arrowRim = new THREE.MeshBasicMaterial({ color: '#1a120b', side: THREE.BackSide, depthTest: false, transparent: true, opacity: 0.85 });
+const arrowMats = {};
+let showArrows = localStorage.getItem('comarca.arrows') !== '0';
+function pinArrow(color) {
+  const mat = (arrowMats[color] ||= new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.25), depthTest: false, transparent: true, toneMapped: false }));
+  const g = new THREE.Group(); g.position.y = 0.3; g.visible = showArrows;
+  const rim = new THREE.Mesh(arrowRimGeo, arrowRim), cone = new THREE.Mesh(arrowGeo, mat);
+  rim.renderOrder = 6; cone.renderOrder = 7; g.add(rim, cone);
+  return g;
+}
+const _camB = new THREE.Vector3();
+function animArrows(time) {
+  _camB.copy(camera.position).divideScalar(BS);
+  for (const id in meepleObjs) {
+    const g = meepleObjs[id], ar = g.userData.arrow; if (!ar) continue;
+    ar.visible = showArrows; if (!showArrows) continue;
+    // de lejos se agranda un poco para que se siga viendo
+    const d = _camB.distanceTo(g.position), k = THREE.MathUtils.clamp(d / 6, 0.8, 2.6);
+    ar.scale.setScalar(k / (g.scale.x || 1));
+    ar.position.y = (0.26 + 0.06 * k + Math.sin(time * 3 + g.userData.ph) * 0.02) / (g.scale.y || 1);
+    ar.rotation.y = time * 1.5;
+  }
+}
 const pops = [];
 let pendingProps = false;
 // figura elegida en el panel (seguidor, grande, abad, constructor o cerdo)
@@ -1035,6 +1061,7 @@ function sync(animate = true) {
     const g = makePawn(state.players[m.pl].color, { farmer: m.farmer, kind: m.kind || (m.big ? 'big' : 'normal') }); g.userData.tag = 'seguidor';
     g.position.copy(spotWorld(m.x, m.y, m.li));
     faceSeat(g, m.pl);
+    const ar = pinArrow(state.players[m.pl].color); g.add(ar); g.userData.arrow = ar; g.userData.ph = m.id * 1.7;
     board.add(g); meepleObjs[m.id] = g;
     if (animate) hands.carry(m.pl, g, toWorld(g.position.clone()), 'pawn', () => sfx.meeple());
   }
@@ -1113,16 +1140,27 @@ function dispatch(a) {
 }
 // aplica una acción en esta compu (partida local o anfitrión online) y reparte el estado
 function applyHere(a) {
-  const info = snapInfo(), prevTurn = state.turn;
+  const info = snapInfo(), prevTurn = state.turn, prevPhase = state.phase, prevLeft = state.dmove?.left;
   state = R.applyAction(state, a);
-  stampTurn(prevTurn);
+  stampTurn(prevTurn, prevPhase, prevLeft);
+  if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(info);
   if (net.mode === 'host') broadcastState();
 }
 // modo en vivo: cada turno nuevo arranca el reloj (lo lleva la compu que manda)
-function stampTurn(prevTurn) {
-  if (state.paused != null) return;
-  if (state.opts.timer && state.phase !== 'over' && (state.turn !== prevTurn || !state.deadline)) state.deadline = Date.now() + state.opts.timer * 1000;
+// Mover el dragón no gasta el reloj del turno: cada paso le da su propio tiempo a quien lo mueve,
+// y cuando el dragón termina, quien jugó la ficha recupera lo que le quedaba.
+const DRAGON_STEP_MS = 20000;
+function stampTurn(prevTurn, prevPhase, prevLeft) {
+  if (state.paused != null || !state.opts.timer || state.phase === 'over') return;
+  const T = state.opts.timer * 1000, now = Date.now();
+  if (state.phase === 'dragon' && state.dmove) {
+    if (prevPhase !== 'dragon') state.turnLeft = Math.max(0, (state.deadline || now + T) - now);
+    if (prevPhase !== 'dragon' || state.dmove.left !== prevLeft) { state.deadline = now + DRAGON_STEP_MS; state.clockMs = DRAGON_STEP_MS; }
+  } else if (prevPhase === 'dragon' && state.turn === prevTurn) {
+    const back = Math.max(15000, state.turnLeft ?? T);
+    state.deadline = now + back; state.clockMs = Math.max(back, T); state.turnLeft = null;
+  } else if (state.turn !== prevTurn || !state.deadline) { state.deadline = now + T; state.clockMs = T; }
 }
 function timeLeft() {
   if (!state || !state.opts.timer || state.phase === 'over') return null;
@@ -1134,8 +1172,8 @@ function timeLeft() {
 const canPause = () => !!state && !!state.opts.timer && state.phase !== 'over' && net.mode !== 'client';
 function togglePause() {
   if (!canPause()) return;
-  if (state.paused != null) { state.deadline = Date.now() + state.paused; state.paused = null; toast('Sigue la partida', '#2e9d58', false); }
-  else { state.paused = Math.max(1000, (state.deadline || Date.now()) - Date.now()); state.deadline = null; toast('Partida en pausa', '#c9a227', false); }
+  if (state.paused != null) { state.deadline = Date.now() + state.paused; state.paused = null; state.pausedMs = (state.pausedMs || 0) + (Date.now() - (state.pauseAt || Date.now())); state.pauseAt = null; toast('Sigue la partida', '#2e9d58', false); }
+  else { state.paused = Math.max(1000, (state.deadline || Date.now()) - Date.now()); state.deadline = null; state.pauseAt = Date.now(); toast('Partida en pausa', '#c9a227', false); }
   if (net.mode === 'host') broadcastState();
   save(); updatePause();
 }
@@ -1147,21 +1185,38 @@ function updatePause() {
 }
 $('#btnPause').onclick = togglePause;
 document.addEventListener('keydown', e => { if ((e.key === 'p' || e.key === 'P') && !e.target.closest('input')) togglePause(); });
-let lastTick = -1, timedOut = 0;
+function toggleArrows() { showArrows = !showArrows; localStorage.setItem('comarca.arrows', showArrows ? '1' : '0'); $('#btnArrows').classList.toggle('on', showArrows); }
+$('#btnArrows').onclick = toggleArrows; $('#btnArrows').classList.toggle('on', showArrows);
+document.addEventListener('keydown', e => { if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input') && !e.ctrlKey && !e.metaKey) toggleArrows(); });
+let lastTick = -1, timedOut = '';
+/** Cuánto lleva (o duró) la partida, sin contar las pausas. */
+function gameElapsed() {
+  if (!state?.startedAt) return null;
+  const skew = net.mode === 'client' ? net.skew || 0 : 0;
+  const end = state.endedAt ? state.endedAt + skew : state.pauseAt ? state.pauseAt + skew : Date.now();
+  return Math.max(0, end - (state.startedAt + skew) - (state.pausedMs || 0));
+}
+const fmtDur = ms => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
+const longDur = ms => { const m = Math.round(ms / 60000); return m < 1 ? 'menos de un minuto' : m < 60 ? `${m} minuto${m === 1 ? '' : 's'}` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+setInterval(() => { const e = gameElapsed(), el = $('#gameClock'); if (!el) return; el.hidden = e == null; if (e != null) el.textContent = fmtDur(e); }, 500);
 setInterval(() => {
   const left = timeLeft(), el = $('#timer'), bar = $('#timeBar');
   if (left == null) { el.hidden = true; bar.hidden = true; return; }
   const sec = Math.max(0, Math.ceil(left / 1000));
   el.hidden = false; bar.hidden = false;
-  el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  el.textContent = `${state.phase === 'dragon' ? '🐉 ' : ''}${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   el.classList.toggle('warn', sec <= 10);
-  bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, left / (state.opts.timer * 10)))}%`;
+  bar.firstElementChild.style.width = `${Math.max(0, Math.min(100, 100 * left / (state.clockMs || state.opts.timer * 1000)))}%`;
   bar.classList.toggle('warn', sec <= 10);
   if (sec <= 10 && sec > 0 && sec !== lastTick && canAct()) { lastTick = sec; sfx.tick(sec); }
-  if (left <= 0 && timedOut !== state.turn && state.paused == null) {
-    timedOut = state.turn;
+  const tk = `${state.turn}:${state.phase}:${state.dmove?.left ?? ''}`;
+  if (left <= 0 && timedOut !== tk && state.paused == null) {
+    timedOut = tk;
     if (canAct() || net.mode !== 'client') sfx.timeout();
-    if (net.mode !== 'client') applyHere({ type: 'timeout' });
+    if (net.mode !== 'client') {
+      const mv = state.phase === 'dragon' ? R.dragonMoves(state) : [];
+      applyHere(mv.length ? { type: 'dragon', ...mv[Math.floor(Math.random() * mv.length)] } : { type: 'timeout' });
+    }
   }
 }, 200);
 // ============ sonido: música de fondo + efectos sintetizados ============
@@ -1678,6 +1733,8 @@ function showOver() {
   // desglose: de dónde salió cada punto
   const cats = R.CATS.filter(c => ranked.some(p => p.byCat?.[c]));
   $('#breakdown').innerHTML = cats.length ? `<table><thead><tr><th></th>${cats.map(c => `<th>${c}</th>`).join('')}<th>Total</th></tr></thead><tbody>${ranked.map(p => `<tr style="--pc:${p.color}"><td><span class="dot"></span>${esc(p.name)}</td>${cats.map(c => `<td>${p.byCat?.[c] || '·'}</td>`).join('')}<td><b>${p.score}</b></td></tr>`).join('')}</tbody></table>` : '';
+  const dur = gameElapsed();
+  $('#duration').textContent = dur != null ? `La partida duró ${longDur(dur)} (${fmtDur(dur)}) · ${state.turn} turnos` : '';
   renderRematch();
   $('#over').hidden = false;
 }
@@ -2274,7 +2331,8 @@ function begin(st) {
   seats.setPlayers(state.players);
   hands.reset();
   hands.hidden = viewerSeat();
-  if (net.mode !== 'client' && state.opts.timer && state.phase !== 'over') state.deadline = Date.now() + state.opts.timer * 1000;
+  if (net.mode !== 'client' && state.opts.timer && state.phase !== 'over') { state.deadline = Date.now() + state.opts.timer * 1000; state.clockMs = state.opts.timer * 1000; }
+  if (net.mode !== 'client' && !state.startedAt) state.startedAt = Date.now();
   sync(false);
   centerCamera(true);
   const off = seats.viewOffset(Math.max(0, viewerSeat()), state.players.length);
@@ -2710,6 +2768,7 @@ renderer.setAnimationLoop(() => {
   controls.update();
   updateLife(dt, time);
   animGoods(time);
+  animArrows(time);
   updateCreatures(dt, time);
   sun.target.position.copy(controls.target);
   sun.position.copy(controls.target).add(_p.set(3, 18, 2));

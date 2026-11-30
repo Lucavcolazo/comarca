@@ -195,6 +195,12 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 .sp-row{display:flex;flex-direction:column;gap:4px}.sp-row label{display:flex;align-items:center;gap:6px;font-weight:600}.sp-row input[type=range]{width:100%;accent-color:var(--gold)}
 #sNow{color:var(--mute);font-size:12px;line-height:1.35}#sNow b{color:var(--ink)}
 .credits{margin:4px 0 8px;padding-left:18px;font-size:13px}.credits li{margin:2px 0}
+#gameClock{font:600 13px Cinzel,serif;color:var(--mute);padding:3px 9px;border-radius:99px;background:rgba(0,0,0,.22);font-variant-numeric:tabular-nums}
+#gameClock::before{content:'⏱ ';}
+#gameClock[hidden]{display:none}
+#btnArrows:not(.on){opacity:.5}
+#btnArrows.on{border-color:var(--gold);color:var(--gold)}
+#duration{text-align:center;margin:-4px 0 10px}
 #timer{font:700 15px Cinzel,serif;color:var(--gold);padding:3px 10px;border-radius:99px;background:rgba(0,0,0,.3);font-variant-numeric:tabular-nums}
 #timer.warn{color:#fff;background:#b23a2b;animation:pulse .6s ease-in-out infinite alternate}
 @keyframes pulse{to{transform:scale(1.08)}}
@@ -288,7 +294,11 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
   <header class="top panel">
     <div class="brand">Comarca</div>
     <div id="phase"></div>
+    <div id="gameClock" hidden title="Tiempo de partida"></div>
     <div id="timer" hidden></div>
+    <button id="btnArrows" class="icon" title="Flechitas sobre tus figuras (F)">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><path d="M2 2h10L7 12z"/></svg>
+    </button>
     <button id="btnPause" class="icon" hidden title="Pausar el reloj (P)">
       <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><rect class="pz" x="2" y="1.5" width="3.4" height="11" rx="1"/><rect class="pz" x="8.6" y="1.5" width="3.4" height="11" rx="1"/><path class="play" d="M3 1.5l9 5.5-9 5.5z"/></svg>
     </button>
@@ -422,6 +432,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 <div id="over" class="modal" hidden>
   <div class="card">
     <h2>Fin de la partida</h2>
+    <p id="duration" class="sub"></p>
     <ol id="ranking"></ol>
     <div id="breakdown"></div>
     <div id="rematchBox"></div>
@@ -454,6 +465,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=29"></script>
+<script type="module" src="./main.js?v=30"></script>
 </body>
 </html>
