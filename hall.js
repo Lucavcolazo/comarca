@@ -415,6 +415,27 @@ export class Seats {
   shoulder(i) { const s = this.list[i]; s.group.updateMatrixWorld(true); return s.group.localToWorld(this.shoulderL(s, 1)); }
   restHand(i) { const s = this.list[i]; s.group.updateMatrixWorld(true); return s.group.localToWorld(s.rig[1].rest.clone()); }
   // reacción a un evento del juego (por ejemplo, sumar puntos)
+  /** Reacción rápida: un emoji que sube y se desvanece sobre la cabeza del personaje. */
+  emote(i, emoji) {
+    const s = this.list[i]; if (!s) return;
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'); g.font = '96px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(emoji, 64, 70);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false }));
+    sp.renderOrder = 10; sp.scale.set(5, 5, 1); sp.position.set((Math.random() - 0.5) * 2, 27, 2.4);
+    s.group.add(sp);
+    const t0 = performance.now();
+    const step = now => {
+      const u = (now - t0) / 2400;
+      if (u >= 1) { s.group.remove(sp); sp.material.map.dispose(); sp.material.dispose(); return; }
+      sp.position.y = 27 + u * 6;
+      const k = u < 0.15 ? u / 0.15 : 1; sp.scale.setScalar(5 * (0.5 + 0.5 * k));
+      sp.material.opacity = u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    this.react(i, 'cheer');
+  }
   react(i, kind) {
     const s = this.list[i]; if (!s) return;
     s.act = { kind, t: 0, dur: kind === 'cheer' ? 2.2 : 1.6, side: 1 };
