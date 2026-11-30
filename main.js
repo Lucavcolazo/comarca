@@ -170,6 +170,8 @@ function gableGeo() {
   return g;
 }
 const GABLE = gableGeo();
+const STD = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, ...o });
+const lathe = (pts, seg = 20) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
 const boxGeo = new THREE.BoxGeometry(1, 1, 1); boxGeo.translate(0, 0.5, 0);
 
 // ============ arte de las fichas (procedural) ============
@@ -1021,17 +1023,46 @@ function makePawn(color, opts = {}) {
 }
 // dragón: cuerpo, cuello, cabeza, cola y alas
 const dragon3d = (() => {
-  const g = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: '#a3241a', roughness: 0.55, metalness: 0.1 }), dark = new THREE.MeshStandardMaterial({ color: '#5e140e', roughness: 0.6, side: THREE.DoubleSide });
-  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), red); body.scale.set(0.09, 0.07, 0.15);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.14, 10), red); neck.position.set(0, 0.06, 0.13); neck.rotation.x = 0.7;
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 10), red); head.position.set(0, 0.12, 0.2); head.rotation.x = Math.PI / 2;
-  const eyeM = new THREE.MeshStandardMaterial({ color: '#ffd23c', emissive: '#ffb000', emissiveIntensity: 1.6 });
-  for (const x of [-0.02, 0.02]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), eyeM); e.position.set(x, 0.135, 0.19); g.add(e); }
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.22, 10), red); tail.position.set(0, 0, -0.22); tail.rotation.x = -Math.PI / 2 - 0.2;
-  const wingGeo2 = new THREE.BufferGeometry(); wingGeo2.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.06, 0, 0, -0.08, 0.3, 0.02, -0.12, 0.26, 0, 0.02], 3)); wingGeo2.setIndex([0, 1, 2, 0, 2, 3]); wingGeo2.computeVertexNormals();
-  const wl = new THREE.Mesh(wingGeo2, dark), wr = new THREE.Mesh(wingGeo2, dark); wr.scale.x = -1;
-  wl.position.set(0.05, 0.04, 0); wr.position.set(-0.05, 0.04, 0);
-  for (const m of [body, neck, head, tail, wl, wr]) { m.castShadow = true; g.add(m); }
+  const g = new THREE.Group();
+  const scale = STD('#8e1f16', { roughness: 0.45, metalness: 0.15 }), dark = STD('#4a0f0a', { roughness: 0.6 }), belly = STD('#d4a24a', { roughness: 0.55 }), horn = STD('#e8dcc0', { roughness: 0.4 });
+  const memb = new THREE.MeshStandardMaterial({ color: '#6e1712', roughness: 0.7, side: THREE.DoubleSide, transparent: true, opacity: 0.94 });
+  const add = (m, ...p) => { m.position.set(...p); m.castShadow = true; g.add(m); return m; };
+  // cuerpo y panza
+  const body = add(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), scale), 0, 0, 0); body.scale.set(0.085, 0.072, 0.15);
+  const bel = add(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, Math.PI * 0.55, Math.PI * 0.45), belly), 0, -0.004, 0.005); bel.scale.set(0.078, 0.07, 0.14);
+  // cuello curvo hecho de esferas y cabeza
+  const neck = [[0, 0.04, 0.12, 0.045], [0, 0.075, 0.16, 0.038], [0, 0.11, 0.185, 0.033], [0, 0.14, 0.2, 0.03]];
+  for (const [x, y, z, r] of neck) add(new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), scale), x, y, z);
+  const head = add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.045, 0.075), scale), 0, 0.16, 0.235); head.rotation.x = 0.25;
+  const snout = add(new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.028, 0.055), scale), 0, 0.148, 0.285); snout.rotation.x = 0.3;
+  const jaw = add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.012, 0.06), dark), 0, 0.128, 0.275); jaw.rotation.x = 0.45;
+  for (const sd of [-1, 1]) {
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 6), STD('#ffd23c', { emissive: '#ffb000', emissiveIntensity: 2 })), sd * 0.022, 0.172, 0.262);
+    const h1 = add(new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.05, 8), horn), sd * 0.02, 0.19, 0.215); h1.rotation.x = -0.9; h1.rotation.z = -sd * 0.3;
+    const nost = add(new THREE.Mesh(new THREE.SphereGeometry(0.004, 6, 4), dark), sd * 0.01, 0.158, 0.312); void nost;
+  }
+  // púas del lomo
+  for (let k = 0; k < 7; k++) { const sp = add(new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.03, 6), dark), 0, 0.065 - k * 0.004, 0.11 - k * 0.045); sp.rotation.x = -0.4; }
+  // cola que se afina, con punta de flecha
+  const tailPts = [[0, 0.01, -0.13, 0.04], [0, 0.0, -0.18, 0.032], [0, -0.01, -0.23, 0.025], [0.01, -0.015, -0.28, 0.018], [0.025, -0.015, -0.32, 0.012]];
+  for (const [x, y, z, r] of tailPts) add(new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), scale), x, y, z);
+  const spade = add(new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.04, 4), dark), 0.035, -0.015, -0.355); spade.rotation.x = -Math.PI / 2; spade.scale.set(1, 1, 0.3);
+  // cuatro patas con garras
+  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const leg = add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.07, 8), scale), sx * 0.055, -0.055, sz * 0.07); leg.rotation.x = sz * 0.3;
+    for (let c = -1; c <= 1; c++) { const cl = add(new THREE.Mesh(new THREE.ConeGeometry(0.004, 0.018, 5), horn), sx * 0.055 + c * 0.007, -0.09, sz * 0.07 + 0.016); cl.rotation.x = Math.PI / 2; }
+  }
+  // alas con membrana y dedos
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(0, 0); wingShape.lineTo(0.34, 0.1); wingShape.quadraticCurveTo(0.3, 0.02, 0.27, -0.02); wingShape.quadraticCurveTo(0.22, 0.0, 0.2, -0.07);
+  wingShape.quadraticCurveTo(0.15, -0.04, 0.12, -0.1); wingShape.quadraticCurveTo(0.07, -0.05, 0, -0.08); wingShape.lineTo(0, 0);
+  const wingGeo2 = new THREE.ShapeGeometry(wingShape, 10); wingGeo2.rotateX(-Math.PI / 2);
+  const mkWing = sd => {
+    const w = new THREE.Group(), mm = new THREE.Mesh(wingGeo2, memb); mm.castShadow = true; w.add(mm);
+    for (const [x, z] of [[0.34, -0.1], [0.27, 0.02], [0.2, 0.07], [0.12, 0.1]]) { const len = Math.hypot(x, z); const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.005, len, 5), dark); bone.position.set(x / 2, 0.002, z / 2); bone.rotation.z = Math.PI / 2; bone.rotation.y = Math.atan2(-z, x); w.add(bone); }
+    w.scale.x = sd; w.position.set(sd * 0.04, 0.05, 0.03); g.add(w); return w;
+  };
+  const wl = mkWing(1), wr = mkWing(-1);
   g.userData = { wl, wr }; g.visible = false; g.scale.setScalar(1.6);
   return g;
 })();
@@ -2054,7 +2085,84 @@ $('#start').onclick = () => {
   begin(R.newGame({ players: setupPlayers, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize, timer: setupTimer }));
 };
 $('#continue').onclick = () => { const s = loadSave(); if (s) begin(s); };
-$('#btnMenu').onclick = () => { renderSetup(); $('#setup').hidden = false; };
+// ============ menú de la partida (las tres rayas) ============
+let menuConfirm = null;
+function renderGameMenu() {
+  const voting = resetVote.deadline > Date.now();
+  $('#gameMenu').innerHTML = `
+    <button data-m="back">Volver a la partida</button>
+    <button data-m="rules">Reglas</button>
+    <button data-m="tiles">Todas las fichas</button>
+    <button data-m="reset" class="${menuConfirm === 'reset' ? 'warn' : ''}" ${net.watching || (voting && resetVote.votes.includes(net.seat)) ? 'disabled' : ''}>${menuConfirm === 'reset' ? (net.mode ? 'Sí, proponer reiniciar' : 'Sí, reiniciar desde cero') : net.mode ? (voting ? `Votación en curso (${resetVote.votes.length})` : 'Reiniciar partida (votación)') : 'Reiniciar partida'}</button>
+    <button data-m="exit" class="${menuConfirm === 'exit' ? 'warn' : ''}">${menuConfirm === 'exit' ? (net.mode ? 'Sí, salir de la sala' : 'Sí, salir (queda guardada)') : 'Salir al menú principal'}</button>`;
+}
+$('#btnMenu').onclick = e => {
+  e.stopPropagation();
+  if (!state) { renderSetup(); $('#setup').hidden = false; return; }
+  const el = $('#gameMenu'); menuConfirm = null; renderGameMenu(); el.hidden = !el.hidden;
+};
+document.addEventListener('pointerdown', e => { const el = $('#gameMenu'); if (!el.hidden && !el.contains(e.target) && !e.target.closest('#btnMenu')) el.hidden = true; });
+$('#gameMenu').onclick = e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const m = b.dataset.m, el = $('#gameMenu');
+  if (m === 'back') { el.hidden = true; return; }
+  if (m === 'rules') { el.hidden = true; buildRules(); $('#help').hidden = false; return; }
+  if (m === 'tiles') { el.hidden = true; showGallery(); return; }
+  if (menuConfirm !== m) { menuConfirm = m; renderGameMenu(); return; } // segundo toque para confirmar
+  el.hidden = true; menuConfirm = null;
+  if (m === 'reset') return net.mode ? proposeReset() : restartSame();
+  if (m === 'exit') return exitToMenu();
+};
+// salir al menú principal: en local la partida queda guardada; online te vas de la sala (si eras el anfitrión, otro toma el mando)
+function exitToMenu() {
+  if (net.mode) { leaveNet(); state = null; clearScene(); $('#hud').hidden = true; $('#closeSetup').hidden = true; }
+  else { save(); $('#closeSetup').hidden = false; }
+  renderSetup(); $('#setup').hidden = false;
+}
+// reiniciar con los mismos jugadores y opciones
+function restartSame() {
+  if (!state) return;
+  const o = state.opts, base = net.mode ? net.lobby : state.players;
+  resetVote = { votes: [], deadline: 0, by: -1 };
+  const st = R.newGame({ players: base.map(p => ({ name: p.name, color: p.color })), river: o.river, farmers: o.farmers, abbot: o.abbot, big: o.big, exp: o.exp, size: o.size, timer: o.timer });
+  begin(st);
+  toast('La partida se reinició desde cero', '#c9a227', false);
+  if (net.mode === 'host') { broadcast({ t: 'resetVote', votes: [], deadline: 0, by: -1 }); broadcast({ t: 'state', state, now: Date.now(), fresh: true }); }
+  renderVoteBar();
+}
+// votación para reiniciar (online): con la mayoría de los conectados se reinicia; si no, se cae a los 30 s
+const RESET_MS = 30000;
+let resetVote = { votes: [], deadline: 0, by: -1 };
+function proposeReset() {
+  if (net.mode === 'client') { net.host?.open && net.host.send({ t: 'resetVote' }); return; }
+  voteReset(net.seat);
+}
+function voteReset(seat) {
+  if (!state || seat < 0 || resetVote.votes.includes(seat)) return;
+  if (!(resetVote.deadline > Date.now())) resetVote = { votes: [], deadline: Date.now() + RESET_MS, by: seat };
+  resetVote.votes.push(seat);
+  const online = net.lobby.filter(p => p.online !== false).length;
+  if (resetVote.votes.length * 2 > online) return restartSame();
+  broadcast({ t: 'resetVote', votes: resetVote.votes, deadline: resetVote.deadline, by: resetVote.by });
+  renderVoteBar();
+}
+function renderVoteBar() {
+  const el = $('#voteBar'), on = state && net.mode && resetVote.deadline > Date.now();
+  el.hidden = !on; if (!on) return;
+  const online = net.lobby.filter(p => p.online !== false).length, need = Math.floor(online / 2) + 1;
+  const who = net.lobby[resetVote.by]?.name || 'Alguien', voted = resetVote.votes.includes(net.seat);
+  el.innerHTML = `<b>${esc(who)}</b> propone reiniciar la partida · ${resetVote.votes.length}/${need} votos · ${Math.max(0, Math.ceil((resetVote.deadline - Date.now()) / 1000))} s
+    ${voted || net.watching ? '<span class="muted">✓ votaste</span>' : '<button id="voteYes">Sí, reiniciar</button><button id="voteNo">No</button>'}`;
+}
+$('#voteBar').onclick = e => {
+  if (e.target.id === 'voteYes') proposeReset();
+  if (e.target.id === 'voteNo') $('#voteBar').hidden = true;
+};
+setInterval(() => {
+  if (!resetVote.deadline) return;
+  if (resetVote.deadline <= Date.now()) { resetVote = { votes: [], deadline: 0, by: -1 }; if (net.mode === 'host') broadcast({ t: 'resetVote', votes: [], deadline: 0, by: -1 }); }
+  if (!$('#voteBar').hidden || resetVote.deadline) renderVoteBar();
+}, 1000);
 $('#closeSetup').onclick = () => { if (state) $('#setup').hidden = true; };
 $('#btnHelp').onclick = () => ($('#help').hidden = false);
 $('#help').onclick = e => { if (e.target.id === 'help' || e.target.dataset.close != null) $('#help').hidden = true; };
@@ -2305,10 +2413,23 @@ function renderRoom() {
   $('#onJoin').hidden = inRoom; $('#onRoom').hidden = !inRoom;
   if (!inRoom) return;
   $('#roomCode').textContent = net.code;
-  $('#roomPlayers').innerHTML = net.lobby.map((p, i) => `<div class="rp ${p.online === false ? 'off-line' : ''}" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}${i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="host">${i === 0 ? 'crea la sala' : p.online === false ? 'desconectado' : ''}</span></div>`).join('');
+  $('#roomPlayers').innerHTML = net.lobby.map((p, i) => `<div class="rp ${p.online === false ? 'off-line' : ''}" style="--pc:${p.color}">${i === net.seat && !net.started ? '<button class="dot pick" data-color="1" title="Cambiar mi color"></button>' : '<span class="dot"></span>'}<span class="nm">${esc(p.name)}${i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="host">${i === 0 ? 'crea la sala' : p.online === false ? 'desconectado' : ''}</span></div>`).join('');
   $('#roomWait').hidden = net.mode !== 'client';
 }
 
+// cambiar el color en la sala: el anfitrión le asigna el siguiente color libre
+function cycleColor(i) {
+  if (net.mode !== 'host' || net.started || i < 0 || !net.lobby[i]) return;
+  const used = net.lobby.map(p => p.color);
+  let k = PALETTE.indexOf(net.lobby[i].color);
+  for (let t = 0; t < PALETTE.length; t++) { k = (k + 1) % PALETTE.length; if (!used.includes(PALETTE[k])) break; }
+  net.lobby[i].color = PALETTE[k];
+  broadcastLobby();
+}
+$('#roomPlayers').onclick = e => {
+  if (!e.target.closest('[data-color]')) return;
+  if (net.mode === 'host') cycleColor(net.seat); else net.host?.open && net.host.send({ t: 'color' });
+};
 async function createRoom() {
   if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS). Revisá tu conexión.');
   const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
@@ -2392,6 +2513,10 @@ function hostOnData(conn, m) {
     broadcast({ t: 'react', seat, e: m.e }); showReact(seat, m.e);
   } else if (m.t === 'rematch') {
     voteRematch(net.lobby.findIndex(p => p.id === conn.peer));
+  } else if (m.t === 'resetVote') {
+    voteReset(net.lobby.findIndex(p => p.id === conn.peer));
+  } else if (m.t === 'color') {
+    cycleColor(net.lobby.findIndex(p => p.id === conn.peer));
   }
 }
 function broadcast(m) { for (const c of net.conns.values()) if (c.open) c.send(m); }
@@ -2449,6 +2574,7 @@ function clientOnData(m) {
   else if (m.t === 'error') { netMsg(m.msg); leaveNet(); }
   else if (m.t === 'react') showReact(m.seat, m.e);
   else if (m.t === 'rematch') { rematch = { votes: m.votes, deadline: m.deadline ? m.deadline + (net.skew || 0) : 0 }; renderRematch(); }
+  else if (m.t === 'resetVote') { const isNew = !(resetVote.deadline > Date.now()) && m.votes.length; resetVote = { votes: m.votes, deadline: m.deadline ? m.deadline + (net.skew || 0) : 0, by: m.by }; renderVoteBar(); if (isNew && !m.votes.includes(net.seat)) sfx.score(); }
   else if (m.t === 'state') {
     if (m.now) net.skew = Date.now() - m.now;
     if (!net.started || !state || m.fresh) { net.started = true; rematch = { votes: [], deadline: 0 }; begin(m.state); }
@@ -2610,15 +2736,53 @@ function miniButtons() {
 const miniGroup = new THREE.Group(); board.add(miniGroup);
 const goldMat = new THREE.MeshStandardMaterial({ color: '#f1c232', metalness: 0.6, roughness: 0.3 });
 const goldGeo = new THREE.BoxGeometry(0.09, 0.035, 0.05);
-function figureMesh(color, hat) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 16), new THREE.MeshStandardMaterial({ color }));
-  body.position.y = 0.08; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshStandardMaterial({ color: '#e8c9a0' }));
-  head.position.y = 0.18; g.add(head);
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.1, 16), new THREE.MeshStandardMaterial({ color: hat }));
-  cap.position.y = 0.25; g.add(cap);
-  g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+// mago y bruja: figuras talladas con túnica, cara, sombrero y su objeto
+function figureMesh(kind) {
+  const g = new THREE.Group(), witch = kind === 'witch';
+  const robeC = witch ? '#1d1a22' : '#3b2a7a', trimC = witch ? '#5b2a6e' : '#d6b25a', skin = witch ? '#9fbf7a' : '#e9c6a0', hatC = witch ? '#141216' : '#2b2a6e';
+  // túnica acampanada
+  const robe = new THREE.Mesh(lathe([[0, 0], [0.075, 0], [0.072, 0.02], [0.058, 0.08], [0.042, 0.14], [0.034, 0.17], [0, 0.175]]), STD(robeC, { roughness: 0.85 }));
+  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.073, 0.006, 6, 24), STD(trimC, { metalness: witch ? 0 : 0.6, roughness: 0.4 })); hem.rotation.x = Math.PI / 2; hem.position.y = 0.006;
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.006, 6, 20), STD(trimC, { metalness: witch ? 0 : 0.6, roughness: 0.4 })); belt.rotation.x = Math.PI / 2; belt.position.y = 0.115;
+  // chal / capa
+  const cape = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.07, 0.12, 20, 1, true, Math.PI * 0.55, Math.PI * 0.9), STD(witch ? '#4a2156' : '#25185a', { side: THREE.DoubleSide })); cape.position.set(0, 0.11, -0.004);
+  // brazos (mangas anchas) y manos
+  const parts = [robe, hem, belt, cape];
+  for (const sd of [-1, 1]) {
+    const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 0.075, 10), STD(robeC)); sl.position.set(sd * 0.05, 0.13, 0.012); sl.rotation.z = sd * 0.5; sl.rotation.x = -0.5;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), STD(skin)); hand.position.set(sd * 0.066, 0.1, 0.04);
+    parts.push(sl, hand);
+  }
+  // cabeza, ojos, nariz
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 18, 14), STD(skin, { roughness: 0.6 })); head.position.y = 0.205;
+  parts.push(head);
+  for (const sd of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 8, 6), STD('#111')); e.position.set(sd * 0.011, 0.212, 0.027); parts.push(e); }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.007, witch ? 0.034 : 0.014, 8), STD(skin)); nose.rotation.x = Math.PI / 2 + (witch ? 0.35 : 0); nose.position.set(0, 0.203, 0.03 + (witch ? 0.012 : 0.004)); parts.push(nose);
+  if (!witch) { // barba larga del mago
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.085, 12), STD('#eeeae2', { roughness: 0.9 })); beard.rotation.x = Math.PI; beard.position.set(0, 0.155, 0.02); parts.push(beard);
+  } else { // pelo largo de la bruja
+    const hair = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.07, 14, 1, true, Math.PI * 0.6, Math.PI * 0.8), STD('#3a2a40', { side: THREE.DoubleSide })); hair.position.set(0, 0.185, -0.004); parts.push(hair);
+  }
+  // sombrero de ala ancha y punta (la de la bruja, torcida)
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.004, 24), STD(hatC)); brim.position.y = 0.228;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.01, 20), STD(witch ? '#7a2f8f' : '#d6b25a', { metalness: witch ? 0 : 0.5 })); band.position.y = 0.236;
+  const cone1 = new THREE.Mesh(new THREE.ConeGeometry(0.033, 0.07, 20), STD(hatC)); cone1.position.y = 0.266;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.05, 14), STD(hatC)); tip.position.set(witch ? 0.012 : 0, 0.312, witch ? -0.008 : 0); tip.rotation.z = witch ? -0.6 : 0; tip.rotation.x = witch ? 0.3 : 0;
+  parts.push(brim, band, cone1, tip);
+  if (!witch) for (let k = 0; k < 4; k++) { const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.006), STD('#ffe38a', { emissive: '#ffd24a', emissiveIntensity: 1.2 })); const an = k * 1.6; st.position.set(Math.cos(an) * 0.025, 0.255 + (k % 2) * 0.015, Math.sin(an) * 0.025); parts.push(st); }
+  // objeto: bastón con cristal (mago) o escoba (bruja)
+  if (!witch) {
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.006, 0.29, 8), STD('#6b4a2a')); staff.position.set(0.075, 0.145, 0.045);
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.018, 1), STD('#9fd8ff', { emissive: '#5ab8ff', emissiveIntensity: 2.2, roughness: 0.2 })); orb.position.set(0.075, 0.3, 0.045);
+    parts.push(staff, orb);
+  } else {
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.27, 8), STD('#7a5a34')); stick.position.set(0.07, 0.12, 0.045); stick.rotation.z = 0.18;
+    const straw = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.07, 12, 1, true), STD('#c9a24a', { side: THREE.DoubleSide, roughness: 1 })); straw.position.set(0.094, 0.0, 0.045); straw.rotation.z = Math.PI + 0.18;
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.007, 0.002, 5, 10), STD('#5b2a6e')); tie.rotation.x = Math.PI / 2; tie.position.set(0.088, 0.035, 0.045);
+    parts.push(stick, straw, tie);
+  }
+  for (const m of parts) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
+  g.scale.setScalar(1.35);
   return g;
 }
 const goodsGroup = new THREE.Group(); board.add(goodsGroup);
@@ -2695,9 +2859,9 @@ function syncMinis() {
     const [x, y] = k.split(',').map(Number);
     for (let i = 0; i < n; i++) { const b = new THREE.Mesh(goldGeo, goldMat); b.position.set(x - 0.3 + (i % 3) * 0.1, TOP + 0.02 + Math.floor(i / 3) * 0.035, y + 0.32); b.castShadow = true; miniGroup.add(b); }
   }
-  for (const [fig, color, hat] of [['mage', '#6d3fb0', '#4a2a80'], ['witch', '#e8761e', '#2a2a2a']]) {
+  for (const fig of ['mage', 'witch']) {
     const o = state[fig]; if (!o) continue;
-    const m = figureMesh(color, hat); m.position.copy(spotWorld(o.x, o.y, o.li)); m.position.x += 0.12; miniGroup.add(m);
+    const m = figureMesh(fig); m.position.copy(spotWorld(o.x, o.y, o.li)); m.position.x += 0.12; faceSeat(m, viewerSeat() >= 0 ? viewerSeat() : 0); miniGroup.add(m);
   }
   for (const f of state.ferries || []) {
     const t = state.board[R.key(f.x, f.y)]; if (!t) continue;

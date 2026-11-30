@@ -240,6 +240,16 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 @keyframes glowPulse{50%{box-shadow:0 0 0 1px var(--gold),0 0 4px rgba(233,196,106,.2)}}
 .hand7{display:inline-flex;align-items:flex-end;gap:2px}
 .rc.crown{background:rgba(201,162,39,.25);color:#ffe7a3}
+#gameMenu{position:fixed;top:64px;right:12px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:6px}
+#gameMenu[hidden]{display:none}
+#gameMenu button{text-align:left;padding:10px 12px}
+#gameMenu button.warn{background:#8f2a1f;color:#fff;border-color:#c8372d}
+#voteBar{position:fixed;top:66px;left:50%;transform:translateX(-50%);z-index:35;padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px)}
+#voteBar[hidden]{display:none}
+#voteBar button{padding:6px 12px}
+#voteBar #voteYes{background:var(--gold);color:#2a1d0c;font-weight:700}
+#voteBar .muted{color:var(--mute)}
+.rp .dot.pick{border:0;padding:0;cursor:pointer;width:18px;height:18px;box-shadow:0 0 0 2px #fff8,0 0 0 4px var(--pc)}
 #btnSound .x{display:none}#btnSound.muted .x{display:inline}#btnSound.muted .w1,#btnSound.muted .w2{display:none}
 
 /* ===== barras de desplazamiento con estilo ===== */
@@ -330,6 +340,8 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
       </button>
     </div>
   </header>
+  <div id="gameMenu" class="panel" hidden></div>
+  <div id="voteBar" class="panel" hidden></div>
   <aside id="players"></aside>
   <section id="track" class="panel">
     <div id="me"></div>
@@ -473,6 +485,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=21"></script>
+<script type="module" src="./main.js?v=22"></script>
 </body>
 </html>
