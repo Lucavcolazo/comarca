@@ -860,7 +860,7 @@ function roleText(ft) {
   if (ft.t === 'field') return '<b>Granjero</b> en este campo: se queda acostado hasta el final y da 3 puntos por cada ciudad completa que toque.';
   return '';
 }
-function tileText(id) {
+function tileText(id, mine = true) {
   const fs = R.DEFS[id].feats, n = t => fs.filter(f => f.t === t).length, out = [];
   if (n('river')) out.push('un tramo de río');
   if (n('city')) out.push((n('city') > 1 ? `${n('city')} ciudades` : 'una ciudad') + (fs.some(f => f.shield) ? ' con escudo' : '') + (fs.some(f => f.market) ? ' y mercado' : '') + (fs.some(f => f.good) ? ` con ${fs.filter(f => f.good).map(f => f.good).join(' y ')}` : ''));
@@ -869,7 +869,7 @@ function tileText(id) {
   if (n('field')) out.push(n('field') > 1 ? `${n('field')} campos` : 'un campo');
   const roles = [...new Set(fs.map(f => ROLE[f.t]).filter(Boolean))].filter(r => r !== 'Granjero' || state?.opts.farmers);
   const list = out.length > 1 ? out.slice(0, -1).join(', ') + ' y ' + out.at(-1) : out[0];
-  return `Tiene ${list}.` + (roles.length ? `<br>Después podés poner un ${roles.map(r => r.toLowerCase()).join(', un ').replace(/, un ([^,]+)$/, ' o un $1')}.` : '');
+  return `Tiene ${list}.` + (roles.length ? `<br>Después ${mine ? 'podés' : 'puede'} poner un ${roles.map(r => r.toLowerCase()).join(', un ').replace(/, un ([^,]+)$/, ' o un $1')}.` : '');
 }
 function optText(li) {
   if (li == null || !state?.last) return '';
@@ -885,13 +885,28 @@ function renderPick() {
   el.innerHTML = `<button data-big="0" class="${!big ? 'on' : ''}" ${P0.meeples > 0 ? '' : 'disabled'}>${pickSVG(P0.color)}<span>Seguidor<small>te quedan ${P0.meeples}</small></span></button>` +
     (state.opts.exp?.includes('royal') ? `<button data-big="1" class="${big ? 'on' : ''}" ${P0.big > 0 ? '' : 'disabled'}>${pickSVG(P0.color, true)}<span>Seguidor grande<small>cuenta como dos</small></span></button>` : '');
 }
+// seguidores de cada jugador: los que tiene en la mano (llenos) y los que están en el tablero (huecos), y qué rol cumple cada uno
+const ROLE_PL = { Ladrón: 'ladrones', Caballero: 'caballeros', Monje: 'monjes', Granjero: 'granjeros' };
+const meepleIcon = (c, { off = false, size = 15, lying = false } = {}) =>
+  `<svg viewBox="-4 -2 108 104" width="${size}" height="${size}" class="mi${lying ? ' lying' : ''}"><path d="${MEEPLE_D2}" fill="${off ? 'none' : c}" stroke="${off ? lighten(c) : c === '#2a2a30' ? '#8d8d99' : '#0005'}" stroke-width="${off ? 7 : 4}" opacity="${off ? 0.6 : 1}"/></svg>`;
+function followersHTML(p, i) {
+  const royal = state.opts.exp?.includes('royal');
+  const onBoard = state.meeples.filter(m => m.pl === i);
+  const used = onBoard.filter(m => !m.big).length;
+  const hand = Array.from({ length: 7 }, (_, k) => meepleIcon(p.color, { off: k >= 7 - used })).join('');
+  const big = royal ? `<span class="bigp" title="Seguidor grande">${meepleIcon(p.color, { off: p.big <= 0, size: 21 })}</span>` : '';
+  const roles = {};
+  for (const m of onBoard) { const tl = state.board[R.key(m.x, m.y)], r = ROLE[R.DEFS[tl.id].feats[m.li].t]; if (r) roles[r] = (roles[r] || 0) + 1; }
+  const chips = Object.entries(roles).map(([r, n]) => `<span class="rc">${meepleIcon(p.color, { size: 12, lying: r === 'Granjero' })}${n} ${n > 1 ? ROLE_PL[r] : r.toLowerCase()}</span>`).join('');
+  return `<div class="pw"><span class="hand">${hand}${big}</span><span class="cnt">${p.meeples}/7</span></div>${chips ? `<div class="roles">${chips}</div>` : ''}`;
+}
 function updateHUD() {
   if (!state) return;
   const P = state.players, cur = P[state.cur];
   $('#players').innerHTML = P.map((p, i) => `
     <div class="pl ${i === state.cur && state.phase !== 'over' ? 'on' : ''}" style="--pc:${p.color}">
       <div class="pl-top ${net.mode && net.lobby[i] && net.lobby[i].online === false ? 'off-line' : ''}"><span class="dot"></span><span class="nm">${esc(p.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="sc">${p.score}</span></div>
-      <div class="pw">${Array.from({ length: 7 }, (_, k) => `<span class="${k < p.meeples ? '' : 'off'}">${PAWN_SVG(p.color)}</span>`).join('')}${state.opts.exp?.includes('royal') ? `<span class="bigp ${p.big ? '' : 'off'}" title="Seguidor grande">${PAWN_SVG(p.color)}</span>` : ''}</div>
+      ${followersHTML(p, i)}
       ${state.opts.exp?.includes('goods') ? `<div class="goods">${R.GOODS.map(k => `<span class="gd gd-${k}" title="${k}">${p.goods[k] || 0}</span>`).join('')}</div>` : ''}
     </div>`).join('');
   updateTrack();
@@ -909,9 +924,15 @@ function updateHUD() {
   card.style.setProperty('--pc', cur.color);
   card.dataset.phase = state.phase;
   if (state.phase === 'place' && state.current) drawPreview(state.current);
-  $('#tileLabel').textContent = state.phase === 'meeple' ? 'Seguidores' : 'Tu ficha';
+  const mine = canAct(), who = `<span class="dot" style="--pc:${cur.color}"></span>`;
+  card.classList.toggle('waiting', !mine);
+  $('#tileLabel').innerHTML = state.phase === 'meeple'
+    ? (mine ? `${who}${net.mode ? 'Tus seguidores' : `Seguidores de ${esc(cur.name)}`}` : `${who}${esc(cur.name)} elige seguidor`)
+    : mine ? `${who}${net.mode ? 'Tu ficha' : `Ficha de ${esc(cur.name)}`}` : `${who}Ficha de ${esc(cur.name)}`;
+  $('#waitInfo').innerHTML = mine ? '' : state.phase === 'place' ? `Esperando a que ${esc(cur.name)} la coloque…` : `Esperando a que ${esc(cur.name)} termine el turno…`;
+  $('#bagLeft').textContent = state.phase === 'place' ? `Quedan ${R.remaining(state)} en la bolsa` : '';
   $('#meepleInfo').innerHTML = state.phase !== 'meeple' ? '' : !canAct() ? '' : R.meepleOptions(state).length ? '<b>1.</b> Elegí el seguidor. <b>2.</b> Tocá un círculo sobre la ficha.' : 'No hay lugar libre para un seguidor en esta ficha.';
-  $('#tileInfo').innerHTML = state.phase === 'place' && state.current && canAct() ? tileText(state.current) : '';
+  $('#tileInfo').innerHTML = state.phase === 'place' && state.current ? tileText(state.current, canAct()) : '';
   showOptInfo();
   $('#log').innerHTML = state.log.slice(-6).map(l => `<div>${esc(l)}</div>`).join('');
 }

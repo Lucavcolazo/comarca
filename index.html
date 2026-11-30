@@ -42,12 +42,24 @@ button:active{transform:scale(.97)}
 .dot{width:12px;height:12px;border-radius:50%;background:var(--pc);box-shadow:0 0 0 2px rgba(255,255,255,.15);flex:none}
 .nm{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc{font:700 20px Cinzel,serif;color:var(--gold);font-variant-numeric:tabular-nums}
-.pw{display:flex;gap:3px;margin-top:6px}
-.pw .off{opacity:.18}
+.pw{display:flex;align-items:flex-end;gap:6px;margin-top:7px}
+.pw .hand{display:flex;align-items:flex-end;gap:2px;flex:1}
+.pw .cnt{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.mi{display:block;flex:none}
+.mi.lying{transform:rotate(-90deg)}
+.roles{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.rc{display:inline-flex;align-items:center;gap:4px;padding:2px 7px 2px 5px;border-radius:999px;background:rgba(0,0,0,.28);font-size:11.5px;color:var(--ink)}
 
 /* ficha actual */
 #tileCard{position:fixed;right:12px;bottom:12px;width:200px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px}
-#tileLabel{font:700 12px "Alegreya Sans";letter-spacing:.12em;text-transform:uppercase;color:var(--mute);align-self:flex-start}
+#tileLabel{font:700 12px "Alegreya Sans";letter-spacing:.1em;text-transform:uppercase;color:var(--ink);align-self:stretch;display:flex;align-items:center;gap:7px;padding-bottom:8px;border-bottom:1px solid var(--line);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#tileCard{border-top:3px solid var(--pc)}
+#tileCard.waiting .rot,#tileCard.waiting .mrow{display:none}
+#tileCard.waiting #preview{opacity:.85}
+#waitInfo{font-size:12.5px;color:var(--mute);font-style:italic;text-align:center}
+#waitInfo:empty,#bagLeft:empty,#tileInfo:empty{display:none}
+#bagLeft{font-size:11.5px;color:var(--mute);letter-spacing:.04em}
+#tileCard[data-phase="meeple"] #bagLeft{display:none}
 .prevWrap{width:150px;height:150px;display:grid;place-items:center}
 #preview{width:140px;height:140px;border-radius:6px;box-shadow:0 0 0 3px var(--pc),0 8px 22px rgba(0,0,0,.5);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
 .row{display:flex;gap:8px;width:100%}
@@ -130,7 +142,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 #zoom{position:fixed;right:224px;bottom:12px;display:flex;flex-direction:column;gap:6px;padding:6px}
 #zoom .icon{font-size:20px;width:38px;height:38px}
 /* seguidor grande y mercancías */
-.pw .bigp{margin-left:6px;transform:scale(1.35);transform-origin:bottom}
+.pw .bigp{margin-left:5px}
 .goods{display:flex;gap:6px;margin-top:6px}
 .gd{font:700 12px "Alegreya Sans";padding:1px 7px 1px 18px;border-radius:99px;background:rgba(255,255,255,.07);position:relative}
 .gd::before{content:"";position:absolute;left:5px;top:50%;width:9px;height:9px;margin-top:-4.5px;border-radius:50%}
@@ -171,7 +183,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 @media (max-width:760px){
   #track{display:none}
   #players{top:auto;bottom:12px;left:12px;width:auto;right:226px;flex-direction:column}
-  .pl{padding:7px 10px}.pw{display:none}
+  .pl{padding:7px 10px}.pw .hand .mi{width:10px;height:10px}.roles{display:none}
   #log,#keys{display:none}
   #tileCard{width:200px}
   .brand{display:none}
@@ -221,6 +233,8 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
       <button id="rotR" title="Girar a la derecha (R)">Girar ⟳</button>
     </div>
     <div id="tileInfo"></div>
+    <div id="waitInfo"></div>
+    <div id="bagLeft"></div>
     <div id="meepleInfo"></div>
     <div id="pick" class="pick"></div>
     <div id="roleInfo"></div>
@@ -293,6 +307,6 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./main.js?v=10"></script>
+<script type="module" src="./main.js?v=11"></script>
 </body>
 </html>
