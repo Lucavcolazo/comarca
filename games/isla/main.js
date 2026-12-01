@@ -5,6 +5,7 @@ import * as H from './help.js?v=2';
 import * as W from './world.js?v=3';
 import * as D from './dice.js?v=2';
 import { Net } from '../../core/net.js?v=1';
+import { createAudio } from '../../core/audio.js?v=1';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
@@ -32,50 +33,9 @@ function viewer() {
 const cameraSeat = () => (net.mode ? Math.max(0, net.seat) : 0);
 const canAct = () => !!state && state.phase !== 'over' && (!net.mode || R.actors(state).includes(net.seat));
 
-// ============ sonido ============
-const TRACKS = [
-  ['one-bard-band', 'One Bard Band', 'Alexander Nakarada', 'CC BY 4.0'], ['tavern-brawl', 'Tavern Brawl', 'Alexander Nakarada ft. Kevin MacLeod', 'CC BY 4.0'],
-  ['forest-walk', 'Forest Walk', 'Alexander Nakarada', 'CC BY 4.0'], ['adventure', 'Adventure', 'Alexander Nakarada', 'CC BY 4.0'],
-  ['now-we-ride', 'Now We Ride', 'Alexander Nakarada', 'CC BY 4.0'], ['old-tower-inn', 'Medieval: The Old Tower Inn', 'RandomMind', 'CC0'],
-  ['kings-feast', "Medieval: King's Feast", 'RandomMind', 'CC0'], ['market-day', 'Market Day', 'RandomMind', 'CC0'],
-  ['exploration', 'Medieval: Exploration', 'RandomMind', 'CC0'], ['rejoicing', 'Medieval: Rejoicing', 'RandomMind', 'CC0'],
-  ['fireside-tales', 'Fireside Tales', 'Darren Curtis', 'CC BY 3.0'], ['ale-and-anecdotes', 'Ale And Anecdotes', 'Darren Curtis', 'CC BY 3.0'],
-  ['a-robust-crew', 'A Robust Crew', 'Darren Curtis', 'CC BY 3.0'], ['minstrels-song', "Minstrel's Song", 'Keys of Moon', 'CC BY 4.0'],
-  ['bustling-village', 'Bustling Village', 'PeriTune', 'CC BY 4.0'],
-].map(([file, title, author, license]) => ({ file, title, author, license }));
-const snd = { ctx: null, unlocked: false, music: null, queue: [], now: null, cfg: { musicOn: true, musicVol: 0.3, sfxOn: true, sfxVol: 0.7 } };
-try { Object.assign(snd.cfg, JSON.parse(localStorage.getItem('comarca-sonido') || '{}')); } catch { }
-const saveSnd = () => { try { localStorage.setItem('comarca-sonido', JSON.stringify(snd.cfg)); } catch { } };
-function audio() { if (!snd.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; snd.ctx = new AC(); } if (snd.ctx.state === 'suspended') snd.ctx.resume(); return snd.ctx; }
-function nextTrack() {
-  if (!snd.music) return;
-  if (!snd.queue.length) { const a = TRACKS.slice().sort(() => Math.random() - 0.5); if (snd.now && a[0].file === snd.now.file) a.push(a.shift()); snd.queue = a; }
-  snd.now = snd.queue.shift(); snd.music.src = `music/${snd.now.file}.mp3`;
-  if (snd.cfg.musicOn && snd.unlocked) snd.music.play().catch(() => { });
-  renderSoundPanel();
-}
-function applyMusic() {
-  if (!snd.music) { snd.music = new Audio(); snd.music.preload = 'none'; snd.music.addEventListener('ended', nextTrack); snd.music.addEventListener('error', () => setTimeout(nextTrack, 1500)); }
-  snd.music.volume = snd.cfg.musicVol;
-  if (snd.cfg.musicOn && snd.unlocked) { if (!snd.music.src) nextTrack(); else snd.music.play().catch(() => { }); } else snd.music.pause();
-}
-for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { snd.unlocked = true; audio(); applyMusic(); }, { once: true, capture: true });
-function sfxReady() { if (!snd.cfg.sfxOn || !snd.unlocked) return null; const c = audio(); return c && c.state === 'running' ? c : null; }
-function out(c, v) { const g = c.createGain(); g.gain.value = v * snd.cfg.sfxVol; g.connect(c.destination); return g; }
-function tone(freq, dur, { type = 'sine', gain = 0.3, at = 0, slide = 0 } = {}) {
-  const c = sfxReady(); if (!c) return;
-  const t = c.currentTime + at, o = c.createOscillator(), env = c.createGain();
-  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
-  env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(1, t + 0.005); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(env).connect(out(c, gain)); o.start(t); o.stop(t + dur + 0.05);
-}
-function noise(dur, { gain = 0.4, at = 0, freq = 1200, q = 1 } = {}) {
-  const c = sfxReady(); if (!c) return;
-  const t = c.currentTime + at, buf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
-  const src = c.createBufferSource(), f = c.createBiquadFilter(); src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
-  src.connect(f).connect(out(c, gain)); src.start(t);
-}
+// ============ sonido: core/audio.js (el mismo motor y panel que Comarca) ============
+const A = createAudio({ key: 'comarca-sonido' });
+const { snd, audio, tone, noise, bell, sfxReady, nextTrack, applyMusic, renderPanel: renderSoundPanel, save: saveSnd } = A;
 const sfx = {
   click() { noise(0.04, { freq: 2400, q: 3, gain: 0.3 }); },
   place() { tone(140, 0.18, { slide: 70, gain: 0.5 }); noise(0.09, { freq: 500, q: 0.8, gain: 0.5 }); },
@@ -90,28 +50,8 @@ document.addEventListener('click', e => { const b = e.target.closest('button'); 
 let lastHit = 0, lastRattle = 0;
 D.hooks.hit = v => { const now = performance.now(); if (now - lastHit < 35) return; lastHit = now; const k = Math.min(1, v / 14); noise(0.05, { freq: 1400 + Math.random() * 1800, q: 5, gain: 0.15 + k * 0.6 }); tone(500 + Math.random() * 400, 0.04, { type: 'triangle', gain: 0.05 * k }); };
 D.hooks.rattle = k => { const now = performance.now(); if (now - lastRattle < 70) return; lastRattle = now; noise(0.035, { freq: 2200 + Math.random() * 1500, q: 6, gain: 0.25 * k }); };
-function renderSoundPanel() {
-  const c = snd.cfg;
-  $('#sMusic').checked = c.musicOn; $('#sMusicVol').value = Math.round(c.musicVol * 100);
-  $('#sSfx').checked = c.sfxOn; $('#sSfxVol').value = Math.round(c.sfxVol * 100);
-  $('#sNow').innerHTML = snd.now ? `<b>${esc(snd.now.title)}</b><br>${esc(snd.now.author)} · ${snd.now.license}` : (c.musicOn ? 'La música arranca cuando tocás algo en la página.' : 'Música apagada');
-  for (const b of ['#btnSound', '#btnSoundSetup']) $(b)?.classList.toggle('muted', !c.musicOn && !c.sfxOn);
-}
-// el mismo panel de sonido que en Comarca, también desde la pantalla de inicio
-const toggleSoundPanel = e => { e.stopPropagation(); snd.unlocked = true; const el = $('#soundPanel'); el.hidden = !el.hidden; el.classList.toggle('fromSetup', !$('#setup').hidden); renderSoundPanel(); };
-$('#btnSound').onclick = toggleSoundPanel;
-$('#btnSoundSetup').onclick = toggleSoundPanel;
-$('#sCredits').onclick = () => { $('#soundPanel').hidden = true; openHelp('musica'); };
-$('#sMusic').onchange = e => { snd.cfg.musicOn = e.target.checked; saveSnd(); applyMusic(); renderSoundPanel(); };
-$('#sMusicVol').oninput = e => { snd.cfg.musicVol = e.target.value / 100; saveSnd(); if (snd.music) snd.music.volume = snd.cfg.musicVol; };
-$('#sSfx').onchange = e => { snd.cfg.sfxOn = e.target.checked; saveSnd(); renderSoundPanel(); if (snd.cfg.sfxOn) sfx.turn(); };
-$('#sSfxVol').onchange = () => sfx.coin();
-$('#sSfxVol').oninput = e => { snd.cfg.sfxVol = e.target.value / 100; saveSnd(); };
-$('#sNext').onclick = () => { snd.cfg.musicOn = true; saveSnd(); snd.unlocked = true; if (!snd.music) applyMusic(); nextTrack(); };
-document.addEventListener('pointerdown', e => {
-  if (!$('#soundPanel').hidden && !e.target.closest('#soundPanel, #btnSound, #btnSoundSetup')) $('#soundPanel').hidden = true;
-  if (!$('#gameMenu').hidden && !e.target.closest('#gameMenu, #btnMenu')) $('#gameMenu').hidden = true;
-});
+A.initPanel({ onSfxOn: () => sfx.turn(), onSfxVolume: () => sfx.coin(), onCredits: () => openHelp('musica') });
+document.addEventListener('pointerdown', e => { if (!$('#gameMenu').hidden && !e.target.closest('#gameMenu, #btnMenu')) $('#gameMenu').hidden = true; });
 
 // ============ avisos ============
 // avisos apilados (uno debajo del otro, nunca encimados), como mucho 4 a la vez
