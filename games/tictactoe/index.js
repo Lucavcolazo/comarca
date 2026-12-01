@@ -17,4 +17,5 @@ export default {
     return { over: st.phase === 'over', winners: st.winner === 'draw' || st.winner == null ? (st.phase === 'over' ? [0, 1] : []) : [st.winner], ranking };
   },
   scene: () => import('./scene.js'),
+  bots: () => import('./bots.js'),
 };

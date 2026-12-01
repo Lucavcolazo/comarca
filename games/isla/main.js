@@ -7,13 +7,14 @@ import * as D from './dice.js?v=2';
 import { Net } from '../../core/net.js?v=1';
 import { renderPicker } from '../../core/picker.js?v=1';
 import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
+import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, saveUltraMs, ultraTimeHTML } from '../../core/ai/ui.js?v=1';
 import { createAudio } from '../../core/audio.js?v=1';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
 renderPicker('isla'); mountStatsButton('isla');
 // al terminar la partida cada compu guarda su resultado (la misma partida nunca cuenta dos veces: ver core/storage.js)
-async function saveStats() { const { default: game } = await import('./index.js'); recordGameEnd(game, state, { opts: state.opts ?? {}, durationS: state.endedAt && state.startedAt ? (state.endedAt - state.startedAt) / 1000 : 0 }); }
+async function saveStats() { const { default: game } = await import('./index.js'); recordGameEnd(game, state, { opts: state.opts ?? {}, bots: seatBots.realBots(state.players.length), durationS: state.endedAt && state.startedAt ? (state.endedAt - state.startedAt) / 1000 : 0 }); }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const SAVE_KEY = 'isla-save-v1';
@@ -77,6 +78,7 @@ function dispatch(a) {
   if (!state) return;
   if (net.mode === 'client') return net.sendAction(a);
   const by = net.mode === 'host' ? net.seat : a.by ?? viewer();
+  if (!net.mode && localBots?.[by]) return; // en la compu, el turno de un bot no se juega a mano
   if (!R.allowed(state, by, a)) return;
   applyHere({ ...a, by });
 }
@@ -131,6 +133,7 @@ function afterState(prev, fresh = false) {
     else if (ev.kind === 'win') { sfx.fanfare(); seats.react(ev.pl, 'cheer'); }
   }
   TB.update(state);
+  setTimeout(() => bots?.tick(), 0);
   if (rolled) {
     const prods = state.events.filter(e => e.kind === 'prod'), snap = state;
     D.playThrow(state, rolled.dice, rolled.throw || D.autoThrow(rolled.pl, state.players.length), rolled.pl, state.players.length, () => {
@@ -529,17 +532,26 @@ function openHelp(id) {
 }
 $('#rulesBody').onclick = e => { const a = e.target.closest('a[href^="#h-"]'); if (!a) return; e.preventDefault(); document.querySelector(a.getAttribute('href'))?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
 
+// ============ bots ============
+// Los bots juegan por el mismo camino que una persona (R.allowed + applyHere) y solo los maneja quien lleva la partida.
+let localBots = null; try { localBots = JSON.parse(localStorage.getItem('isla-localbots') || 'null'); } catch { }
+const seatBots = createSeatBots({ net, getLocal: () => localBots });
+function botSubmit(seat, a) { if (!state || state.phase === 'over' || !R.allowed(state, seat, a)) return false; const prev = state; applyHere({ ...a, by: seat }); return state !== prev; }
+const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' });
+setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, cuando se cumple la espera para reemplazar a quien se fue
+
 // ============ guardado ============
 function save() { if (net.mode || !state) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { } }
 function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch { return null; } }
 
 // ============ pantalla de inicio ============
 let setupCount = 4, setupTarget = 10, setupMode = 'local', gameMode = 'normal';
+let setupBots = []; try { setupBots = JSON.parse(localStorage.getItem('isla-bots') || '[]'); } catch { }
 const players0 = PALETTE.map((c, i) => ({ name: ['Ana', 'Beto', 'Caro', 'Dani', 'Eli', 'Fede'][i], color: c }));
 try { const s = JSON.parse(localStorage.getItem('isla-names') || 'null'); if (s) s.forEach((p, i) => players0[i] && (players0[i].name = p.name)); } catch { }
 function renderSetup() {
   $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button data-n="${n}" class="${n === setupCount ? 'on' : ''}">${n}</button>`).join('');
-  $('#plist').innerHTML = players0.slice(0, setupCount).map((p, i) => `<div class="prow"><span class="chip num">${i + 1}</span><input data-name="${i}" maxlength="16" value="${esc(p.name)}"></div>`).join('');
+  $('#plist').innerHTML = players0.slice(0, setupCount).map((p, i) => `<div class="prow"><span class="chip num">${i + 1}</span><input data-name="${i}" maxlength="16" value="${esc(p.name)}">${levelSelect(`data-bot="${i}"`, setupBots[i])}</div>`).join('') + (setupBots.slice(0, setupCount).includes('ultra') ? ultraTimeHTML() : '');
   $('#target').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === setupTarget));
   $('#gmode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === gameMode));
   const many = (setupMode === 'online' ? net.lobby.length : setupCount) > 4;
@@ -551,6 +563,7 @@ function renderSetup() {
     $('#roomCode').textContent = net.code;
     $('#roomPlayers').innerHTML = net.lobby.map((p, i) => `<div class="rp"><span class="chip num">${i + 1}</span><span class="nm">${esc(p.name)}${i === net.seat ? ' <span class="youtag" style="--pc:#2c73b3">vos</span>' : ''}</span><span class="host">${i === 0 ? 'crea la sala' : ''}</span></div>`).join('');
     $('#roomWait').hidden = net.mode !== 'client';
+    decorateRoom($('#roomPlayers'), net);
   }
   $('#optsBox').hidden = setupMode === 'online' && net.mode === 'client';
   $('#start').hidden = setupMode === 'online' && net.mode !== 'host';
@@ -561,6 +574,10 @@ $('#count').onclick = e => { const n = +e.target.dataset.n; if (n) { setupCount 
 $('#target').onclick = e => { const v = +e.target.dataset.v; if (v) { setupTarget = v; renderSetup(); } };
 $('#gmode').onclick = e => { const m = e.target.dataset.m; if (m) { gameMode = m; renderSetup(); } };
 $('#plist').oninput = e => { const i = e.target.dataset.name; if (i != null) players0[i].name = e.target.value; };
+$('#plist').onchange = e => {
+  if (e.target.dataset.bot != null) { setupBots[+e.target.dataset.bot] = e.target.value || null; try { localStorage.setItem('isla-bots', JSON.stringify(setupBots)); } catch { } renderSetup(); }
+  if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value);
+};
 $('#modeTabs').onclick = e => {
   const m = e.target.dataset.mode; if (!m) return;
   setupMode = m; $('#modeTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
@@ -574,7 +591,8 @@ function gameOpts(players) {
 }
 $('#start').onclick = () => {
   if (setupMode === 'online') return hostStart();
-  const ps = players0.slice(0, setupCount).map((p, i) => ({ name: p.name.trim() || 'Jugador ' + (i + 1) }));
+  const ps = players0.slice(0, setupCount).map((p, i) => ({ name: (p.name.trim() || 'Jugador ' + (i + 1)) + (setupBots[i] ? ' 🤖' : '') }));
+  localBots = Object.fromEntries(setupBots.slice(0, setupCount).map((l, i) => [i, l]).filter(([, l]) => l)); try { localStorage.setItem('isla-localbots', JSON.stringify(localBots)); } catch { }
   try { localStorage.setItem('isla-names', JSON.stringify(players0.map(({ name }) => ({ name })))); } catch { }
   begin(R.newGame(gameOpts(ps)));
 };
@@ -636,7 +654,9 @@ const netMsg = t => ($('#netMsg').textContent = t || '');
 function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
 const leaveNet = () => net.leave();
 net.onStatus = netMsg;
-net.onLobby = () => { renderSetup(); if (state) renderHUD(); };
+net.onLobby = () => { renderSetup(); if (state) renderHUD(); bots?.tick(); };
+$('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
+$('#roomPlayers').onchange = e => { if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value); };
 net.getState = () => state;
 // anfitrión: llega una jugada de un jugador. El asiento lo pone la red (no la jugada) y los dados salen solo del rng
 net.onAction = (seat, a) => {

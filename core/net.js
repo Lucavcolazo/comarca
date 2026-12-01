@@ -130,6 +130,17 @@ export class Net {
     this.broadcastLobby();
     if (this.started) { conn.send({ t: 'welcome', seat: this.lobby.indexOf(p), code: this.code }); const st = this.getState(); if (st) conn.send({ t: 'state', state: st, now: Date.now(), fresh: true }); }
   }
+  /** Anfitrión, antes de empezar: suma un bot de nivel 'facil' | 'medio' | 'ultra' a la sala. Los bots no tienen conexión: los maneja el anfitrión. */
+  addBot(level, label) {
+    if (this.mode !== 'host' || this.started || this.lobby.length >= this.maxPlayers) return false;
+    const n = this.lobby.filter(p => p.bot).length + 1; let name = `${label || 'Bot'} ${n}`; while (this.lobby.some(q => q.name === name)) name += '·';
+    this.lobby.push({ name, color: this.palette.find(c => !this.lobby.some(q => q.color === c)), id: 'bot:' + name, online: true, bot: level });
+    this.broadcastLobby(); return true;
+  }
+  removeBot(i) {
+    if (this.mode !== 'host' || this.started || !this.lobby[i]?.bot) return false;
+    this.lobby.splice(i, 1); this.broadcastLobby(); return true;
+  }
   /** Cambiar el color en la sala: el anfitrión le asigna el siguiente color libre. */
   cycleColor(i) {
     if (this.mode !== 'host' || this.started || i < 0 || !this.lobby[i]) return;
@@ -141,7 +152,7 @@ export class Net {
   /** Manda un mensaje solo a quienes están en los asientos dados (los tratos y las vistas por asiento). */
   sendToSeats(m, seats) { for (const c of this.conns.values()) if (c.open && seats.includes(this.seatOf(c))) c.send(m); }
   broadcastLobby() {
-    const players = this.lobby.map(({ name, color, online }) => ({ name, color, online }));
+    const players = this.lobby.map(({ name, color, online, bot }) => ({ name, color, online, ...(bot ? { bot } : {}) }));
     const hostSeat = this.lobby.findIndex(p => p.id === 'host');
     for (const c of this.conns.values()) if (c.open) c.send({ t: 'lobby', players, seat: this.seatOf(c), code: this.code, hostSeat });
     this.onLobby();

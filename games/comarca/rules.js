@@ -742,6 +742,14 @@ function endGame(st) {
   }
 }
 
+/** Puntajes de cada jugador si la partida terminara ahora (cuenta lo que falta puntuar). Sirve a los bots para evaluar. */
+export function projected(st) {
+  if (st.phase === 'over') return st.players.map(p => p.score);
+  const c = JSON.parse(JSON.stringify(st)); c.log = []; c.events = [];
+  withRng(createRng(1), () => endGame(c));
+  return c.players.map(p => p.score);
+}
+
 // ---------- API ----------
 /** Partida nueva. `rng` pone el azar (los tests pasan `seed` para tener siempre la misma). */
 export function newGame(opts, rng = createRng(opts.seed ?? randomSeed())) {
@@ -1234,7 +1242,7 @@ export function legalActions(st, seat = actor(st)) {
   return out;
 }
 
-const countBy = a => a.reduce((o, id) => ((o[id] = (o[id] || 0) + 1), o), {});
+const countBy = a => { const o = {}; for (const id of [...a].sort()) o[id] = (o[id] || 0) + 1; return o; }; // claves ordenadas: no filtra el orden del mazo
 /**
  * Lo que `seat` puede ver de la partida. En Comarca no hay cartas ocultas: las figuras, el tablero y la ficha que
  * se está jugando son públicos. Lo único que no se ve es el orden de lo que falta robar, y como los mazos no tienen

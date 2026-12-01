@@ -4,6 +4,7 @@ import * as R from './rules.js';
 export default {
   id: 'isla', nombre: 'La Isla', jugadores: [2, 6], page: 'isla.html',
   testOpts: { target: 4 }, // opciones para que las partidas de prueba terminen rápido
+  arenaOpts: { target: 10 }, // la arena de bots mide con partidas de verdad
   descripcion: 'Fundá pueblos en una isla de hexágonos, juntá recursos, comerciá y llegá primero a los puntos.',
   newGame: (opts, players, rng) => R.newGame({ ...opts, players }, rng),
   legalActions: (st, seat) => R.legalActions(st, seat),

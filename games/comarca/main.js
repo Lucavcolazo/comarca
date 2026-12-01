@@ -4,6 +4,7 @@ import * as R from './rules.js?v=13';
 import { Net } from '../../core/net.js?v=1';
 import { renderPicker } from '../../core/picker.js?v=1';
 import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
+import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, ultraTimeHTML } from '../../core/ai/ui.js?v=1';
 import { createAudio, TRACKS } from '../../core/audio.js?v=1';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from '../../core/hall.js?v=10';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -16,7 +17,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const $ = s => document.querySelector(s);
 renderPicker('comarca'); mountStatsButton('comarca');
 // al terminar la partida cada compu guarda su resultado (la misma partida nunca cuenta dos veces: ver core/storage.js)
-async function saveStats() { const { default: game } = await import('./index.js'); recordGameEnd(game, state, { opts: state.opts, durationS: (gameElapsed() || 0) / 1000 }); }
+async function saveStats() { const { default: game } = await import('./index.js'); recordGameEnd(game, state, { opts: state.opts, bots: seatBots.realBots(state.players.length), durationS: (gameElapsed() || 0) / 1000 }); }
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const TS = 512;        // resolución de textura por ficha
 const TOP = 0.12;      // grosor de la ficha (más gruesa: se ven los bordes de tierra)
@@ -1417,6 +1418,7 @@ function dispatch(a) {
   if (!state) return;
   if (state.paused != null) { toast('La partida está en pausa', '#c9a227', false); return; }
   if (net.mode && !canAct()) return;
+  if (!net.mode && localBots?.[R.actor(state)]) return; // en la compu, el turno de un bot no se juega a mano
   if (net.mode === 'client') { if (net.host?.open) net.host.send({ t: 'action', a }); return; }
   applyHere(a);
 }
@@ -1556,6 +1558,7 @@ function afterState(info) {
   if ((state.events || []).some(ev => ev.pts > 0)) setTimeout(() => sfx.score(), 350);
   if (state.current && (!info || info.current !== state.current || info.turn !== state.turn)) resetRotation();
   sync(true);
+  setTimeout(() => bots?.tick(), 0);
   if (net.mode !== 'client') save();
   if (net.mode && state.phase === 'place' && info && info.cur !== state.cur && state.cur === net.seat) toast('¡Es tu turno!', state.players[net.seat].color);
   if (info) announceTurn(info.cur);
@@ -2004,11 +2007,11 @@ function voteRematch(seat) {
   if (!rematch.deadline) rematch.deadline = Date.now() + REMATCH_MS;
   broadcast({ t: 'rematch', votes: rematch.votes, deadline: rematch.deadline });
   renderRematch();
-  const online = net.lobby.map((p, i) => i).filter(i => net.lobby[i].online !== false);
+  const online = net.lobby.map((p, i) => i).filter(i => net.lobby[i].online !== false && !net.lobby[i].bot); // los bots no votan: siguen
   if (online.every(i => rematch.votes.includes(i))) startRematch(rematch.votes);
 }
 function startRematch(seatsIn) {
-  const o = state.opts, keep = seatsIn.slice().sort((a, b) => a - b);
+  const o = state.opts, keep = [...new Set([...seatsIn, ...(net.mode ? net.lobby.map((p, i) => (p.bot ? i : -1)).filter(i => i >= 0) : [])])].sort((a, b) => a - b);
   if (keep.length < 2) { rematch = { votes: [], deadline: 0 }; broadcast({ t: 'rematch', votes: [], deadline: 0 }); toast('No alcanzan los jugadores para la revancha', '#c8372d', false); renderRematch(); return; }
   const base = net.mode ? keep.map(i => net.lobby[i]) : keep.map(i => state.players[i]);
   if (net.mode === 'host') {
@@ -2039,11 +2042,12 @@ let setupPlayers = (() => {
   try { const s = JSON.parse(localStorage.getItem('comarca-players')); if (Array.isArray(s) && s.length >= 2) return s; } catch { }
   return [0, 1, 2, 3].map(i => ({ name: `Jugador ${i + 1}`, color: PALETTE[i] }));
 })();
+let setupBots = []; try { setupBots = JSON.parse(localStorage.getItem('comarca-bots') || '[]'); } catch { }
 function renderSetup() {
   $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button class="${setupPlayers.length === n ? 'on' : ''}" data-n="${n}">${n}</button>`).join('');
   $('#plist').innerHTML = setupPlayers.map((p, i) => `
     <div class="prow"><button class="chip" data-i="${i}" style="background:${p.color}" title="Cambiar color"></button>
-    <input data-i="${i}" value="${esc(p.name)}" maxlength="16"></div>`).join('');
+    <input data-i="${i}" value="${esc(p.name)}" maxlength="16">${levelSelect(`data-bot="${i}"`, setupBots[i])}</div>`).join('') + (setupBots.slice(0, setupPlayers.length).includes('ultra') ? ultraTimeHTML() : '');
   $('#continue').hidden = !loadSave() || setupMode !== 'local';
   if (typeof net !== 'undefined') {
     renderRoom();
@@ -2063,6 +2067,10 @@ $('#count').onclick = e => {
   setupPlayers.length = n; renderSetup();
 };
 $('#plist').oninput = e => { const i = e.target.dataset.i; if (i != null) setupPlayers[i].name = e.target.value; };
+$('#plist').onchange = e => {
+  if (e.target.dataset.bot != null) { setupBots[+e.target.dataset.bot] = e.target.value || null; try { localStorage.setItem('comarca-bots', JSON.stringify(setupBots)); } catch { } renderSetup(); }
+  if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value);
+};
 $('#plist').onclick = e => {
   const i = e.target.dataset.i; if (i == null || !e.target.classList.contains('chip')) return;
   const used = setupPlayers.map(p => p.color);
@@ -2076,7 +2084,8 @@ $('#start').onclick = () => {
   setupPlayers.forEach((p, i) => (p.name = p.name.trim() || `Jugador ${i + 1}`));
   try { localStorage.setItem('comarca-players', JSON.stringify(setupPlayers)); } catch { }
   const exp = [...document.querySelectorAll('[data-exp]:checked')].map(i => i.dataset.exp);
-  begin(R.newGame({ players: setupPlayers, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize, timer: setupTimer }));
+  localBots = Object.fromEntries(setupBots.slice(0, setupPlayers.length).map((l, i) => [i, l]).filter(([, l]) => l)); try { localStorage.setItem('comarca-localbots', JSON.stringify(localBots)); } catch { }
+  begin(R.newGame({ players: setupPlayers.map((p, i) => (setupBots[i] ? { ...p, name: p.name + ' 🤖' } : p)), river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize, timer: setupTimer }));
 };
 $('#continue').onclick = () => { const s = loadSave(); if (s) begin(s); };
 // ============ menú de la partida (las tres rayas) ============
@@ -2392,6 +2401,13 @@ function setMode(m) {
 let setupMode = 'local';
 $('#modeTabs').onclick = e => { const m = e.target.dataset.mode; if (!m) return; if (m === 'local' && net.mode && !net.started) leaveNet(); setMode(m); };
 
+// ============ bots ============
+// Juegan por el mismo camino que una persona (applyHere) y solo los maneja quien lleva la partida.
+let localBots = null; try { localBots = JSON.parse(localStorage.getItem('comarca-localbots') || 'null'); } catch { }
+const seatBots = createSeatBots({ net, getLocal: () => localBots });
+function botSubmit(seat, a) { if (!state || state.phase === 'over' || state.paused != null || seat !== R.actor(state) || a?.type === 'timeout') return false; const prev = state; applyHere({ ...a, by: seat }); return state !== prev; }
+const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && state?.paused == null });
+setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, al cumplirse la espera para reemplazar a quien se fue
 function renderRoom() {
   const inRoom = !!net.mode && !!net.code && (net.mode === 'host' || net.lobby.length > 0);
   $('#onJoin').hidden = inRoom; $('#onRoom').hidden = !inRoom;
@@ -2399,14 +2415,17 @@ function renderRoom() {
   $('#roomCode').textContent = net.code;
   $('#roomPlayers').innerHTML = net.lobby.map((p, i) => `<div class="rp ${p.online === false ? 'off-line' : ''}" style="--pc:${p.color}">${i === net.seat && !net.started ? '<button class="dot pick" data-color="1" title="Cambiar mi color"></button>' : '<span class="dot"></span>'}<span class="nm">${esc(p.name)}${i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="host">${i === 0 ? 'crea la sala' : p.online === false ? 'desconectado' : ''}</span></div>`).join('');
   $('#roomWait').hidden = net.mode !== 'client';
+  decorateRoom($('#roomPlayers'), net);
 }
 
+$('#roomPlayers').onchange = e => { if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value); };
 $('#roomPlayers').onclick = e => {
+  if (roomBotClick(e, net, 'Bot')) return;
   if (!e.target.closest('[data-color]')) return;
   if (net.mode === 'host') net.cycleColor(net.seat); else net.sendToHost({ t: 'color' });
 };
 net.onStatus = netMsg;
-net.onLobby = () => { renderSetup(); if (state) { updateHUD(); updateSkip(); } };
+net.onLobby = () => { renderSetup(); if (state) { updateHUD(); updateSkip(); } bots?.tick(); };
 net.getState = () => state;
 // anfitrión: llega una jugada. El asiento lo pone la red; solo juega a quien le toca y no con la partida en pausa
 net.onAction = (seat, a) => {
