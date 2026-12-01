@@ -794,4 +794,4 @@ if (new URLSearchParams(location.search).has('debug')) window.isla = {
   // adelantar el tiempo de las animaciones (para probar con la pestaña en segundo plano)
   tick(sec = 1, dt = 1 / 30) { let t = clock.elapsedTime; for (let k = 0; k < sec / dt; k++) { t += dt; hands.update(dt); D.update(dt, t); TB.animate(dt, t); stepIntro(dt); W.animWorld(dt, t, hoverId); } const busy = hands.busy() || D.busy(); if (!busy && state) updateOptions(); },
   get intro() { return introRunning; },
-  R, W, D, TB, net, get state() { return state; }, set state(s) { state = s; afterState(null, true); }, dispatch, begin };
+  R, W, D, TB, net, sec, get state() { return state; }, set state(s) { state = s; afterState(null, true); }, dispatch, begin };
