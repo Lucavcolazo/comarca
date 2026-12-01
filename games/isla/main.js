@@ -5,10 +5,12 @@ import * as H from './help.js?v=2';
 import * as W from './world.js?v=3';
 import * as D from './dice.js?v=2';
 import { Net } from '../../core/net.js?v=1';
+import { renderPicker } from '../../core/picker.js?v=1';
 import { createAudio } from '../../core/audio.js?v=1';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
+renderPicker('isla');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const SAVE_KEY = 'isla-save-v1';

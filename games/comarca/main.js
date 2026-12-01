@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as R from './rules.js?v=13';
 import { Net } from '../../core/net.js?v=1';
+import { renderPicker } from '../../core/picker.js?v=1';
 import { createAudio, TRACKS } from '../../core/audio.js?v=1';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from '../../core/hall.js?v=10';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,6 +13,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = s => document.querySelector(s);
+renderPicker('comarca');
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const TS = 512;        // resolución de textura por ficha
 const TOP = 0.12;      // grosor de la ficha (más gruesa: se ven los bordes de tierra)

@@ -52,6 +52,19 @@ export class Session {
     this.#emit({ kind: 'move', state: next, prev: st, action: a, seat });
     return { ok: true, state: next };
   }
+  /**
+   * Jugadas que declara el sistema y no un jugador: fin de tiempo, pasar el turno de quien se fue, un bot que reemplaza
+   * a alguien. Solo las llama quien lleva la partida (el anfitrión), nunca llegan por la red.
+   */
+  system(action) {
+    const st = this.state;
+    if (!st || this.game.isOver(st)) return { ok: false, error: 'la partida terminó' };
+    const next = this.log ? recordMove(this.adapter, st, action, this.rng, this.log) : (r => (isNoop(st, r) ? null : r))(this.game.applyAction(st, action, this.rng));
+    if (!next) return { ok: false, error: 'jugada inválida' };
+    this.state = next;
+    this.#emit({ kind: 'system', state: next, prev: st, action, seat: null });
+    return { ok: true, state: next };
+  }
   legal(seat) { return this.game.legalActions(this.state, seat); }
   view(seat) { return this.game.view(this.state, seat); }
   actors() { return this.game.actors(this.state); }
