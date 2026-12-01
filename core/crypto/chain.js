@@ -46,6 +46,11 @@ export function intFromSeed(seedHex, n) {
   }
 }
 
+/** Semilla del entero número `i` de una tirada. */
+export const drawSeed = (seed, i) => seed + '#' + i;
+/** La semilla de una tirada: sale de las revelaciones de todos los jugadores, en orden de asiento. */
+export const seedOf = (k, reveals) => sha256Hex(concat('comarca/draw|' + k + '|', ...reveals));
+
 /**
  * El azar compartido tal como lo ve una compu: las anclas de todos y las revelaciones aceptadas hasta ahora.
  * `attempt(fn)` corre `fn(rng)` (por ejemplo, aplicar una jugada) con un rng que consume una tirada por cada entero; si falta una
@@ -66,14 +71,34 @@ export class SharedRandom {
     for (let i = 0; i < this.verifiers.length; i++) {
       if (!this.verifiers[i].accept(k, reveals[i])) { this.verifiers.forEach((v, j) => { v.last = stage[j].last; v.k = stage[j].k; }); throw new BadReveal(i, k); }
     }
-    this.pool.set(k, { reveals: [...reveals], seed: sha256Hex(concat('comarca/draw|' + k + '|', ...reveals)) });
+    this.pool.set(k, { reveals: [...reveals], seed: seedOf(k, reveals) });
     this.accepted = k;
   }
+  /**
+   * Una jugada (o el armado de la partida) gasta UNA tirada compartida, la que toque, por muy larga que sea: de su semilla salen todos los
+   * enteros que las reglas pidan, en orden (`int(n)` = intFromSeed(semilla#i, n)). Así tirar los dados, robar una carta o mezclar el mazo
+   * entero cuestan una sola vuelta de revelaciones por la red. Si la jugada no pide azar, no gasta tirada.
+   */
+  /**
+   * Para quien no lleva la partida pero la sigue de cerca: da por buena una tirada que gastó el anfitrión, verificándola entera
+   * (que las revelaciones encadenen con las anclas y que cada entero sea el que sale de ellas). Tira si algo no cierra.
+   */
+  mirror(d) {
+    if (!d || d.k !== this.cursor) throw new Error(`se esperaba la tirada ${this.cursor}`);
+    if (this.accepted < d.k) this.feed(d.k, d.reveals);
+    else if (JSON.stringify(this.pool.get(d.k).reveals) !== JSON.stringify(d.reveals)) throw new Error(`la tirada ${d.k} cambió de revelaciones`);
+    const seed = this.pool.get(d.k).seed;
+    if (!Array.isArray(d.ns) || !Array.isArray(d.vs) || d.ns.length !== d.vs.length) throw new Error(`la tirada ${d.k} está mal formada`);
+    for (let j = 0; j < d.vs.length; j++) if (intFromSeed(drawSeed(seed, j), d.ns[j]) !== d.vs[j]) throw new Error(`la tirada ${d.k} no es la que sale de las revelaciones`);
+    this.cursor = d.k + 1; this.draws.push({ k: d.k, ns: [...d.ns], vs: [...d.vs], reveals: [...d.reveals] });
+  }
+  /** Deshace la última tirada gastada (una jugada rechazada no cuenta). Las revelaciones quedan: la próxima jugada usa las mismas. */
+  undoLast() { const d = this.draws.pop(); if (d) this.cursor = d.k; }
   attempt(fn) {
-    let k = this.cursor; const used = [];
-    const rng = { int: n => { const e = this.pool.get(k); if (!e) throw new NeedDraw(k); const v = intFromSeed(e.seed, n); used.push({ k, n, v, reveals: e.reveals }); k++; return v; } };
+    const k = this.cursor, ns = [], vs = []; let e = null;
+    const rng = { int: n => { e ||= this.pool.get(k); if (!e) throw new NeedDraw(k); const v = intFromSeed(drawSeed(e.seed, vs.length), n); ns.push(n); vs.push(v); return v; } };
     const result = fn(rng);
-    this.cursor = k; this.draws.push(...used);
+    if (e) { this.cursor = k + 1; this.draws.push({ k, ns, vs, reveals: e.reveals }); }
     return result;
   }
 }

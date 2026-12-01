@@ -3,12 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GAMES } from '../games/index.js';
 import { createRng, pick } from '../core/rng.js';
+import { sha256 } from '../core/hash.js';
 import { commit, verifyCommit, commitHand, verifyOpening, handHash, randomHex } from '../core/crypto/commit.js';
 import { Party, SharedRandom, ChainVerifier, HashChain, BadReveal, intFromSeed, withShared } from '../core/crypto/chain.js';
 import { generateIdentity, openChannel, fingerprint } from '../core/crypto/channel.js';
 import { P_1024, isProbablePrime, findSafePrime, DeckPlayer, encodeCard, auditShuffle, modpow, SRAKey } from '../core/crypto/sra.js';
 import { SecureSession, auditGame } from '../core/crypto/audit.js';
 import { players } from './helpers.js';
+import { split, recover, commitShare } from '../core/crypto/shamir.js';
 
 const isla = GAMES.find(g => g.id === 'isla');
 
@@ -27,7 +29,7 @@ test('robo del bandido: el ladrón sortea con azar compartido, la víctima abre 
   const parties = [0, 1, 2, 3].map(() => new Party(50)), shared = new SharedRandom(parties.map(p => p.anchor));
   const fetch = async k => parties.map(p => p.reveal(k));
   const hand = ['madera', 'ladrillo', 'lana', 'trigo', 'trigo'], { commitments, openings } = commitHand(hand);
-  const index = await withShared(shared, fetch, rng => rng.int(commitments.length)); assert.ok(index >= 0 && index < 5); assert.equal(shared.draws[0].v, index);
+  const index = await withShared(shared, fetch, rng => rng.int(commitments.length)); assert.ok(index >= 0 && index < 5); assert.equal(shared.draws[0].vs[0], index);
   // canal privado víctima (3) → ladrón (0)
   const [v, t] = [await generateIdentity(), await generateIdentity()];
   const toThief = await openChannel(v.priv, t.pub, { me: 3, them: 0 }), fromVictim = await openChannel(t.priv, v.pub, { me: 0, them: 3 });
@@ -77,7 +79,7 @@ test('azar compartido con 4 jugadores: partida de La Isla jugada y auditada', as
     const res = await ss.submit(seat, pick(r, L)); assert.ok(res.ok, res.error);
   }
   assert.ok(ss.session.isOver()); const ev = ss.evidence();
-  assert.ok(ev.draws.length > 10, 'hubo tiradas');
+  assert.ok(ev.draws.length > 10, 'hubo tiradas'); assert.ok(ev.draws[0].vs.length > 20, 'el armado de la partida gastó una sola tirada con muchos números');
   assert.deepEqual(ss.audit(), { ok: true, draws: ev.draws.length });
 
   // ── tramposos ──
@@ -85,7 +87,7 @@ test('azar compartido con 4 jugadores: partida de La Isla jugada y auditada', as
   const forged = JSON.parse(JSON.stringify(ev)); const mv = forged.log.moves.find(m => m.r.length); mv.r[0] = (mv.r[0] + 1) % 6;
   assert.equal(auditGame({ game: isla, ...forged }).ok, false, 'dado cambiado en el registro');
   // 2) el anfitrión inventa el resultado de una tirada
-  const forged2 = JSON.parse(JSON.stringify(ev)); forged2.draws[3].v = (forged2.draws[3].v + 1) % forged2.draws[3].n; forged2.log.setup.length > 3 ? (forged2.log.setup[3] = forged2.draws[3].v) : null;
+  const forged2 = JSON.parse(JSON.stringify(ev)); const d2 = forged2.draws[3]; d2.vs[0] = (d2.vs[0] + 1) % d2.ns[0];
   const a2 = auditGame({ game: isla, ...forged2 }); assert.equal(a2.ok, false);
   // 3) una revelación falsa de un jugador queda señalada con su nombre
   const forged3 = JSON.parse(JSON.stringify(ev)); forged3.draws[5].reveals[2] = randomHex(32);
@@ -167,4 +169,23 @@ test('la red manda a cada asiento solo su vista (no la mano de los demás)', asy
   assert.equal(sent[1].t, 'view'); assert.equal(sent[1].view.players[1].res.lana, 3, 've su propia mano');
   assert.equal(sent[1].view.players[2].res, null, 'no ve la mano del otro'); assert.equal(sent[2].view.players[1].res, null);
   assert.ok(!JSON.stringify(sent[1]).includes('devDeck"') || !sent[1].view.devDeck, 'ni el mazo de desarrollo');
+});
+
+test('Shamir: con t partes se recupera la cadena de quien se fue; con menos no; y una parte falsa se detecta', () => {
+  const chain = new HashChain(200), secret = chain.x[200], hex = Buffer.from(secret).toString('hex');
+  const shares = split(hex, 4, 3);
+  const check = h => { let x = Uint8Array.from(Buffer.from(h, 'hex')); for (let k = 200; k > 0; k--) x = sha256(x); return Buffer.from(x).toString('hex') === chain.anchor; };
+  assert.deepEqual(recover([shares[0], shares[2], shares[3]], 3, { check }), { ok: true, secret: hex }, 'cualquier trío sirve');
+  assert.equal(recover([shares[0], shares[1]], 3, { check }).ok, false, 'dos no alcanzan');
+  // las dos partes que faltan no revelan nada: con t-1 partes cualquier secreto es igual de posible (acá: otro tercer punto da otro secreto)
+  const other = recover([shares[0], shares[1], { x: 3, y: '1' }], 3).secret; assert.notEqual(other, hex);
+  // una parte alterada: con una de más se ve que no encaja; con justo t, el ancla lo delata
+  const bad = { ...shares[1], y: (BigInt('0x' + shares[1].y) ^ 1n).toString(16) };
+  assert.deepEqual(recover([shares[0], shares[2], shares[3], bad], 3, { check }), { ok: false, why: 'las partes no están en el mismo reparto', bad: [2] });
+  assert.equal(recover([shares[0], bad, shares[2]], 3, { check }).ok, false);
+  // el compromiso publicado por quien reparte permite señalar la parte falsa
+  assert.notEqual(commitShare(0, 1, shares[1]), commitShare(0, 1, bad)); assert.equal(commitShare(0, 1, shares[1]), commitShare(0, 1, { ...shares[1] }));
+  // y la cadena recuperada produce las mismas revelaciones que la original
+  const rebuilt = new HashChain(200, Uint8Array.from(Buffer.from(recover(shares.slice(1), 3).secret, 'hex')));
+  assert.equal(rebuilt.anchor, chain.anchor); assert.equal(rebuilt.reveal(57), chain.reveal(57));
 });

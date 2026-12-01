@@ -9,6 +9,9 @@ import { renderPicker } from '../../core/picker.js?v=1';
 import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
 import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, saveUltraMs, ultraTimeHTML } from '../../core/ai/ui.js?v=1';
 import { createAudio } from '../../core/audio.js?v=1';
+import { SecureRoom } from '../../core/crypto/room.js?v=1';
+import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
+import islaGame from './index.js';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
@@ -29,6 +32,9 @@ let tradeTab = 'bank', bankGive = null, bankGet = null, offerGive = {}, offerGet
 
 // ============ red (core/net.js: la misma que usa Comarca) ============
 const net = new Net({ prefix: 'isla-sala-', palette: PALETTE, forceRelay: new URLSearchParams(location.search).has('relay') });
+// azar compartido, respaldo de Shamir y auditoría (core/crypto/room.js): en las salas con 2 o más personas
+const sec = new SecureRoom({ net, game: islaGame, getState: () => state, say: e => secSay(e) });
+const secSay = createSecureUI({ toast: (t, c) => toast(t, c), mount: () => document.querySelector('#hud .top .right') });
 
 // ¿De quién es la mano que se ve? Online: la tuya. En la misma compu: la de quien tiene que jugar.
 // En la misma compu con bots: lo que se ve (mano, botones) es de una persona, nunca de un bot. Si juega un bot se ve la mano de la persona.
@@ -86,13 +92,27 @@ function dispatch(a) {
   applyHere({ ...a, by });
 }
 function applyHere(a) {
+  if (net.mode === 'host' && sec.on) return secureApply(a); // sala con azar compartido: los dados salen de lo que revela cada persona
   const prev = state;
-  const next = R.applyAction(state, a);
-  if (next === prev) { sfx.bad(); return; }
+  commit(prev, R.applyAction(state, a));
+}
+function commit(prev, next) {
+  if (next === prev) { sfx.bad(); return false; }
   state = next;
   if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(prev);
-  if (net.mode === 'host') net.pushState(state);
+  if (net.mode === 'host') { net.pushState(state); if (state.phase === 'over') sec.finish(); }
+  return true;
+}
+// Con azar compartido las jugadas pasan de a una (puede haber que pedir las revelaciones por la red). Devuelve si la jugada se aplicó.
+let secQ = Promise.resolve();
+function secureApply(a) {
+  const p = secQ.then(async () => {
+    const prev = state; if (!prev || (a.by != null && !R.allowed(prev, a.by, a))) return false;
+    const next = await sec.apply(prev, a, rng => R.applyAction(prev, a, rng));
+    return state === prev && commit(prev, next);
+  }).catch(e => { console.warn('azar compartido', e); return false; });
+  secQ = p; return p;
 }
 function afterState(prev, fresh = false) {
   if (!prev || prev.turn !== state.turn || prev.phase !== state.phase) mode = null;
@@ -545,7 +565,7 @@ $('#rulesBody').onclick = e => { const a = e.target.closest('a[href^="#h-"]'); i
 let diceHidden = false, settleUntil = 0;
 let localBots = null; try { localBots = JSON.parse(localStorage.getItem('isla-localbots') || 'null'); } catch { }
 const seatBots = createSeatBots({ net, getLocal: () => localBots });
-function botSubmit(seat, a) { if (!state || state.phase === 'over' || !R.allowed(state, seat, a)) return false; const prev = state; applyHere({ ...a, by: seat }); return state !== prev; }
+function botSubmit(seat, a) { if (!state || state.phase === 'over' || !R.allowed(state, seat, a)) return false; const prev = state, r = applyHere({ ...a, by: seat }); return r instanceof Promise ? r : state !== prev; }
 const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && !introRunning && !diceHidden && Date.now() >= settleUntil && !W.hands.busy() && !D.busy(), delayMs: 1300 });
 setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, cuando se cumple la espera para reemplazar a quien se fue
 
@@ -680,11 +700,14 @@ net.onState = ({ state: st, fresh }) => {
 };
 net.onWatcher = name => toast(`${name} está mirando la partida`, '#c9a227');
 net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#c9a227');
-net.onBecameHost = () => toast('Ahora llevás vos la partida', '#2e9d58');
-function hostStart() {
+net.onBecameHost = () => { toast('Ahora llevás vos la partida', '#2e9d58'); sec.becameHost(net.hostSeat); };
+async function hostStart() {
   if (net.lobby.length < 2) return netMsg('Hacen falta al menos 2 jugadores en la sala.');
   net.markStarted();
-  begin(R.newGame(gameOpts(net.lobby.map(({ name, color }) => ({ name, color })))));
+  netMsg('Armando la mesa: cada jugador pone su parte del azar…');
+  const full = gameOpts(net.lobby.map(({ name, color }) => ({ name, color }))), { players, ...opts } = full;
+  const st = await sec.hostStart({ opts, players }, rng => R.newGame(full, rng)); // con una sola persona (y bots) usa el azar de siempre
+  netMsg(''); begin(st);
   net.pushState(state, true);
 }
 $('#createRoom').onclick = () => net.createRoom(myName());

@@ -5,13 +5,13 @@
 //   2. que cada entero que usaron las reglas es el que sale de esas revelaciones (el anfitrión no inventó ninguna tirada),
 //   3. que el registro de la partida usa exactamente esos enteros, en ese orden, y que reproducirlo da el estado final que se anunció.
 // Si algo no cierra, el informe dice cuál tirada y, cuando se puede saber, quién.
-import { stateHash, sha256Hex, concat } from '../hash.js';
+import { stateHash } from '../hash.js';
 import { replay } from '../replay.js';
 import { Session } from '../session.js';
-import { ChainVerifier, SharedRandom, intFromSeed, withShared } from './chain.js';
+import { ChainVerifier, SharedRandom, intFromSeed, withShared, seedOf, drawSeed } from './chain.js';
 
 /** @returns {{ok:true, draws:number}|{ok:false, culprit?:number, draw?:number, why:string}} */
-export function auditGame({ game, log, anchors, draws, finalHash = null }) {
+export function auditGame({ game, log, anchors, draws, finalHash = null, finalCheck = null }) {
   // 1 y 2: las tiradas
   const ver = anchors.map(a => new ChainVerifier(a));
   for (let i = 0; i < draws.length; i++) {
@@ -19,16 +19,18 @@ export function auditGame({ game, log, anchors, draws, finalHash = null }) {
     if (d.k !== i + 1) return { ok: false, draw: d.k, why: `falta o sobra la tirada ${i + 1}` };
     if (d.reveals.length !== anchors.length) return { ok: false, draw: d.k, why: 'faltan revelaciones' };
     for (let p = 0; p < ver.length; p++) if (!ver[p].accept(d.k, d.reveals[p])) return { ok: false, culprit: p, draw: d.k, why: `la revelación del jugador ${p} no encadena con su ancla` };
-    const seed = sha256Hex(concat('comarca/draw|' + d.k + '|', ...d.reveals));
-    if (intFromSeed(seed, d.n) !== d.v) return { ok: false, draw: d.k, why: `la tirada ${d.k} no es la que salen de las revelaciones (el anfitrión puso otro número)` };
+    const seed = seedOf(d.k, d.reveals);
+    if (!Array.isArray(d.ns) || !Array.isArray(d.vs) || d.ns.length !== d.vs.length) return { ok: false, draw: d.k, why: `la tirada ${d.k} está mal formada` };
+    for (let j = 0; j < d.vs.length; j++) if (intFromSeed(drawSeed(seed, j), d.ns[j]) !== d.vs[j]) return { ok: false, draw: d.k, why: `la tirada ${d.k} no es la que sale de las revelaciones (el anfitrión puso otro número)` };
   }
-  // 3: el registro usa esos enteros, en orden
-  const used = [...log.setup, ...log.moves.flatMap(m => m.r)];
-  if (used.length !== draws.length) return { ok: false, why: `el registro usa ${used.length} números al azar y hay ${draws.length} tiradas` };
-  for (let i = 0; i < used.length; i++) if (used[i] !== draws[i].v) return { ok: false, draw: i + 1, why: `la jugada que usó la tirada ${i + 1} no usó el número que salió` };
+  // 3: el registro usa esos enteros, en orden: el armado de la partida y cada jugada que pidió azar gastan una tirada
+  const used = [...(log.setup.length ? [log.setup] : []), ...log.moves.filter(m => m.r?.length).map(m => m.r)];
+  if (used.length !== draws.length) return { ok: false, why: `el registro gasta ${used.length} tiradas y hay ${draws.length}` };
+  for (let i = 0; i < used.length; i++) if (JSON.stringify(used[i]) !== JSON.stringify(draws[i].vs)) return { ok: false, draw: i + 1, why: `la jugada que usó la tirada ${i + 1} no usó los números que salieron` };
   let st;
   try { st = replay(game.adapter ?? adapterOf(game), log); } catch (e) { return { ok: false, why: 'el registro no se puede reproducir: ' + e.message }; }
   if (finalHash && stateHash(st) !== finalHash) return { ok: false, why: 'el estado final anunciado no es el que sale de reproducir el registro' };
+  const bad = finalCheck?.(st); if (bad) return { ok: false, why: bad };
   return { ok: true, draws: draws.length };
 }
 const adapterOf = g => ({ newGame: (o, rng) => g.newGame(o.opts, o.players, rng), applyAction: (st, a, rng) => g.applyAction(st, a, rng) });
