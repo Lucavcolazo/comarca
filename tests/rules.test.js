@@ -2,7 +2,7 @@
 //   node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as R from '../rules.js';
+import * as R from '../games/comarca/rules.js';
 
 const COLORS = ['#c8372d', '#2f6fd0', '#2e9d58', '#e0a92b', '#3a3a3a', '#d65aa0'];
 const players = n => Array.from({ length: n }, (_, i) => ({ name: `J${i + 1}`, color: COLORS[i] }));

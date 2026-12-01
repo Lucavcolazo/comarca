@@ -1,7 +1,7 @@
 // Tests de las 7 mini-expansiones de la Big Box.   node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as R from '../rules.js';
+import * as R from '../games/comarca/rules.js';
 
 const players = n => Array.from({ length: n }, (_, i) => ({ name: `J${i + 1}`, color: ['#c8372d', '#2f6fd0', '#2e9d58'][i] }));
 const game = exp => R.newGame({ players: players(2), river: false, exp, seed: 1 });

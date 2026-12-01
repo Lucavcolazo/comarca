@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a1410">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Comarca">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
+<title>Juego</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;700&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+:root{--panel:rgba(26,20,15,.82);--line:rgba(233,216,176,.16);--ink:#f3e9d2;--mute:#b8a98a;--gold:#e9c46a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#1a1410;color:var(--ink);font:14px/1.4 "Alegreya Sans",system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:10px;padding:8px 12px}
+button:hover{background:rgba(255,255,255,.12)}
+input{font:inherit;color:var(--ink);background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%;margin:0 0 8px}
+.modal{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(20,14,9,.55),rgba(10,7,4,.85));z-index:10;padding:16px}
+.card{width:min(440px,100%);padding:26px;background:linear-gradient(180deg,#2a2018,#1d1611);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+h1,h2{font-family:Cinzel,serif;color:var(--gold);text-align:center;margin:0 0 6px}
+.sub{text-align:center;color:var(--mute)} .seg{display:flex;gap:4px;margin:12px 0;background:rgba(0,0,0,.25);border-radius:12px;padding:3px}
+.seg button{flex:1;border:0;background:none}.seg .on{background:var(--gold);color:#2a1d0c;font-weight:700}
+.big{width:100%;margin-top:10px;padding:12px;background:var(--gold);color:#2a1d0c;font-weight:700;border:0}
+.row{display:flex;gap:8px}.row input{margin:0}.rp{padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.05);margin:4px 0;color:var(--pc)}
+.netmsg{color:#f2a17f;min-height:1em}
+#hud .top{position:fixed;top:12px;left:12px;right:12px;display:flex;gap:16px;align-items:center;padding:10px 16px;border-radius:14px;background:var(--panel);border:1px solid var(--line);z-index:5}
+#hud .top span{flex:1}#over ol{padding:0;list-style:none}#over li{padding:8px 12px;margin:6px 0;border-radius:10px;background:rgba(255,255,255,.05);border-left:4px solid var(--pc)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="module" src="./core/app.js?v=1"></script>
+<script type="module" src="./core/pwa.js"></script>
+</body>
+</html>

@@ -2,7 +2,15 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a1410">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Comarca">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
 <title>La Isla · Comarca</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -206,6 +214,72 @@ button:disabled{opacity:.38;cursor:not-allowed;transform:none}
   #players{max-height:40vh}
   .brand{display:none}
 }
+/* ───────── celular y tablet: toques, notch y pantallas chicas ───────── */
+html{-webkit-text-size-adjust:100%}
+body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+button,select,input,label,.pl{touch-action:manipulation}
+@media (hover:none){button:hover{background:rgba(255,255,255,.06)}.main:hover,.big:hover{background:var(--gold)}.gamepick a:hover{background:none}}
+@media (max-width:720px){
+  :root{--sT:env(safe-area-inset-top,0px);--sB:env(safe-area-inset-bottom,0px);--sL:env(safe-area-inset-left,0px);--sR:env(safe-area-inset-right,0px)}
+  input,select,textarea{font-size:16px}
+  .top{top:calc(8px + var(--sT));left:calc(8px + var(--sL));right:calc(8px + var(--sR));padding:5px 6px 5px 12px;gap:8px}
+  .brand{display:none}
+  .icon{width:38px;height:38px}
+  #phase{font-size:13px}
+  #diceShow{font-size:13px;padding:2px 8px}
+  .top .right{gap:4px}
+  #players{top:calc(60px + var(--sT));left:calc(8px + var(--sL));right:calc(8px + var(--sR));width:auto;max-height:none;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:0 0 4px;gap:6px;scrollbar-width:none}
+  #players::-webkit-scrollbar{display:none}
+  .pl{flex:0 0 auto;padding:5px 9px;min-width:92px}
+  .pl.on{transform:none}
+  .pl:not(.on) .stats{display:none}
+  .stats{margin-top:3px;flex-wrap:nowrap}
+  .rc{font-size:10.5px;padding:1px 5px}
+  .sc{font-size:16px}
+  #act{left:calc(8px + var(--sL));right:calc(8px + var(--sR));width:auto;bottom:calc(8px + var(--sB));padding:8px 10px;gap:6px}
+  #act .hint{font-size:12.5px}
+  .bgrid{grid-template-columns:repeat(4,1fr);gap:4px}
+  .bgrid button{padding:5px 1px;font-size:11.5px}
+  .bgrid button small{font-size:11px;letter-spacing:0}
+  .main{padding:10px}
+  #hand{left:calc(8px + var(--sL));right:calc(8px + var(--sR));transform:none;max-width:none;bottom:calc(var(--actH,200px) + 14px + var(--sB));padding:6px 8px;overflow-x:auto;gap:6px}
+  .card,.dev{width:44px;height:60px}
+  .card .em{font-size:21px}
+  .card .n{min-width:20px;height:20px;font-size:11px;top:-6px;right:-6px}
+  .dev{font-size:9px}.dev .em{font-size:19px}
+  #offer{top:calc(108px + var(--sT));max-width:calc(100vw - 16px)}
+  #toasts{top:calc(112px + var(--sT));max-width:calc(100vw - 16px)}
+  .toast{padding:8px 12px;font-size:13px}
+  #banner{top:calc(62px + var(--sT));font-size:15px;padding:10px 16px;max-width:calc(100vw - 20px)}
+  #gameMenu{right:calc(8px + var(--sR));top:calc(60px + var(--sT))}
+  #soundPanel{left:8px;right:8px;width:auto;top:calc(60px + var(--sT))}
+  #soundPanel.fromSetup{left:8px;right:8px;top:60px}
+  .modal{padding:8px}
+  .mcard{padding:18px;max-height:calc(100dvh - 16px)}
+  .mcard h1{font-size:30px}
+  .tradeGrid{gap:4px}.tcell .card{width:44px;height:58px}
+  .gamepick{gap:6px}.gamepick a,.gamepick span{font-size:12px;padding:7px 4px}
+  .roomcode b{font-size:24px}
+}
+@media (max-height:520px) and (orientation:landscape){
+  :root{--sT:env(safe-area-inset-top,0px);--sB:env(safe-area-inset-bottom,0px);--sL:env(safe-area-inset-left,0px);--sR:env(safe-area-inset-right,0px)}
+  input,select,textarea{font-size:16px}
+  .top{top:calc(6px + var(--sT));left:calc(8px + var(--sL));right:calc(8px + var(--sR));padding:3px 6px 3px 12px;gap:8px}
+  .brand{display:none}
+  .icon{width:34px;height:34px}
+  #players{top:calc(52px + var(--sT));left:calc(8px + var(--sL));width:176px;max-height:calc(100dvh - 64px - var(--sT));gap:4px}
+  .pl{padding:4px 8px}.pl:not(.on) .stats{display:none}.stats{margin-top:3px}.rc{font-size:10.5px;padding:1px 5px}.sc{font-size:15px}
+  #act{right:calc(8px + var(--sR));bottom:calc(6px + var(--sB));width:230px;padding:8px;gap:5px}
+  #act .hint{font-size:12px}.bgrid button{padding:4px 2px;font-size:11.5px}.main{padding:8px}
+  #hand{left:calc(196px + var(--sL));right:calc(246px + var(--sR));transform:none;max-width:none;bottom:calc(6px + var(--sB));padding:5px 8px;overflow-x:auto;gap:6px}
+  .card,.dev{width:42px;height:56px}.card .em{font-size:20px}
+  #log{display:none}
+  #offer{top:calc(52px + var(--sT));max-width:calc(100vw - 460px)}
+  #toasts{top:calc(56px + var(--sT))}
+  #banner{top:calc(52px + var(--sT));font-size:14px;padding:8px 14px}
+  #gameMenu,#soundPanel{top:calc(50px + var(--sT))}
+  .modal{padding:6px}.mcard{padding:14px 18px;max-height:calc(100dvh - 12px)}.mcard h1{font-size:26px}
+}
 </style>
 </head>
 <body>
@@ -258,7 +332,7 @@ button:disabled{opacity:.38;cursor:not-allowed;transform:none}
   <div class="mcard">
     <button id="closeSetup" class="icon x" hidden title="Volver a la partida">✕</button>
     <button id="btnSoundSetup" class="icon sndSetup" title="Música y sonido"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button>
-    <div class="gamepick"><a href="./index.html">Comarca · fichas</a><span>La Isla · hexágonos</span></div>
+    <div class="gamepick"></div>
     <h1>La Isla</h1>
     <p class="sub">Fundá pueblos en una isla de hexágonos, juntá madera, ladrillo, lana, trigo y piedra, comerciá con los demás y llegá primero a los puntos.</p>
     <div id="modeTabs" class="seg"><button data-mode="local" class="on">En esta compu</button><button data-mode="online">Online con amigos</button></div>
@@ -329,6 +403,7 @@ button:disabled{opacity:.38;cursor:not-allowed;transform:none}
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./isla.js?v=3"></script>
+<script type="module" src="./games/isla/main.js?v=9"></script>
+<script type="module" src="./core/pwa.js"></script>
 </body>
 </html>

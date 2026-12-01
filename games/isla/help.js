@@ -1,8 +1,8 @@
-// isla-help.js — "Cómo se juega", con imágenes sacadas de los mismos objetos 3D del juego
+// games/isla/help.js — "Cómo se juega", con imágenes sacadas de los mismos objetos 3D del juego
 // (cada terreno, las piezas, el bandido, los dados, los puertos) y de las cartas de la mesa.
-import * as W from './isla-world.js?v=2';
-import * as R from './isla-rules.js?v=2';
-import * as TB from './isla-table.js?v=1';
+import * as W from './world.js?v=4';
+import * as R from './rules.js?v=3';
+import * as TB from './table.js?v=3';
 const { THREE } = W;
 
 // ---------- "fotos" de objetos 3D con un renderer chiquito aparte ----------

@@ -1,12 +1,23 @@
-// isla.js — "La Isla": la partida, el HUD, los clics y el juego online. El 3D está en isla-world.js.
-import * as R from './isla-rules.js?v=2';
-import * as TB from './isla-table.js?v=1';
-import * as H from './isla-help.js?v=1';
-import * as W from './isla-world.js?v=2';
-import * as D from './isla-dice.js?v=1';
+// games/isla/main.js — "La Isla": la partida, el HUD, los clics y el juego online. El 3D está en world.js.
+import * as R from './rules.js?v=3';
+import * as TB from './table.js?v=3';
+import * as H from './help.js?v=3';
+import * as W from './world.js?v=4';
+import * as D from './dice.js?v=3';
+import { Net } from '../../core/net.js?v=1';
+import { renderPicker } from '../../core/picker.js?v=1';
+import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
+import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, saveUltraMs, ultraTimeHTML } from '../../core/ai/ui.js?v=2';
+import { createAudio } from '../../core/audio.js?v=1';
+import { SecureRoom } from '../../core/crypto/room.js?v=1';
+import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
+import islaGame from './index.js';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
+renderPicker('isla'); mountStatsButton('isla');
+// al terminar la partida cada compu guarda su resultado (la misma partida nunca cuenta dos veces: ver core/storage.js)
+async function saveStats() { const { default: game } = await import('./index.js'); recordGameEnd(game, state, { opts: state.opts ?? {}, bots: seatBots.realBots(state.players.length), durationS: state.endedAt && state.startedAt ? (state.endedAt - state.startedAt) / 1000 : 0 }); }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const SAVE_KEY = 'isla-save-v1';
@@ -19,72 +30,27 @@ let mode = null;        // qué está construyendo el jugador: 'road' | 'settlem
 let hoverId = null;
 let tradeTab = 'bank', bankGive = null, bankGet = null, offerGive = {}, offerGet = {};
 
-// ============ red (PeerJS, mismo sistema que Comarca) ============
-const net = { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false };
-const PEER_PREFIX = 'isla-sala-';
-const TURN = { username: '24c02eeeaadce473011d9afa', credential: 'TAAyEDRHBJz/uJok' };
-const ICE_SERVERS = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun.relay.metered.ca:80'] },
-  { urls: 'turn:global.relay.metered.ca:80', ...TURN },
-  { urls: 'turn:global.relay.metered.ca:80?transport=tcp', ...TURN },
-  { urls: 'turn:global.relay.metered.ca:443', ...TURN },
-  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', ...TURN },
-];
-const peerOptions = () => ({ config: { iceServers: ICE_SERVERS } });
+// ============ red (core/net.js: la misma que usa Comarca) ============
+const net = new Net({ prefix: 'isla-sala-', palette: PALETTE, forceRelay: new URLSearchParams(location.search).has('relay') });
+// azar compartido, respaldo de Shamir y auditoría (core/crypto/room.js): en las salas con 2 o más personas
+const sec = new SecureRoom({ net, game: islaGame, getState: () => state, say: e => secSay(e) });
+const secSay = createSecureUI({ toast: (t, c) => toast(t, c), mount: () => document.querySelector('#hud .top .right') });
 
 // ¿De quién es la mano que se ve? Online: la tuya. En la misma compu: la de quien tiene que jugar.
+// En la misma compu con bots: lo que se ve (mano, botones) es de una persona, nunca de un bot. Si juega un bot se ve la mano de la persona.
 function viewer() {
   if (!state) return -1;
   if (net.mode) return net.seat;
-  return R.actors(state)[0] ?? state.cur;
+  const human = R.actors(state).find(i => !localBots?.[i]);
+  if (human != null) return human;
+  return state.players.findIndex((_, i) => !localBots?.[i]);
 }
 const cameraSeat = () => (net.mode ? Math.max(0, net.seat) : 0);
-const canAct = () => !!state && state.phase !== 'over' && (!net.mode || R.actors(state).includes(net.seat));
+const canAct = () => !!state && state.phase !== 'over' && (net.mode ? R.actors(state).includes(net.seat) : R.actors(state).some(i => !localBots?.[i]));
 
-// ============ sonido ============
-const TRACKS = [
-  ['one-bard-band', 'One Bard Band', 'Alexander Nakarada', 'CC BY 4.0'], ['tavern-brawl', 'Tavern Brawl', 'Alexander Nakarada ft. Kevin MacLeod', 'CC BY 4.0'],
-  ['forest-walk', 'Forest Walk', 'Alexander Nakarada', 'CC BY 4.0'], ['adventure', 'Adventure', 'Alexander Nakarada', 'CC BY 4.0'],
-  ['now-we-ride', 'Now We Ride', 'Alexander Nakarada', 'CC BY 4.0'], ['old-tower-inn', 'Medieval: The Old Tower Inn', 'RandomMind', 'CC0'],
-  ['kings-feast', "Medieval: King's Feast", 'RandomMind', 'CC0'], ['market-day', 'Market Day', 'RandomMind', 'CC0'],
-  ['exploration', 'Medieval: Exploration', 'RandomMind', 'CC0'], ['rejoicing', 'Medieval: Rejoicing', 'RandomMind', 'CC0'],
-  ['fireside-tales', 'Fireside Tales', 'Darren Curtis', 'CC BY 3.0'], ['ale-and-anecdotes', 'Ale And Anecdotes', 'Darren Curtis', 'CC BY 3.0'],
-  ['a-robust-crew', 'A Robust Crew', 'Darren Curtis', 'CC BY 3.0'], ['minstrels-song', "Minstrel's Song", 'Keys of Moon', 'CC BY 4.0'],
-  ['bustling-village', 'Bustling Village', 'PeriTune', 'CC BY 4.0'],
-].map(([file, title, author, license]) => ({ file, title, author, license }));
-const snd = { ctx: null, unlocked: false, music: null, queue: [], now: null, cfg: { musicOn: true, musicVol: 0.3, sfxOn: true, sfxVol: 0.7 } };
-try { Object.assign(snd.cfg, JSON.parse(localStorage.getItem('comarca-sonido') || '{}')); } catch { }
-const saveSnd = () => { try { localStorage.setItem('comarca-sonido', JSON.stringify(snd.cfg)); } catch { } };
-function audio() { if (!snd.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; snd.ctx = new AC(); } if (snd.ctx.state === 'suspended') snd.ctx.resume(); return snd.ctx; }
-function nextTrack() {
-  if (!snd.music) return;
-  if (!snd.queue.length) { const a = TRACKS.slice().sort(() => Math.random() - 0.5); if (snd.now && a[0].file === snd.now.file) a.push(a.shift()); snd.queue = a; }
-  snd.now = snd.queue.shift(); snd.music.src = `music/${snd.now.file}.mp3`;
-  if (snd.cfg.musicOn && snd.unlocked) snd.music.play().catch(() => { });
-  renderSoundPanel();
-}
-function applyMusic() {
-  if (!snd.music) { snd.music = new Audio(); snd.music.preload = 'none'; snd.music.addEventListener('ended', nextTrack); snd.music.addEventListener('error', () => setTimeout(nextTrack, 1500)); }
-  snd.music.volume = snd.cfg.musicVol;
-  if (snd.cfg.musicOn && snd.unlocked) { if (!snd.music.src) nextTrack(); else snd.music.play().catch(() => { }); } else snd.music.pause();
-}
-for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { snd.unlocked = true; audio(); applyMusic(); }, { once: true, capture: true });
-function sfxReady() { if (!snd.cfg.sfxOn || !snd.unlocked) return null; const c = audio(); return c && c.state === 'running' ? c : null; }
-function out(c, v) { const g = c.createGain(); g.gain.value = v * snd.cfg.sfxVol; g.connect(c.destination); return g; }
-function tone(freq, dur, { type = 'sine', gain = 0.3, at = 0, slide = 0 } = {}) {
-  const c = sfxReady(); if (!c) return;
-  const t = c.currentTime + at, o = c.createOscillator(), env = c.createGain();
-  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
-  env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(1, t + 0.005); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(env).connect(out(c, gain)); o.start(t); o.stop(t + dur + 0.05);
-}
-function noise(dur, { gain = 0.4, at = 0, freq = 1200, q = 1 } = {}) {
-  const c = sfxReady(); if (!c) return;
-  const t = c.currentTime + at, buf = c.createBuffer(1, Math.ceil(c.sampleRate * dur), c.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
-  const src = c.createBufferSource(), f = c.createBiquadFilter(); src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
-  src.connect(f).connect(out(c, gain)); src.start(t);
-}
+// ============ sonido: core/audio.js (el mismo motor y panel que Comarca) ============
+const A = createAudio({ key: 'comarca-sonido' });
+const { snd, audio, tone, noise, bell, sfxReady, nextTrack, applyMusic, renderPanel: renderSoundPanel, save: saveSnd } = A;
 const sfx = {
   click() { noise(0.04, { freq: 2400, q: 3, gain: 0.3 }); },
   place() { tone(140, 0.18, { slide: 70, gain: 0.5 }); noise(0.09, { freq: 500, q: 0.8, gain: 0.5 }); },
@@ -99,28 +65,8 @@ document.addEventListener('click', e => { const b = e.target.closest('button'); 
 let lastHit = 0, lastRattle = 0;
 D.hooks.hit = v => { const now = performance.now(); if (now - lastHit < 35) return; lastHit = now; const k = Math.min(1, v / 14); noise(0.05, { freq: 1400 + Math.random() * 1800, q: 5, gain: 0.15 + k * 0.6 }); tone(500 + Math.random() * 400, 0.04, { type: 'triangle', gain: 0.05 * k }); };
 D.hooks.rattle = k => { const now = performance.now(); if (now - lastRattle < 70) return; lastRattle = now; noise(0.035, { freq: 2200 + Math.random() * 1500, q: 6, gain: 0.25 * k }); };
-function renderSoundPanel() {
-  const c = snd.cfg;
-  $('#sMusic').checked = c.musicOn; $('#sMusicVol').value = Math.round(c.musicVol * 100);
-  $('#sSfx').checked = c.sfxOn; $('#sSfxVol').value = Math.round(c.sfxVol * 100);
-  $('#sNow').innerHTML = snd.now ? `<b>${esc(snd.now.title)}</b><br>${esc(snd.now.author)} · ${snd.now.license}` : (c.musicOn ? 'La música arranca cuando tocás algo en la página.' : 'Música apagada');
-  for (const b of ['#btnSound', '#btnSoundSetup']) $(b)?.classList.toggle('muted', !c.musicOn && !c.sfxOn);
-}
-// el mismo panel de sonido que en Comarca, también desde la pantalla de inicio
-const toggleSoundPanel = e => { e.stopPropagation(); snd.unlocked = true; const el = $('#soundPanel'); el.hidden = !el.hidden; el.classList.toggle('fromSetup', !$('#setup').hidden); renderSoundPanel(); };
-$('#btnSound').onclick = toggleSoundPanel;
-$('#btnSoundSetup').onclick = toggleSoundPanel;
-$('#sCredits').onclick = () => { $('#soundPanel').hidden = true; openHelp('musica'); };
-$('#sMusic').onchange = e => { snd.cfg.musicOn = e.target.checked; saveSnd(); applyMusic(); renderSoundPanel(); };
-$('#sMusicVol').oninput = e => { snd.cfg.musicVol = e.target.value / 100; saveSnd(); if (snd.music) snd.music.volume = snd.cfg.musicVol; };
-$('#sSfx').onchange = e => { snd.cfg.sfxOn = e.target.checked; saveSnd(); renderSoundPanel(); if (snd.cfg.sfxOn) sfx.turn(); };
-$('#sSfxVol').onchange = () => sfx.coin();
-$('#sSfxVol').oninput = e => { snd.cfg.sfxVol = e.target.value / 100; saveSnd(); };
-$('#sNext').onclick = () => { snd.cfg.musicOn = true; saveSnd(); snd.unlocked = true; if (!snd.music) applyMusic(); nextTrack(); };
-document.addEventListener('pointerdown', e => {
-  if (!$('#soundPanel').hidden && !e.target.closest('#soundPanel, #btnSound, #btnSoundSetup')) $('#soundPanel').hidden = true;
-  if (!$('#gameMenu').hidden && !e.target.closest('#gameMenu, #btnMenu')) $('#gameMenu').hidden = true;
-});
+A.initPanel({ onSfxOn: () => sfx.turn(), onSfxVolume: () => sfx.coin(), onCredits: () => openHelp('musica') });
+document.addEventListener('pointerdown', e => { if (!$('#gameMenu').hidden && !e.target.closest('#gameMenu, #btnMenu')) $('#gameMenu').hidden = true; });
 
 // ============ avisos ============
 // avisos apilados (uno debajo del otro, nunca encimados), como mucho 4 a la vez
@@ -139,19 +85,35 @@ function popAt(world, html, color) {
 // ============ jugar ============
 function dispatch(a) {
   if (!state) return;
-  if (net.mode === 'client') { net.host?.open && net.host.send({ t: 'action', a }); return; }
+  if (net.mode === 'client') return net.sendAction(a);
   const by = net.mode === 'host' ? net.seat : a.by ?? viewer();
+  if (!net.mode && localBots?.[by]) return; // en la compu, el turno de un bot no se juega a mano
   if (!R.allowed(state, by, a)) return;
   applyHere({ ...a, by });
 }
 function applyHere(a) {
+  if (net.mode === 'host' && sec.on) return secureApply(a); // sala con azar compartido: los dados salen de lo que revela cada persona
   const prev = state;
-  const next = R.applyAction(state, a);
-  if (next === prev) { sfx.bad(); return; }
+  commit(prev, R.applyAction(state, a), a);
+}
+function commit(prev, next, a) {
+  if (next === prev) { sfx.bad(); return false; }
   state = next;
   if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(prev);
-  if (net.mode === 'host') broadcast({ t: 'state', state });
+  if (net.mode !== 'client') bots.observe(a); // los bots ultra siguen por la rama de esta jugada
+  if (net.mode === 'host') { net.pushState(state); if (state.phase === 'over') sec.finish(); }
+  return true;
+}
+// Con azar compartido las jugadas pasan de a una (puede haber que pedir las revelaciones por la red). Devuelve si la jugada se aplicó.
+let secQ = Promise.resolve();
+function secureApply(a) {
+  const p = secQ.then(async () => {
+    const prev = state; if (!prev || (a.by != null && !R.allowed(prev, a.by, a))) return false;
+    const next = await sec.apply(prev, a, rng => R.applyAction(prev, a, rng));
+    return state === prev && commit(prev, next, a);
+  }).catch(e => { console.warn('azar compartido', e); return false; });
+  secQ = p; return p;
 }
 function afterState(prev, fresh = false) {
   if (!prev || prev.turn !== state.turn || prev.phase !== state.phase) mode = null;
@@ -195,12 +157,16 @@ function afterState(prev, fresh = false) {
     else if (ev.kind === 'win') { sfx.fanfare(); seats.react(ev.pl, 'cheer'); }
   }
   TB.update(state);
+  setTimeout(() => bots?.tick(), 0);
   if (rolled) {
+    diceHidden = true; settleUntil = Infinity; // el total no se adelanta: aparece cuando los dados se quedan quietos
+    setTimeout(() => { if (diceHidden) { diceHidden = false; settleUntil = 0; renderHUD(true); } }, 15000); // por si la animación se corta
     const prods = state.events.filter(e => e.kind === 'prod'), snap = state;
     D.playThrow(state, rolled.dice, rolled.throw || D.autoThrow(rolled.pl, state.players.length), rolled.pl, state.players.length, () => {
+      diceHidden = false; settleUntil = Date.now() + (prods.length ? 3200 : 1400); setTimeout(() => bots?.tick(), settleUntil - Date.now() + 100);
       if (rolled.order) { toast(`${snap.players[rolled.pl].name} sacó ${rolled.dice[0] + rolled.dice[1]}`, snap.players[rolled.pl].color); renderHUD(true); return; }
       const s = rolled.dice[0] + rolled.dice[1];
-      if (s !== 7) W.flashTokens(snap, s); else { toast('¡Siete! Sale el bandido', '#c8372d'); sfx.bad(); }
+      if (s !== 7) { W.flashTokens(snap, s); toast(`🎲 Salió ${s}`, snap.players[rolled.pl].color); } else { toast('¡Siete! Sale el bandido', '#c8372d'); sfx.bad(); }
       // las cartas salen de las pilas de la reserva y vuelan hacia quien las cobró
       prods.forEach((p, k) => { TB.fly(snap, 'bank:' + p.r, 'seat:' + p.pl, TB.resFace(p.r), p.k, 0.2 + k * 0.15); popAt(W.toWorld(W.vertWorld(snap, p.v).add(new THREE.Vector3(0, 0.45, 0))), `+${p.k} ${EM[p.r]}`, snap.players[p.pl].color); });
       if (prods.length) setTimeout(() => sfx.coin(), 400);
@@ -242,6 +208,7 @@ function autoRoll() { if (canThrow()) dispatch({ type: 'roll', throw: D.autoThro
 W.canvas.addEventListener('pointermove', e => {
   if (!state) return; setPtr(e);
   if (D.aiming()) { D.moveAim(ptr); return; }
+  if (e.pointerType === 'touch') return; // con el dedo el lugar se marca al tocar (ver pointerup), no al arrastrar
   const o = W.pickOption(ray); hoverId = o ? o.id : null;
   W.canvas.style.cursor = o ? 'pointer' : '';
 });
@@ -266,6 +233,8 @@ W.canvas.addEventListener('pointerup', e => {
   if (moved > 6 || b !== 0) return;
   setPtr(e);
   const o = W.pickOption(ray); if (!o) return;
+  // con el dedo no hay "pasar por arriba": el primer toque marca el lugar y el segundo, en el mismo lugar, confirma
+  if (e.pointerType === 'touch' && hoverId !== o.id) { hoverId = o.id; sfx.click(); return; }
   if (o.kind === 'robber') return dispatch({ type: 'robber', h: o.id });
   if (state.phase === 'setup') return dispatch(o.kind === 'settlement' ? { type: 'settlement', v: o.id } : { type: 'road', e: o.id });
   if (o.kind === 'road') dispatch({ type: 'build', what: 'road', e: o.id });
@@ -284,7 +253,7 @@ function renderHUD(withHand = true) {
   const P = state.players[state.cur];
   $('#phase').style.setProperty('--pc', P.color);
   $('#phase').innerHTML = state.phase === 'over' ? `🏆 <b>${esc(state.players[state.winner].name)}</b> ganó` : state.phase === 'discard' ? 'Salió 7: ' + R.actors(state).map(i => `<b style="color:${state.players[i].color}">${esc(state.players[i].name)}</b>`).join(', ') + ' descarta' : `<b>${esc(P.name)}</b> ${PHASE_TXT[state.phase](state)}`;
-  $('#diceShow').textContent = !state.dice ? '' : state.dice.length === 1 ? `🎲 ${state.dice[0]}` : `🎲 ${state.dice[0]} + ${state.dice[1]} = ${state.dice[0] + state.dice[1]}`;
+  $('#diceShow').textContent = diceHidden || !state.dice ? '' : state.dice.length === 1 ? `🎲 ${state.dice[0]}` : `🎲 ${state.dice[0]} + ${state.dice[1]} = ${state.dice[0] + state.dice[1]}`;
   renderPlayers(); if (withHand) renderHand(); renderAct(); renderOffer(); updateOptions();
   const seat = net.mode ? net.seat : null; // en la misma compu se ve todo
   $('#log').innerHTML = state.log.map(t => R.logLine(t, seat)).filter(t => t != null).slice(-6).map(t => `<div>${esc(t)}</div>`).join('');
@@ -337,6 +306,7 @@ function renderAct() {
   el.style.setProperty('--pc', P.color);
   if (state.phase === 'over') { el.innerHTML = `<div class="hint">🏆 ${esc(state.players[state.winner].name)} ganó la partida</div><button class="main" data-a="over">Ver resultados</button>`; return; }
   if (introRunning) { el.innerHTML = '<div class="hint">Preparando la mesa…</div>'; return; }
+  if (diceHidden) { el.innerHTML = '<div class="hint">🎲 Rodando los dados…</div>'; return; }
   if (!canAct()) {
     const who = state.phase === 'discard' ? 'Esperando que descarten…' : `Turno de <b style="color:${P.color}">${esc(P.name)}</b>`;
     el.innerHTML = `<div class="hint">${who}<small>${PHASE_TXT[state.phase](state)}</small></div>`; return;
@@ -547,6 +517,7 @@ function showOver() {
   const dur = state.endedAt && state.startedAt ? Math.round((state.endedAt - state.startedAt) / 60000) : null;
   $('#duration').textContent = dur != null ? `La partida duró ${dur < 1 ? 'menos de un minuto' : dur === 1 ? '1 minuto' : dur + ' minutos'} · ${state.turn} turnos` : '';
   $('#over').hidden = false;
+  saveStats();
 }
 $('#again').onclick = () => { $('#over').hidden = true; openSetup(); };
 $('#viewMap').onclick = () => { $('#over').hidden = true; viewBoard(); };
@@ -557,7 +528,8 @@ function flyTo(pos, target, dur = 1.1, fov = 42) { camFly = { p0: camera.positio
 function boardView() {
   const seat = cameraSeat(), n = state.players.length, span = W.islandSpan();
   const tgt = new THREE.Vector3(0, 0, 0);
-  return { pos: tgt.clone().add(seats.viewOffset(seat, n, 3 + span * 0.8, 6 + span * 1.3)), tgt };
+  const k = Math.max(1, 1.1 / camera.aspect, innerHeight < 520 ? 1.3 : 1); // pantalla angosta (celular de pie): más lejos, para que entre la isla de lado a lado
+  return { pos: tgt.clone().add(seats.viewOffset(seat, n, (3 + span * 0.8) * k, (6 + span * 1.3) * k)), tgt };
 }
 function viewBoard() { if (!state) return; const v = boardView(); flyTo(v.pos, v.tgt); }
 function viewPlayers() {
@@ -566,6 +538,19 @@ function viewPlayers() {
   flyTo(seats.viewOffset(seat, n, 29, 14), new THREE.Vector3(0, 8, 0).add(seats.viewOffset(seat, n, -8, 0)), 1.3, 78);
 }
 $('#btnCenter').onclick = viewBoard;
+// Pantallas chicas: los paneles tapan los bordes y la cámara centra la isla en el hueco libre (y la mano se apoya sobre las acciones)
+let fitQ = 0;
+function fitUI() {
+  cancelAnimationFrame(fitQ);
+  fitQ = requestAnimationFrame(() => {
+    const small = matchMedia('(max-width:720px), (max-height:520px)').matches, vis = sel => { const el = $(sel); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+    const act = vis('#act'); document.documentElement.style.setProperty('--actH', (act ? act.height : 0) + 'px');
+    if (!small || $('#hud').hidden) return W.setInsets(0, 0, 0, 0);
+    const portrait = innerWidth <= 720, top = Math.max(vis('.top')?.bottom ?? 0, portrait ? vis('#players')?.bottom ?? 0 : 0), h = vis('#hand'), a = vis('#act');
+    W.setInsets(top + 6, innerHeight - (portrait ? Math.min(h?.top ?? innerHeight, a?.top ?? innerHeight) : h?.top ?? innerHeight) + 6, portrait ? 0 : (vis('#players')?.right ?? 0) + 6, portrait ? 0 : innerWidth - (a?.left ?? innerWidth) + 6);
+  });
+}
+{ const ro = new ResizeObserver(fitUI); for (const sel of ['.top', '#players', '#hand', '#act', '#hud']) { const el = $(sel); if (el) ro.observe(el); } addEventListener('resize', fitUI); }
 $('#btnPlayers').onclick = viewPlayers;
 addEventListener('keydown', e => {
   if (!state || e.target.tagName === 'INPUT') return;
@@ -592,17 +577,28 @@ function openHelp(id) {
 }
 $('#rulesBody').onclick = e => { const a = e.target.closest('a[href^="#h-"]'); if (!a) return; e.preventDefault(); document.querySelector(a.getAttribute('href'))?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
 
+// ============ bots ============
+// Los bots juegan por el mismo camino que una persona (R.allowed + applyHere) y solo los maneja quien lleva la partida.
+// los bots esperan a que los dados terminen de rodar y a que las cartas lleguen a quien las cobró
+let diceHidden = false, settleUntil = 0;
+let localBots = null; try { localBots = JSON.parse(localStorage.getItem('isla-localbots') || 'null'); } catch { }
+const seatBots = createSeatBots({ net, getLocal: () => localBots });
+function botSubmit(seat, a) { if (!state || state.phase === 'over' || !R.allowed(state, seat, a)) return false; const prev = state, r = applyHere({ ...a, by: seat }); return r instanceof Promise ? r : state !== prev; }
+const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && !introRunning && !diceHidden && Date.now() >= settleUntil && !W.hands.busy() && !D.busy(), delayMs: 1300 });
+setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, cuando se cumple la espera para reemplazar a quien se fue
+
 // ============ guardado ============
 function save() { if (net.mode || !state) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { } }
 function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch { return null; } }
 
 // ============ pantalla de inicio ============
 let setupCount = 4, setupTarget = 10, setupMode = 'local', gameMode = 'normal';
+let setupBots = []; try { setupBots = JSON.parse(localStorage.getItem('isla-bots') || '[]'); } catch { }
 const players0 = PALETTE.map((c, i) => ({ name: ['Ana', 'Beto', 'Caro', 'Dani', 'Eli', 'Fede'][i], color: c }));
 try { const s = JSON.parse(localStorage.getItem('isla-names') || 'null'); if (s) s.forEach((p, i) => players0[i] && (players0[i].name = p.name)); } catch { }
 function renderSetup() {
   $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button data-n="${n}" class="${n === setupCount ? 'on' : ''}">${n}</button>`).join('');
-  $('#plist').innerHTML = players0.slice(0, setupCount).map((p, i) => `<div class="prow"><span class="chip num">${i + 1}</span><input data-name="${i}" maxlength="16" value="${esc(p.name)}"></div>`).join('');
+  $('#plist').innerHTML = players0.slice(0, setupCount).map((p, i) => `<div class="prow"><span class="chip num">${i + 1}</span><input data-name="${i}" maxlength="16" value="${esc(p.name)}">${levelSelect(`data-bot="${i}"`, setupBots[i])}</div>`).join('') + (setupBots.slice(0, setupCount).includes('ultra') ? ultraTimeHTML() : '');
   $('#target').querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === setupTarget));
   $('#gmode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === gameMode));
   const many = (setupMode === 'online' ? net.lobby.length : setupCount) > 4;
@@ -614,16 +610,21 @@ function renderSetup() {
     $('#roomCode').textContent = net.code;
     $('#roomPlayers').innerHTML = net.lobby.map((p, i) => `<div class="rp"><span class="chip num">${i + 1}</span><span class="nm">${esc(p.name)}${i === net.seat ? ' <span class="youtag" style="--pc:#2c73b3">vos</span>' : ''}</span><span class="host">${i === 0 ? 'crea la sala' : ''}</span></div>`).join('');
     $('#roomWait').hidden = net.mode !== 'client';
+    decorateRoom($('#roomPlayers'), net);
   }
   $('#optsBox').hidden = setupMode === 'online' && net.mode === 'client';
   $('#start').hidden = setupMode === 'online' && net.mode !== 'host';
   $('#start').textContent = setupMode === 'online' ? 'Empezar con los de la sala' : 'Empezar partida';
-  const sv = loadSave(); $('#continue').hidden = setupMode !== 'local' || !sv || sv.phase === 'over' || sv.v !== 2;
+  const sv = loadSave(); $('#continue').hidden = setupMode !== 'local' || !sv || sv.phase === 'over' || sv.v !== 3;
 }
 $('#count').onclick = e => { const n = +e.target.dataset.n; if (n) { setupCount = n; renderSetup(); } };
 $('#target').onclick = e => { const v = +e.target.dataset.v; if (v) { setupTarget = v; renderSetup(); } };
 $('#gmode').onclick = e => { const m = e.target.dataset.m; if (m) { gameMode = m; renderSetup(); } };
 $('#plist').oninput = e => { const i = e.target.dataset.name; if (i != null) players0[i].name = e.target.value; };
+$('#plist').onchange = e => {
+  if (e.target.dataset.bot != null) { setupBots[+e.target.dataset.bot] = e.target.value || null; try { localStorage.setItem('isla-bots', JSON.stringify(setupBots)); } catch { } renderSetup(); }
+  bots.onOption(e);
+};
 $('#modeTabs').onclick = e => {
   const m = e.target.dataset.mode; if (!m) return;
   setupMode = m; $('#modeTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
@@ -637,7 +638,8 @@ function gameOpts(players) {
 }
 $('#start').onclick = () => {
   if (setupMode === 'online') return hostStart();
-  const ps = players0.slice(0, setupCount).map((p, i) => ({ name: p.name.trim() || 'Jugador ' + (i + 1) }));
+  const ps = players0.slice(0, setupCount).map((p, i) => ({ name: (p.name.trim() || 'Jugador ' + (i + 1)) + (setupBots[i] ? ' 🤖' : '') }));
+  localBots = Object.fromEntries(setupBots.slice(0, setupCount).map((l, i) => [i, l]).filter(([, l]) => l)); try { localStorage.setItem('isla-localbots', JSON.stringify(localBots)); } catch { }
   try { localStorage.setItem('isla-names', JSON.stringify(players0.map(({ name }) => ({ name })))); } catch { }
   begin(R.newGame(gameOpts(ps)));
 };
@@ -647,7 +649,8 @@ function openSetup() { $('#setup').hidden = false; $('#closeSetup').hidden = !st
 
 let introRunning = false;
 function begin(st) {
-  state = st;
+  try { bots.reset(); } catch { } // partida nueva: los bots olvidan lo pensado (la primera vez, `bots` todavía no existe)
+  state = st; diceHidden = false; settleUntil = 0;
   if (!state.startedAt) state.startedAt = Date.now();
   mode = null; lastHand = null;
   $('#setup').hidden = true; $('#over').hidden = true; $('#hud').hidden = false;
@@ -670,7 +673,7 @@ function begin(st) {
 let introSteps = null, introT = 0;
 function runIntro() {
   introRunning = true; introT = 0;
-  const I = W.introIsland(state.seed ^ 77);
+  const I = W.introIsland(R.visualSeed(state) ^ 77);
   const tCol = I.end + 0.2, tTable = tCol + 1.6, tEnd = tTable + state.players.length * 0.25 + 3.2;
   introSteps = [
     [0.1, () => banner(state.mode === 'beginner' ? 'Armando la isla para principiantes…' : 'Armando la isla: los terrenos, al azar…', 2400)],
@@ -696,98 +699,39 @@ function stepIntro(dt) {
 
 // ============ online ============
 const netMsg = t => ($('#netMsg').textContent = t || '');
-function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from({ length: 5 }, () => A[Math.floor(Math.random() * A.length)]).join(''); }
 function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
-function leaveNet() { try { net.peer?.destroy(); } catch { } Object.assign(net, { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false }); renderSetup(); }
-function broadcast(m) { for (const c of net.conns.values()) if (c.open) c.send(m); }
-function broadcastLobby() {
-  const players = net.lobby.map(({ name, color, online }) => ({ name, color, online }));
-  for (const c of net.conns.values()) if (c.open) c.send({ t: 'lobby', players, seat: net.lobby.findIndex(p => p.id === c.peer), code: net.code });
-  renderSetup(); if (state) renderHUD();
-}
-function createRoom() {
-  if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS).');
-  const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
-  netMsg('Creando sala…');
-  net.mode = 'host'; net.code = genCode(); net.seat = 0;
-  net.lobby = [{ name, color: PALETTE[0], id: 'host', online: true }];
-  const peer = (net.peer = new Peer(PEER_PREFIX + net.code, peerOptions()));
-  peer.on('open', () => { netMsg(''); renderSetup(); });
-  peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); net.mode = null; return createRoom(); } netMsg('Error de conexión: ' + e.type); });
-  peer.on('disconnected', () => setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch { } }, 800));
-  peer.on('connection', conn => {
-    conn.lastSeen = Date.now();
-    conn.on('data', m => { conn.lastSeen = Date.now(); if (m.t !== 'ping') hostOnData(conn, m); });
-    conn.on('close', () => dropConn(conn));
-  });
-}
-function dropConn(conn) {
-  if (net.conns.get(conn.peer) !== conn) return;
-  const i = net.lobby.findIndex(p => p.id === conn.peer);
-  net.conns.delete(conn.peer);
-  if (i < 0) return;
-  if (net.started) net.lobby[i].online = false; else net.lobby.splice(i, 1);
-  broadcastLobby();
-}
-function hostOnData(conn, m) {
-  if (m.t === 'hello') {
-    let p = net.lobby.find(q => q.name === m.name && q.online === false);
-    if (!p && net.started) return conn.send({ t: 'error', msg: 'La partida ya empezó.' });
-    if (!p) {
-      if (net.lobby.length >= 6) return conn.send({ t: 'error', msg: 'La sala está llena (máximo 6).' });
-      let name = String(m.name || 'Jugador').slice(0, 16);
-      while (net.lobby.some(q => q.name === name)) name += '·';
-      p = { name, color: PALETTE.find(c => !net.lobby.some(q => q.color === c)), id: conn.peer, online: true };
-      net.lobby.push(p);
-    } else { p.id = conn.peer; p.online = true; }
-    net.conns.set(conn.peer, conn);
-    broadcastLobby();
-    if (net.started) conn.send({ t: 'state', state, fresh: true });
-  } else if (m.t === 'action') {
-    const seat = net.lobby.findIndex(p => p.id === conn.peer);
-    if (!state || seat < 0 || !R.allowed(state, seat, m.a || {})) return;
-    const act = { ...m.a, by: seat }; delete act.dice; // los dados los tira siempre el anfitrión
-    applyHere(act);
-  }
-}
-function hostStart() {
+const leaveNet = () => net.leave();
+net.onStatus = netMsg;
+net.onLobby = () => { renderSetup(); if (state) renderHUD(); bots?.tick(); };
+$('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
+$('#roomPlayers').onchange = e => { bots.onOption(e); };
+net.getState = () => state;
+// anfitrión: llega una jugada de un jugador. El asiento lo pone la red (no la jugada) y los dados salen solo del rng
+net.onAction = (seat, a) => {
+  if (!state || !R.allowed(state, seat, a || {})) return;
+  const act = { ...a, by: seat }; delete act.dice;
+  applyHere(act);
+};
+// cliente: llega el estado de la partida
+net.onState = ({ state: st, fresh }) => {
+  if (!state || fresh) begin(st);
+  else { const prev = state; state = st; afterState(prev); }
+};
+net.onWatcher = name => toast(`${name} está mirando la partida`, '#c9a227');
+net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#c9a227');
+net.onBecameHost = () => { toast('Ahora llevás vos la partida', '#2e9d58'); sec.becameHost(net.hostSeat); };
+async function hostStart() {
   if (net.lobby.length < 2) return netMsg('Hacen falta al menos 2 jugadores en la sala.');
-  net.started = true; broadcastLobby();
-  begin(R.newGame(gameOpts(net.lobby.map(({ name, color }) => ({ name, color })))));
-  broadcast({ t: 'state', state, fresh: true });
+  net.markStarted();
+  netMsg('Armando la mesa: cada jugador pone su parte del azar…');
+  const full = gameOpts(net.lobby.map(({ name, color }) => ({ name, color }))), { players, ...opts } = full;
+  const st = await sec.hostStart({ opts, players }, rng => R.newGame(full, rng)); // con una sola persona (y bots) usa el azar de siempre
+  netMsg(''); begin(st);
+  net.pushState(state, true);
 }
-function joinRoom() {
-  if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS).');
-  const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
-  const code = $('#joinCode').value.trim().toUpperCase();
-  if (code.length !== 5) return netMsg('El código tiene 5 letras.');
-  netMsg('Conectando…');
-  net.mode = 'client'; net.code = code; net.lobby = [];
-  const peer = (net.peer = new Peer(peerOptions()));
-  peer.on('open', () => {
-    const conn = (net.host = peer.connect(PEER_PREFIX + code, { reliable: true }));
-    conn.on('open', () => conn.send({ t: 'hello', name }));
-    conn.on('data', clientOnData);
-    conn.on('close', () => { if (net.host === conn) toast('Se perdió la conexión con la sala', '#c8372d'); });
-  });
-  peer.on('error', e => { netMsg(e.type === 'peer-unavailable' ? 'No hay ninguna sala con ese código.' : 'Error de conexión: ' + e.type); if (!net.started) leaveNet(); });
-}
-function clientOnData(m) {
-  if (m.t === 'ping') return;
-  if (m.t === 'lobby') { net.lobby = m.players; if (m.seat >= 0) net.seat = m.seat; netMsg(''); renderSetup(); if (state) renderHUD(); }
-  else if (m.t === 'error') { netMsg(m.msg); leaveNet(); }
-  else if (m.t === 'state') {
-    if (!state || m.fresh) { net.started = true; begin(m.state); }
-    else { const prev = state; state = m.state; afterState(prev); }
-  }
-}
-setInterval(() => {
-  if (net.mode === 'host') { broadcast({ t: 'ping' }); for (const c of [...net.conns.values()]) if (Date.now() - (c.lastSeen || 0) > 10000) dropConn(c); }
-  else if (net.mode === 'client' && net.host?.open) { try { net.host.send({ t: 'ping' }); } catch { } }
-}, 2000);
-$('#createRoom').onclick = createRoom;
-$('#joinRoom').onclick = joinRoom;
-$('#joinCode').onkeydown = e => { if (e.key === 'Enter') joinRoom(); };
+$('#createRoom').onclick = () => net.createRoom(myName());
+$('#joinRoom').onclick = () => net.joinRoom(myName(), $('#joinCode').value);
+$('#joinCode').onkeydown = e => { if (e.key === 'Enter') net.joinRoom(myName(), $('#joinCode').value); };
 $('#copyLink').onclick = async () => {
   const url = `${location.origin}${location.pathname}?sala=${net.code}`;
   try { await navigator.clipboard.writeText(url); $('#copyLink').textContent = '¡Copiado!'; setTimeout(() => ($('#copyLink').textContent = 'Copiar link'), 1500); } catch { prompt('Copiá este link:', url); }
@@ -850,4 +794,4 @@ if (new URLSearchParams(location.search).has('debug')) window.isla = {
   // adelantar el tiempo de las animaciones (para probar con la pestaña en segundo plano)
   tick(sec = 1, dt = 1 / 30) { let t = clock.elapsedTime; for (let k = 0; k < sec / dt; k++) { t += dt; hands.update(dt); D.update(dt, t); TB.animate(dt, t); stepIntro(dt); W.animWorld(dt, t, hoverId); } const busy = hands.busy() || D.busy(); if (!busy && state) updateOptions(); },
   get intro() { return introRunning; },
-  R, W, D, TB, get state() { return state; }, set state(s) { state = s; afterState(null, true); }, dispatch, begin };
+  R, W, D, TB, net, sec, get state() { return state; }, set state(s) { state = s; afterState(null, true); }, dispatch, begin };

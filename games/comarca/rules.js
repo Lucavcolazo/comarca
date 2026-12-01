@@ -1,6 +1,8 @@
 // rules.js — lógica pura del juego (sin DOM). Pensada para poder correr también en un servidor
 // cuando agreguemos multijugador online: todo el estado es JSON y avanza solo con applyAction().
 
+import { createRng, defaultRng, draw, randomSeed } from '../../core/rng.js';
+
 export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N, E, S, O
 export const key = (x, y) => x + ',' + y;
 
@@ -278,25 +280,23 @@ export const GOODS = ['vino', 'trigo', 'tela'];
 export const DEFS = {};
 for (const d of [...BASE, ...RIVER, ...Object.values(EXPANSIONS).flat(), ABBEY]) DEFS[d.id] = d;
 
-// ---------- utilidades ----------
-function rand(st) {
-  let t = (st.rng = (st.rng + 0x6D2B79F5) | 0);
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
-function shuffle(st, a) {
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand(st) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-  return a;
-}
+// ---------- azar ----------
+// Las reglas no guardan semilla: el generador entra por parámetro (applyAction(st, a, rng), newGame(opts, rng))
+// y mientras se aplica una jugada queda en RNG (así no hay que pasarlo por cada función que roba o tira).
+// Los mazos no están ordenados: se roba al azar de lo que queda, así no existe un orden secreto que proteger.
+let RNG = null;
+function withRng(rng, fn) { const prev = RNG; RNG = rng; try { return fn(); } finally { RNG = prev; } }
 export function featAt(id, rot, g) { return DEFS[id].segFeat[(g - 3 * rot + 12) % 12]; }
 export function segType(id, rot, g) { return DEFS[id].feats[featAt(id, rot, g)].t; }
 
+// Solo lee: mirar el estado (consultas, interfaz, bots) nunca lo cambia. Los punteros se acomodan al terminar
+// cada jugada (compress), así el estado de una partida es siempre el mismo sin importar quién lo consultó.
 export function find(st, i) {
   const f = st.feats;
-  while (f[i].p !== i) { f[i].p = f[f[i].p].p; i = f[i].p; }
+  while (f[i].p !== i) i = f[i].p;
   return i;
 }
+function compress(st) { for (let i = 0; i < st.feats.length; i++) st.feats[i].p = find(st, i); return st; }
 function union(st, a, b) {
   a = find(st, a); b = find(st, b);
   if (a === b) return a;
@@ -323,6 +323,7 @@ function riverOut(id, rot, inDir) {
 
 // ---------- colocación ----------
 export function canPlace(st, id, x, y, rot) {
+  if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(rot) || rot < 0 || rot > 3) return false; // antes se aceptaba rot 4 y se guardaba tal cual
   if (st.board[key(x, y)]) return false;
   let nbs = 0;
   for (let s = 0; s < 4; s++) {
@@ -417,11 +418,12 @@ function placeRaw(st, id, x, y, rot) {
   }
 }
 
+// El río sale de a una ficha al azar entre las del medio y la última ('RL', el lago) queda para el final.
 function drawNext(st) {
   for (;;) {
     let id;
-    if (st.riverDeck.length) id = st.riverDeck.shift();
-    else if (st.deck.length) id = st.deck.shift();
+    if (st.riverDeck.length) id = st.riverDeck.splice(st.riverDeck.length > 1 ? RNG.int(st.riverDeck.length - 1) : 0, 1)[0];
+    else if (st.deck.length) id = draw(RNG, st.deck);
     else { st.current = null; endGame(st); return; }
     if (legalSpots(st, id).length) { st.current = id; return; }
     st.log.push('Una ficha no encajaba en ningún lado y se descartó.');
@@ -740,11 +742,23 @@ function endGame(st) {
   }
 }
 
+/** Puntajes de cada jugador si la partida terminara ahora (cuenta lo que falta puntuar). Sirve a los bots para evaluar. */
+export function projected(st) {
+  if (st.phase === 'over') return st.players.map(p => p.score);
+  const c = JSON.parse(JSON.stringify(st)); c.log = []; c.events = [];
+  withRng(createRng(1), () => endGame(c));
+  return c.players.map(p => p.score);
+}
+
 // ---------- API ----------
-export function newGame({ players, river = true, farmers = true, abbot = true, big = true, exp = [], size = 'full', timer = 0, seed = (Date.now() & 0x7fffffff) }) {
+/** Partida nueva. `rng` pone el azar (los tests pasan `seed` para tener siempre la misma). */
+export function newGame(opts, rng = createRng(opts.seed ?? randomSeed())) {
+  return withRng(rng, () => compress(newGame0(opts)));
+}
+function newGame0({ players, river = true, farmers = true, abbot = true, big = true, exp = [], size = 'full', timer = 0 }) {
   const traders = exp.includes('traders'), abbey = exp.includes('abbey');
   const st = {
-    v: 2, rng: seed | 0,
+    v: 3,
     players: players.map(p => ({
       name: p.name, color: p.color, score: 0, meeples: 7, big: big ? 1 : 0, abbot: abbot ? 1 : 0,
       builder: traders ? 1 : 0, pig: traders ? 1 : 0, mayor: abbey ? 1 : 0, wagon: abbey ? 1 : 0, barn: abbey ? 1 : 0, abbeyTile: abbey ? 1 : 0, goods: {},
@@ -756,22 +770,23 @@ export function newGame({ players, river = true, farmers = true, abbot = true, b
     king: { pl: -1, size: 0 }, robber: { pl: -1, size: 0 }, dragon: null, dmove: null, fairy: null, wagons: [],
     gold: {}, mage: null, witch: null, ferries: [], msgDeck: [], message: null, fly: null,
   };
-  if (exp.includes('messages')) st.msgDeck = shuffle(st, [1, 2, 3, 4, 5, 6, 7, 8]);
+  if (exp.includes('messages')) st.msgDeck = [1, 2, 3, 4, 5, 6, 7, 8];
   const base = [];
   for (const d of [...BASE, ...exp.flatMap(e => EXPANSIONS[e] || [])]) for (let i = 0; i < d.count; i++) base.push(d.id);
   if (river) {
     const mids = [];
     for (const d of RIVER) if (d.id !== 'RA' && d.id !== 'RL') for (let i = 0; i < d.count; i++) mids.push(d.id);
-    st.riverDeck = [...shuffle(st, mids), 'RL'];
+    st.riverDeck = [...mids, 'RL'];
     placeRaw(st, 'RA', 0, 0, 0);
     st.river = { x: 0, y: 1, dir: 0, lastTurn: 0 };
   } else {
     base.splice(base.indexOf('D'), 1);
     placeRaw(st, 'D', 0, 0, 0);
   }
-  st.deck = shuffle(st, base);
+  st.deck = base;
+  // partida media o corta: se sacan al azar las fichas que se juegan (el resto no entra)
   const LIM = { medium: 50, short: 30 };
-  if (LIM[size]) st.deck = st.deck.slice(0, LIM[size]);
+  if (LIM[size]) { const keep = []; while (keep.length < LIM[size] && st.deck.length) keep.push(draw(RNG, st.deck)); st.deck = keep; }
   drawNext(st);
   st.log.push(river ? 'Empieza la partida. Primero se arma el río.' : 'Empieza la partida.');
   return st;
@@ -790,7 +805,8 @@ function endTurn(st) {
 function continueTurn(st) {
   if (st.msgPending && !st.msgDone) {
     st.msgPending = false; st.msgDone = true;
-    st.message = st.msgDeck.shift(); st.msgDeck.push(st.message);
+    if (!st.msgDeck.length) st.msgDeck = [1, 2, 3, 4, 5, 6, 7, 8]; // se acabaron: vuelven todos al mazo
+    st.message = draw(RNG, st.msgDeck);
     st.phase = 'message'; return;
   }
   if (st.cropPending) { st.cropPending = false; st.phase = 'crop'; return; }
@@ -833,7 +849,10 @@ function dragonStep(st, x, y) {
 
 // Acciones: place · meeple {feat, x, y, kind} · abbot (retirar) · abbeyTile {x,y} · princess {id} · fairy {id}
 //           dragon {x,y} · wagon {x,y,li} o {skip:true} · timeout · undo
-export function applyAction(st, a) {
+export function applyAction(st, a, rng = defaultRng()) {
+  return withRng(rng, () => compress(applyAction0(st, a)));
+}
+function applyAction0(st, a) {
   st = JSON.parse(JSON.stringify(st));
   st.events = [];
   if (st.phase === 'over') return st;
@@ -842,8 +861,8 @@ export function applyAction(st, a) {
     const snap = JSON.stringify({ ...st, undo: null, events: [] });
     if (a.type === 'abbeyTile') {
       if (!abbeySpots(st).some(p => p.x === a.x && p.y === a.y)) return st;
-      // la ficha que había robado vuelve al mazo
-      if (st.current) st.deck.splice(Math.floor(rand(st) * (st.deck.length + 1)), 0, st.current);
+      // la ficha que había robado vuelve al mazo (que no tiene orden)
+      if (st.current) st.deck.push(st.current);
       placeRaw(st, 'AB', a.x, a.y, 0);
       st.players[st.cur].abbeyTile--;
       st.log.push(`${st.players[st.cur].name} pone su abadía.`);
@@ -946,7 +965,7 @@ export function applyAction(st, a) {
   if (a.type === 'fly') {
     if (st.phase !== 'meeple' || !canFly(st)) return st;
     const t = st.board[key(st.last.x, st.last.y)], dir = (DEFS[t.id].flier + 2 * t.rot) % 8;
-    const roll = 1 + Math.floor(rand(st) * 3), [dx, dy] = DIR8[dir];
+    const roll = 1 + RNG.int(3), [dx, dy] = DIR8[dir];
     st.fly = { x: t.x + dx * roll, y: t.y + dy * roll, roll, from: { x: t.x, y: t.y } };
     st.events.push({ at: { x: t.x, y: t.y, li: -1 }, pts: 0, players: [st.cur], label: `Dado: ${roll}` });
     if (!flySpots(st).length) { st.log.push(`${st.players[st.cur].name} vuela ${roll} y no encuentra dónde aterrizar.`); st.fly = null; endTurn(st); return st; }
@@ -981,20 +1000,20 @@ export function applyAction(st, a) {
     const name = st.players[st.cur].name, wasPlace = st.phase === 'place';
     let s2 = st, guard = 0;
     while (s2.phase !== 'over' && guard++ < 40) {
-      if (s2.phase === 'dragon') { const mv = dragonMoves(s2), p = mv[Math.floor(rand(s2) * mv.length)]; s2 = applyAction(s2, { type: 'dragon', x: p.x, y: p.y }); continue; }
-      if (s2.phase === 'wagon') { s2 = applyAction(s2, { type: 'wagon', skip: true }); break; }
-      if (s2.phase === 'ferry') { const [x, y] = ferryPairs(s2)[0]; s2 = applyAction(s2, { type: 'ferry', a: x, b: y }); continue; }
-      if (s2.phase === 'gold') { const p = goldTargets(s2)[0]; s2 = applyAction(s2, { type: 'gold', x: p.x, y: p.y }); continue; }
-      if (s2.phase === 'magic') { const fig = magicTargets(s2, 'mage').length ? 'mage' : 'witch', o = magicTargets(s2, fig)[0]; s2 = applyAction(s2, { type: 'magic', fig, ...o }); continue; }
-      if (s2.phase === 'flier') { const o = flySpots(s2)[0]; s2 = applyAction(s2, { type: 'land', li: o.li }); continue; }
-      if (s2.phase === 'message') { s2 = applyAction(s2, { type: 'message', take: false }); continue; }
-      if (s2.phase === 'crop') { s2 = applyAction(s2, { type: 'crop', mode: 'add' }); continue; }
+      if (s2.phase === 'dragon') { const mv = dragonMoves(s2), p = mv[RNG.int(mv.length)]; s2 = applyAction0(s2, { type: 'dragon', x: p.x, y: p.y }); continue; }
+      if (s2.phase === 'wagon') { s2 = applyAction0(s2, { type: 'wagon', skip: true }); break; }
+      if (s2.phase === 'ferry') { const [x, y] = ferryPairs(s2)[0]; s2 = applyAction0(s2, { type: 'ferry', a: x, b: y }); continue; }
+      if (s2.phase === 'gold') { const p = goldTargets(s2)[0]; s2 = applyAction0(s2, { type: 'gold', x: p.x, y: p.y }); continue; }
+      if (s2.phase === 'magic') { const fig = magicTargets(s2, 'mage').length ? 'mage' : 'witch', o = magicTargets(s2, fig)[0]; s2 = applyAction0(s2, { type: 'magic', fig, ...o }); continue; }
+      if (s2.phase === 'flier') { const o = flySpots(s2)[0]; s2 = applyAction0(s2, { type: 'land', li: o.li }); continue; }
+      if (s2.phase === 'message') { s2 = applyAction0(s2, { type: 'message', take: false }); continue; }
+      if (s2.phase === 'crop') { s2 = applyAction0(s2, { type: 'crop', mode: 'add' }); continue; }
       if (s2.phase === 'place' && s2.current && s2.turn === st.turn) {
-        const L = legalSpots(s2, s2.current), sp = L[Math.floor(rand(s2) * L.length)];
-        s2 = applyAction(s2, { type: 'place', x: sp.x, y: sp.y, rot: sp.rots[Math.floor(rand(s2) * sp.rots.length)] });
+        const L = legalSpots(s2, s2.current), sp = L[RNG.int(L.length)];
+        s2 = applyAction0(s2, { type: 'place', x: sp.x, y: sp.y, rot: sp.rots[RNG.int(sp.rots.length)] });
         continue;
       }
-      if (s2.phase === 'meeple') { s2.log.push(`${name} se quedó sin tiempo${wasPlace ? ': la ficha se colocó sola' : ''}.`); s2 = applyAction(s2, { type: 'meeple', feat: null }); continue; }
+      if (s2.phase === 'meeple') { s2.log.push(`${name} se quedó sin tiempo${wasPlace ? ': la ficha se colocó sola' : ''}.`); s2 = applyAction0(s2, { type: 'meeple', feat: null }); continue; }
       break;
     }
     s2.events.push({ at: null, pts: 0, players: [st.cur], label: 'Sin tiempo', timeout: true });
@@ -1183,4 +1202,59 @@ function resolveCrop(st, mode) {
   const who = { road: 'ladrones', field: 'granjeros', city: 'caballeros' }[type];
   st.log.push(`Círculo en el trigo (${who}, ${mode === 'add' ? 'agregar' : 'sacar'}): ${done.join(', ') || 'nadie tenía'}.`);
   st.events.push({ at: null, pts: 0, players: [st.cur], label: `Círculo: ${mode === 'add' ? 'agregar' : 'sacar'} ${who}` });
+}
+
+// ═══════════════════════ jugadas legales y vista por jugador ═══════════════════════
+/**
+ * Todas las jugadas que `seat` puede hacer ahora (vacío si no le toca). Cada una la acepta applyAction
+ * y cualquier otra con la misma forma es rechazada: es la lista exacta, sin recortes.
+ */
+export function legalActions(st, seat = actor(st)) {
+  if (st.phase === 'over' || seat !== actor(st)) return [];
+  const out = [], P = st.players[st.cur];
+  switch (st.phase) {
+    case 'place':
+      if (st.current) for (const s of legalSpots(st, st.current)) for (const rot of s.rots) out.push({ type: 'place', x: s.x, y: s.y, rot });
+      for (const p of abbeySpots(st)) out.push({ type: 'abbeyTile', x: p.x, y: p.y });
+      break;
+    case 'meeple':
+      out.push({ type: 'meeple', feat: null }); // no poner ninguna figura
+      for (const kind of KINDS) for (const o of meepleOptions(st, kind)) out.push({ type: 'meeple', feat: o.li, x: o.x, y: o.y, kind });
+      if (myAbbot(st)) out.push({ type: 'abbot' });
+      for (const m of princessTargets(st)) out.push({ type: 'princess', id: m.id });
+      for (const m of fairyTargets(st)) out.push({ type: 'fairy', id: m.id });
+      if (canFly(st)) out.push({ type: 'fly' });
+      if (st.bagTile && (P.robber > 0 || P.robTarget >= 0)) st.players.forEach((_, t) => { if (t !== st.cur) out.push({ type: 'robber', target: t }); });
+      if (st.undo) out.push({ type: 'undo' });
+      break;
+    case 'dragon': for (const p of dragonMoves(st)) out.push({ type: 'dragon', x: p.x, y: p.y }); break;
+    case 'wagon':
+      for (const o of wagonTargets(st)) out.push({ type: 'wagon', x: o.x, y: o.y, li: o.li });
+      out.push({ type: 'wagon', skip: true });
+      break;
+    case 'ferry': for (const [a, b] of ferryPairs(st)) out.push({ type: 'ferry', a, b }); break;
+    case 'gold': for (const p of goldTargets(st)) out.push({ type: 'gold', x: p.x, y: p.y }); break;
+    case 'magic': for (const fig of ['mage', 'witch']) for (const o of magicTargets(st, fig)) out.push({ type: 'magic', fig, x: o.x, y: o.y, li: o.li }); break;
+    case 'flier': for (const o of flySpots(st)) out.push({ type: 'land', li: o.li }); break;
+    case 'message': out.push({ type: 'message', take: true }, { type: 'message', take: false }); break;
+    case 'crop': out.push({ type: 'crop', mode: 'add' }, { type: 'crop', mode: 'remove' }); break;
+  }
+  return out;
+}
+
+const countBy = a => { const o = {}; for (const id of [...a].sort()) o[id] = (o[id] || 0) + 1; return o; }; // claves ordenadas: no filtra el orden del mazo
+/**
+ * Lo que `seat` puede ver de la partida. En Comarca no hay cartas ocultas: las figuras, el tablero y la ficha que
+ * se está jugando son públicos. Lo único que no se ve es el orden de lo que falta robar, y como los mazos no tienen
+ * orden, la vista trae cuántas quedan de cada ficha (`bag`, `riverBag`) y no los mazos. Nunca trae semilla ni
+ * el estado para deshacer (que tiene el mazo adentro).
+ */
+export function view(st, seat) {
+  const v = JSON.parse(JSON.stringify(st));
+  v.bag = countBy(st.deck); v.riverBag = countBy(st.riverDeck); v.msgLeft = st.msgDeck.length;
+  v.left = remaining(st);
+  v.canUndo = !!st.undo;
+  delete v.deck; delete v.riverDeck; delete v.msgDeck; delete v.undo; delete v.rng;
+  v.seat = seat;
+  return v;
 }

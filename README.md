@@ -14,6 +14,12 @@ python3 serve.py
 
 Y abrir http://localhost:8123
 
+## En el celular y como app
+
+Los dos juegos se adaptan al celular: en vertical los jugadores quedan en una tira arriba, la mano y las acciones (o la ficha) en un panel abajo y la cámara encuadra el tablero en el hueco que queda libre; en horizontal los paneles se corren a los costados. Respetan el notch y la barra de gestos, y con el dedo no hay "pasar por arriba": en La Isla el primer toque marca el lugar y el segundo, en el mismo lugar, lo confirma (Comarca ya pedía confirmación). El bot ultra que piensa en los turnos ajenos viene apagado en celulares para cuidar la batería.
+
+Se puede **instalar como app** (`manifest.webmanifest`, `sw.js`, `core/pwa.js`): en Chrome/Edge/Android aparece **📲 Instalar como app** en la pantalla de inicio; en iPhone, Compartir → *Añadir a pantalla de inicio*. Una vez abierto el juego con conexión, las partidas en la misma compu (con o sin bots) siguen andando sin conexión; la música y el online sí la necesitan. Los archivos del sitio se piden primero a la red (siempre llega la última versión) y, si no hay, se usa lo guardado.
+
 ## Jugar online con amigos
 
 1. Alguien abre el juego, elige **Online con amigos**, pone su nombre y toca **Crear sala**.
@@ -21,7 +27,7 @@ Y abrir http://localhost:8123
 3. Los demás ponen su nombre y el código, y tocan **Unirse**.
 4. Quien creó la sala elige las opciones y toca **Empezar partida**.
 
-La conexión es directa entre navegadores (WebRTC con [PeerJS](https://peerjs.com)). El navegador de quien crea la sala es el que manda: valida las jugadas y reparte el estado. PeerJS usa su servidor público solo para que los navegadores se encuentren.
+La conexión es directa entre navegadores (WebRTC con [PeerJS](https://peerjs.com)). El navegador de quien crea la sala es el que manda: valida las jugadas y reparte el estado. PeerJS usa su servidor público solo para que los navegadores se encuentren. Con 2 o más personas, **los dados y los mazos no los sortea el anfitrión**: salen de lo que revela cada jugador (ver *Azar compartido* más abajo).
 
 El juego está publicado con GitHub Pages en https://lucavcolazo.github.io/comarca/ y se actualiza solo con cada push a `main`. Con `localhost` el online solo funciona en tu propia máquina.
 
@@ -75,23 +81,63 @@ Cada hexágono es una ficha con borde claro y relieve propio, con el paisaje hec
 npm test
 ```
 
-Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total). `tests/isla.test.js` prueba La Isla: tableros, orden por dados con desempate, modo principiante, fundación, producción, el 7 y el bandido, costos, ruta más larga, cartas de desarrollo, comercio y trueque con contraoferta, el turno en pareja de la ampliación y partidas al azar de 2 a 6 jugadores que tienen que terminar sin que se pierda ninguna carta.
+Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total). `tests/contract.test.js` corre la misma suite sobre todo juego registrado, `tests/storage.test.js` las estadísticas, `tests/ai.test.js` la IA, `tests/crypto.test.js` la criptografía y `tests/base.test.js` el azar y el registro. `tests/isla.test.js` prueba La Isla: tableros, orden por dados con desempate, modo principiante, fundación, producción, el 7 y el bandido, costos, ruta más larga, cartas de desarrollo, comercio y trueque con contraoferta, el turno en pareja de la ampliación y partidas al azar de 2 a 6 jugadores que tienen que terminar sin que se pierda ninguna carta.
 
 Para probar el online sin jugar una partida entera, con `?debug` en el link el anfitrión puede cargar un estado desde la consola: `comarca.load(estado)`.
 
 ## Archivos
 
-- `rules.js`: reglas puras (fichas, río, expansiones, puntuación con desglose). Todo el estado es JSON y cambia solo con `applyAction`.
-- `tests/rules.test.js`: tests del motor de reglas.
-- `main.js`: render 3D, interfaz, tablero vivo y modo online.
-- `index.html`: interfaz y estilos.
-- `isla-rules.js`: reglas puras de La Isla (mismo estilo: estado JSON y `applyAction`).
-- `isla-world.js`: la isla en 3D (hexágonos, paisaje, puertos, piezas y bandido) sobre la sala de `hall.js`.
-- `isla-dice.js`: el vaso y los dados con física.
-- `isla-table.js`: la mesa (pilas de recursos, mazo, premios, cartas de costos) y las cartas que vuelan.
-- `isla-help.js`: la ayuda ilustrada.
-- `assets/isla/`: texturas CC0 de la isla.
-- `isla.js` e `isla.html`: partida, interfaz y modo online de La Isla.
+- `core/`: lo que comparten todos los juegos, sin saber de ninguno: `rng.js` (el azar entra por parámetro), `hash.js` (SHA-256 y hash de estados), `replay.js` (registro de la partida y reproducción exacta), `session.js` (toda jugada pasa por acá), `net.js` (sala online, anfitrión, migración, espectadores, bots en la sala), `audio.js`, `pwa.js` (instalar como app), `hall.js` (la sala medieval en 3D), `picker.js`, `app.js` + `play.html` (pantalla genérica para cualquier juego), `storage.js` y `statsui.js` (estadísticas), `ai/` (bots) y `crypto/` (azar y cartas sin confiar en el anfitrión).
+- `games/<juego>/`: `rules.js` (reglas puras: el estado es JSON y cambia solo con `applyAction`), `index.js` (el contrato de juego), `bots.js` (lo que la IA sabe del juego) y `main.js` (3D e interfaz). Hay tres: `comarca`, `isla` y `tictactoe` (83 líneas, la prueba de que un juego nuevo no toca `core/`).
+- `games/index.js` es el registro de juegos y `games/catalog.js` los datos livianos del selector de las pantallas de inicio.
+- `index.html`, `isla.html`, `play.html`: las pantallas; `manifest.webmanifest` y `sw.js`: la app instalable. `scripts/arena.js`: la arena de bots. `tests/`: los tests.
+
+## Un juego nuevo
+
+Se crea `games/<id>/` con `rules.js`, `index.js` (newGame, legalActions, applyAction, actors, canAct, isOver, view, result, scene), se suma a `games/index.js` y a `games/catalog.js`, y `tests/contract.test.js` le corre automáticamente la misma suite que a los demás. Para que juegue la IA se le agrega `bots.js` (`determinize`, `evaluate`, `policy`).
+
+## Estadísticas
+
+Sin cuentas: el nombre es la identidad (sin importar mayúsculas, tildes ni espacios). Al terminar, cada compu guarda en su navegador (IndexedDB `comarca-stats`) la partida con su resultado; el id sale del contenido de la partida, así la misma partida nunca cuenta dos veces. Botón **📊 Estadísticas**: perfil por juego, récord contra cada nivel de IA, ranking (5 partidas o más), historial y exportar/importar un archivo para llevarlas a otra compu.
+
+## IA
+
+Tres niveles, que deciden solo con lo que el asiento ve (`view`), sin trampas (hay un test que lo comprueba): **fácil** (casi azar: 3 de cada 10 jugadas son un error), **medio** (la mejor jugada de un paso con una función de evaluación) y **ultra** (búsqueda Monte Carlo con información oculta en un Web Worker; hasta 5–10 s por jugada, configurable, y menos cuando hay pocas opciones). En el modo local se elige un bot por asiento; online, el anfitrión usa **+ Agregar bot** en la sala. Un bot medio reemplaza a quien lleva 20 s desconectado.
+
+`npm run arena -- --game isla --games 20` enfrenta niveles contra niveles. Resultados medidos (partidas de prueba, pocas, con margen de error de ±10 puntos):
+
+| prueba | meta | Comarca | La Isla |
+|---|---|---|---|
+| medio vs fácil (2 jugadores) | ≥ 75 % | 100 % | 80 % |
+| medio vs fácil (2 contra 2) | ≥ 75 % | 95 % | 80 % |
+| ultra vs medio (2 jugadores) | ≥ 80 % | ~46–63 % (no llega) | 92 % |
+| 1 ultra vs 3 medio | ≥ 45 % | 69 % | 90 % |
+
+**El ultra piensa mientras juegan los demás.** En el turno ajeno el bot ultra sigue buscando en su Web Worker; cuando alguien juega, se queda con la rama de esa jugada (con menos peso, porque ahora sabe más) y, al tocarle, solo piensa lo que falta del tiempo. Cuánto se conserva lo define cada juego (`reuse` en su `bots.js`): en La Isla casi todo es público y se conserva bastante (0,6); en Comarca, entre una jugada y la otra sale una ficha al azar que cambia lo que se puede hacer, así que se conserva poco (0,1) y ahí casi no ayuda. Se puede apagar en el panel de bots ("El bot ultra piensa en el turno de los demás"). **No se midió en la arena cuánto mejora el nivel**: lo que hay son tests de que el árbol se reutiliza y de que el conductor lo avanza con cada jugada.
+
+El ultra de Comarca no alcanza la meta de 80 % contra el medio: en ese juego la mirada de un paso del medio ya es muy buena y la búsqueda con pocas simulaciones la mejora solo un poco. Las simulaciones del ultra de las pruebas están limitadas en cantidad; con los 5–10 s reales piensa más.
+
+## Azar compartido, respaldo de Shamir y auditoría (`core/crypto/`)
+
+**En las salas online con 2 o más personas** (Comarca y La Isla), `core/crypto/room.js` cambia de dónde sale el azar:
+
+- **Los dados y los mazos salen de las revelaciones de todos.** Cada jugador arma una cadena de hashes y publica el ancla; para cada jugada que pide azar el anfitrión pide la revelación siguiente de cada uno y de ahí sale una semilla (una sola tirada por jugada, aunque la jugada necesite muchos números, como armar el mazo). Cada compu verifica la tirada que se gasta; si el anfitrión puso otro número, se ve en el momento. Un cliente solo revela la tirada que sigue a la última que el anfitrión contó: no se pueden pedir por adelantado los dados que vienen.
+- **Respaldo de Shamir.** Al empezar, cada jugador reparte su secreto en partes y le da una (cifrada, ECDH + AES-GCM) a cada uno de los demás; hacen falta las de todos los demás para recuperarlo. Si alguien se va o recarga la página, los que quedan juntan las partes, la cadena se reconstruye y se comprueba contra el ancla que había publicado, y la mesa sigue. Un cliente solo entrega su parte si la sala ya marca desconectado a ese jugador.
+- **Auditoría al terminar.** Todos vuelven a correr la partida desde el registro y comprueban tiradas, jugadas y resultado final. Una insignia (🔒 Azar compartido, con la huella de las claves de la mesa) y los avisos lo cuentan; si algo no cierra, dice qué tirada.
+- **Si el anfitrión se va**, quien toma la sala sigue con el espejo que ya tenía y recupera por Shamir la cadena del que se fue.
+
+Límites que hay que decir en voz alta:
+
+- **El anfitrión sigue corriendo las reglas, así que ve el estado completo** (las cartas de mano de los demás). Esconderle eso exige meter el mazo cifrado de `sra.js` *dentro* de las reglas: no está hecho. Lo que se logró es que no pueda manipular el azar sin que se note.
+- **Con 2 personas no hay respaldo** (cada una vería las tiradas futuras de la otra): si una se va, la otra sigue y la partida queda "verificada hasta ahí".
+- **Un anfitrión malicioso puede declarar desconectado a alguien** y, si todos los demás le dan su parte, recuperar la cadena de esa persona. No le alcanza para predecir las tiradas mientras haya al menos otro jugador honesto cuya cadena no se recupere.
+- El último en revelar puede negarse a hacerlo (abandono): se resuelve con Shamir, no es una trampa que se pueda ocultar.
+- Los bots no tienen cadena: solo cuentan las personas. Quien tiene la huella distinta o ve "⚠ Azar sospechoso" debería salir de la sala.
+- Probado con la clase `Net` real y conexiones falsas (`tests/room.test.js`): 3 personas juegan una partida entera y las tres auditan; una se va a mitad de partida y se recupera; con 2 personas se degrada y se avisa; un dado cambiado en el camino o en el registro se detecta. **No se probó todavía con dos navegadores reales por PeerJS.**
+
+Las piezas sueltas siguen disponibles: compromisos y manos comprometidas para el robo del bandido (`commit.js`), mazo de cartas ocultas con cifrado conmutativo SRA sobre BigInt (`sra.js`), `shamir.js` (reparto sobre el primo 2^521 − 1) y `audit.js`. `Net.pushViews` manda a cada asiento solo su `view`.
+
+No hecho: las partidas asíncronas (necesitan un servidor) y el mazo SRA dentro de las reglas.
 
 ## Opciones
 

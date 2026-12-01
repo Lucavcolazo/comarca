@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as R from '../isla-rules.js';
+import * as R from '../games/isla/rules.js';
+import { dice as rollsOf } from '../core/rng.js';
 
 const P = n => Array.from({ length: n }, (_, i) => ({ name: 'J' + i, color: '#' + i + '00' }));
 
@@ -39,7 +40,7 @@ function doSetup(st, picks) {
   return st;
 }
 // orden fijo 0,1,2,…: cada uno saca menos que el anterior
-function skipOrder(st) { while (st.phase === 'order') st = R.applyAction(st, { type: 'roll', dice: [6, 6 - st.cur] }); return st; }
+function skipOrder(st) { while (st.phase === 'order') st = R.applyAction(st, { type: 'roll' }, rollsOf(...[6, 6 - st.cur])); return st; }
 function autoSetup(st) {
   st = skipOrder(st);
   while (st.phase === 'setup') {
@@ -87,7 +88,7 @@ test('tirar los dados reparte recursos; ciudad cobra 2', () => {
   st.buildings[v].city = true;
   const r = R.TERRAIN[st.hexes[h].t].res, before = st.players[0].res[r];
   const n = st.hexes[h].n, d = n <= 7 ? [1, n - 1] : [6, n - 6];
-  st = R.applyAction(st, { type: 'roll', dice: d });
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...d));
   assert.equal(st.phase, 'main');
   assert.ok(st.players[0].res[r] - before >= 2);
 });
@@ -96,7 +97,7 @@ test('con 7: descartan la mitad, se mueve el bandido y se roba', () => {
   let st = autoSetup(R.newGame({ players: P(3), seed: 13 }));
   for (const r of R.RES) st.players[1].res[r] = 2; // 10 cartas
   st.players[2].res = { madera: 1, ladrillo: 1, lana: 1, trigo: 1, piedra: 1 };
-  st = R.applyAction(st, { type: 'roll', dice: [3, 4] });
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[3, 4]));
   assert.equal(st.phase, 'discard'); assert.deepEqual(R.actors(st), [1]);
   assert.equal(R.allowed(st, 0, { type: 'discard' }), false);
   const bad = R.applyAction(st, { type: 'discard', by: 1, res: { madera: 2 } });
@@ -117,7 +118,7 @@ test('con 7: descartan la mitad, se mueve el bandido y se roba', () => {
 
 test('construir cuesta lo que tiene que costar y respeta las piezas', () => {
   let st = autoSetup(R.newGame({ players: P(2), seed: 17 }));
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] });
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3]));
   st.phase = 'main';
   const e = R.roadSpots(st)[0];
   assert.equal(R.applyAction(st, { type: 'build', what: 'road', e }), st, 'sin recursos no se puede');
@@ -150,7 +151,7 @@ test('camino más largo: 5 tramos dan +2 y un pueblo ajeno lo corta', () => {
 
 test('cartas de desarrollo: no se juegan el mismo turno; caballeros dan el ejército', () => {
   let st = autoSetup(R.newGame({ players: P(2), seed: 23 }));
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] }); st.phase = 'main';
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3])); st.phase = 'main';
   st.players[0].res = { madera: 0, ladrillo: 0, lana: 5, trigo: 5, piedra: 5 };
   st.devDeck = ['knight', 'knight', 'knight', 'monopoly'];
   st = R.applyAction(st, { type: 'buyDev' });
@@ -159,7 +160,7 @@ test('cartas de desarrollo: no se juegan el mismo turno; caballeros dan el ejér
   // pasar turnos
   for (let t = 0; t < 2; t++) {
     st = R.applyAction(st, { type: 'end' });
-    st = R.applyAction(st, { type: 'roll', dice: [2, 3] }); st.phase = 'main';
+    st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3])); st.phase = 'main';
   }
   st.players[0].dev = [{ k: 'knight', t: 1 }, { k: 'knight', t: 1 }, { k: 'knight', t: 1 }];
   for (let i = 0; i < 3; i++) {
@@ -174,7 +175,7 @@ test('cartas de desarrollo: no se juegan el mismo turno; caballeros dan el ejér
 
 test('monopolio y buena cosecha', () => {
   let st = autoSetup(R.newGame({ players: P(3), seed: 29 }));
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] }); st.phase = 'main'; st.turn = 5;
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3])); st.phase = 'main'; st.turn = 5;
   st.players[0].dev = [{ k: 'monopoly', t: 1 }, { k: 'plenty', t: 1 }];
   st.players[1].res.trigo = 3; st.players[2].res.trigo = 2; const mine = st.players[0].res.trigo;
   st = R.applyAction(st, { type: 'playDev', k: 'monopoly', r: 'trigo' });
@@ -184,7 +185,7 @@ test('monopolio y buena cosecha', () => {
 
 test('comercio con el banco 4:1 y puerto 3:1; oferta entre jugadores', () => {
   let st = autoSetup(R.newGame({ players: P(2), seed: 31 }));
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] }); st.phase = 'main';
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3])); st.phase = 'main';
   st.players[0].res = { madera: 4, ladrillo: 0, lana: 0, trigo: 0, piedra: 0 };
   st.harbors = [];
   st = R.applyAction(st, { type: 'bank', give: 'madera', get: 'piedra' });
@@ -244,10 +245,10 @@ test('partidas al azar terminan sin romper nada', () => {
 test('quién empieza: dos dados cada uno, orden de mayor a menor, los empatados vuelven a tirar', () => {
   let st = R.newGame({ players: P(4), seed: 41, randomColors: false });
   assert.equal(st.phase, 'order');
-  for (const d of [[1, 2], [4, 5], [4, 5], [1, 1]]) st = R.applyAction(st, { type: 'roll', dice: d });
+  for (const d of [[1, 2], [4, 5], [4, 5], [1, 1]]) st = R.applyAction(st, { type: 'roll' }, rollsOf(...d));
   assert.equal(st.phase, 'order'); assert.equal(st.cur, 1, 'desempatan 1 y 2');
-  st = R.applyAction(st, { type: 'roll', dice: [2, 2] });
-  st = R.applyAction(st, { type: 'roll', dice: [6, 6] });
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 2]));
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[6, 6]));
   assert.equal(st.phase, 'setup'); assert.deepEqual(st.turnOrder, [2, 1, 0, 3]);
   const order = [];
   while (st.phase === 'setup') {
@@ -257,7 +258,7 @@ test('quién empieza: dos dados cada uno, orden de mayor a menor, los empatados 
   }
   assert.deepEqual(order, [2, 1, 0, 3, 3, 0, 1, 2]);
   assert.equal(st.cur, 2);
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] });
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3]));
   st = R.applyAction(st, { type: 'end' });
   assert.equal(st.cur, 1, 'se sigue en el orden de los dados');
 });
@@ -275,7 +276,7 @@ test('modo principiante: mapa fijo, cada uno elige dónde fundar y hay esquinas 
 
 test('trueque: contraoferta, y cualquiera de los dos puede rechazar', () => {
   let st = autoSetup(R.newGame({ players: P(3), seed: 51 }));
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] }); st.phase = 'main';
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3])); st.phase = 'main';
   st.players[0].res = { madera: 3, ladrillo: 0, lana: 0, trigo: 0, piedra: 0 };
   st.players[2].res = { madera: 0, ladrillo: 2, lana: 0, trigo: 1, piedra: 0 };
   st = R.applyAction(st, { type: 'offer', to: 2, give: { madera: 1 }, get: { ladrillo: 1 } });
@@ -293,7 +294,7 @@ test('trueque: contraoferta, y cualquiera de los dos puede rechazar', () => {
 test('ampliación 5-6: turno en pareja (el tercero después juega sin tirar ni comerciar con jugadores)', () => {
   let st = autoSetup(R.newGame({ players: P(5), seed: 61 }));
   assert.equal(st.paired, true);
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] }); st.phase = 'main';
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3])); st.phase = 'main';
   st = R.applyAction(st, { type: 'end' });
   assert.equal(st.phase, 'paired'); assert.equal(st.cur, 3);
   st.players[3].res = { madera: 5, ladrillo: 1, lana: 0, trigo: 0, piedra: 0 }; st.harbors = [];
@@ -309,7 +310,7 @@ test('ampliación 5-6: turno en pareja (el tercero después juega sin tirar ni c
 
 test('trato: los demás saben que empezó y si hubo acuerdo, pero no qué se cambió', () => {
   let st = autoSetup(R.newGame({ players: P(3), seed: 71 }));
-  st = R.applyAction(st, { type: 'roll', dice: [2, 3] }); st.phase = 'main';
+  st = R.applyAction(st, { type: 'roll' }, rollsOf(...[2, 3])); st.phase = 'main';
   st.players[0].res.lana = 2; st.players[1].res.trigo = 2;
   st = R.applyAction(st, { type: 'offer', to: 1, give: { lana: 1 }, get: { trigo: 1 } });
   st = R.applyAction(st, { type: 'counter', by: 1, give: { lana: 2 }, get: { trigo: 1 } });

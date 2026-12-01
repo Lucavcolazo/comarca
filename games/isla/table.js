@@ -1,10 +1,10 @@
-// isla-table.js — lo que hay en la mesa alrededor de la isla: las 5 pilas de recursos (la reserva, que se
+// games/isla/table.js — lo que hay en la mesa alrededor de la isla: las 5 pilas de recursos (la reserva, que se
 // achica y crece de verdad), el mazo de cartas de desarrollo boca abajo, las cartas de Ejército más grande y
 // Ruta comercial más larga, y la carta de costos frente a cada jugador. Las cartas vuelan entre la mesa y los
 // jugadores cuando se cobra, se paga, se comercia o se roba.
-import * as W from './isla-world.js?v=2';
-import * as R from './isla-rules.js?v=2';
-import { TABLE_R } from './hall.js?v=9';
+import * as W from './world.js?v=4';
+import * as R from './rules.js?v=3';
+import { TABLE_R } from '../../core/hall.js?v=10';
 const { THREE, scene, seats } = W;
 
 const CW = 1.75, CH = 2.5, CT = 0.016; // carta: ancho, largo, grosor
