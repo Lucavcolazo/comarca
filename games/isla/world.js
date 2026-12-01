@@ -528,8 +528,9 @@ export function buildIsland(st) {
   return true;
 }
 export const hexWorld = (st, h) => { const p = R.topo(st.layout).hexes[h]; return new THREE.Vector3(p.x, H + 0.006, p.z); };
-export const vertWorld = (st, v) => { const p = R.topo(st.layout).verts[v]; return new THREE.Vector3(p.x, H, p.z); };
-export function edgeWorld(st, e) { const T = R.topo(st.layout), E = T.edges[e], A = T.verts[E.a], B = T.verts[E.b]; return { pos: new THREE.Vector3((A.x + B.x) / 2, H, (A.z + B.z) / 2), ang: Math.atan2(B.x - A.x, B.z - A.z) }; }
+// las piezas se apoyan un poco hundidas en el borde de la ficha: así no se ven flotando
+export const vertWorld = (st, v) => { const p = R.topo(st.layout).verts[v]; return new THREE.Vector3(p.x, H - 0.022, p.z); };
+export function edgeWorld(st, e) { const T = R.topo(st.layout), E = T.edges[e], A = T.verts[E.a], B = T.verts[E.b]; return { pos: new THREE.Vector3((A.x + B.x) / 2, H - 0.018, (A.z + B.z) / 2), ang: Math.atan2(B.x - A.x, B.z - A.z) }; }
 
 // ============ piezas de los jugadores ============
 const darker = (c, k = 0.62) => '#' + new THREE.Color(c).multiplyScalar(k).getHexString();
@@ -568,13 +569,13 @@ export function cityObj(color) {
   g.userData.size = [0.42 * 1.45, 0.42 * 1.45, 0.4 * 1.45];
   return shadowy(g);
 }
-const roadGeo = new RoundedBoxGeometry(0.13, 0.085, 0.66, 3, 0.02); roadGeo.translate(0, 0.0425, 0);
+const roadGeo = new RoundedBoxGeometry(0.13, 0.06, 0.66, 3, 0.02); roadGeo.translate(0, 0.03, 0);
 // pieza "fantasma" que brilla: el color del jugador aclarado, sin sombras, siempre visible
 function ghostMat(color) { return new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.35).multiplyScalar(1.4), transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }); }
 export function roadObj(color, ghost = false) {
   const m = new THREE.Mesh(roadGeo, ghost ? ghostMat(color) : new THREE.MeshStandardMaterial({ color, roughness: 0.5 }));
   if (!ghost) { m.castShadow = true; m.receiveShadow = true; }
-  m.userData.size = [0.13, 0.085, 0.66];
+  m.userData.size = [0.13, 0.06, 0.66];
   return m;
 }
 // bandido: figura oscura torneada

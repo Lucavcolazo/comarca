@@ -55,8 +55,8 @@ export function createSeatBots({ net, getLocal, graceMs = 20000, replaceLevel = 
 }
 
 /** Conecta el conductor de bots a un juego con su estado y su "aplicar jugada". Devuelve { tick }; tick se llama tras cada cambio. */
-export function startBots({ loadGame, getState, levelOf, submit, active }) {
+export function startBots({ loadGame, getState, levelOf, submit, active, delayMs = 1200 }) {
   let drv = null;
-  loadGame().then(game => { drv = createBotDriver({ game, getState, levelOf, submit, active, maxMs: loadUltraMs() }); drv.tick(); });
+  loadGame().then(game => { drv = createBotDriver({ game, getState, levelOf, submit, active, maxMs: loadUltraMs(), delayMs }); drv.tick(); });
   return { tick: () => drv?.tick(), setMaxMs: ms => { saveUltraMs(ms); drv?.setMaxMs(ms); }, stop: () => drv?.stop() };
 }

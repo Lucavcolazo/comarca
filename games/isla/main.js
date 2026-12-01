@@ -31,13 +31,16 @@ let tradeTab = 'bank', bankGive = null, bankGet = null, offerGive = {}, offerGet
 const net = new Net({ prefix: 'isla-sala-', palette: PALETTE, forceRelay: new URLSearchParams(location.search).has('relay') });
 
 // ¿De quién es la mano que se ve? Online: la tuya. En la misma compu: la de quien tiene que jugar.
+// En la misma compu con bots: lo que se ve (mano, botones) es de una persona, nunca de un bot. Si juega un bot se ve la mano de la persona.
 function viewer() {
   if (!state) return -1;
   if (net.mode) return net.seat;
-  return R.actors(state)[0] ?? state.cur;
+  const human = R.actors(state).find(i => !localBots?.[i]);
+  if (human != null) return human;
+  return state.players.findIndex((_, i) => !localBots?.[i]);
 }
 const cameraSeat = () => (net.mode ? Math.max(0, net.seat) : 0);
-const canAct = () => !!state && state.phase !== 'over' && (!net.mode || R.actors(state).includes(net.seat));
+const canAct = () => !!state && state.phase !== 'over' && (net.mode ? R.actors(state).includes(net.seat) : R.actors(state).some(i => !localBots?.[i]));
 
 // ============ sonido: core/audio.js (el mismo motor y panel que Comarca) ============
 const A = createAudio({ key: 'comarca-sonido' });
@@ -135,11 +138,14 @@ function afterState(prev, fresh = false) {
   TB.update(state);
   setTimeout(() => bots?.tick(), 0);
   if (rolled) {
+    diceHidden = true; settleUntil = Infinity; // el total no se adelanta: aparece cuando los dados se quedan quietos
+    setTimeout(() => { if (diceHidden) { diceHidden = false; settleUntil = 0; renderHUD(true); } }, 15000); // por si la animación se corta
     const prods = state.events.filter(e => e.kind === 'prod'), snap = state;
     D.playThrow(state, rolled.dice, rolled.throw || D.autoThrow(rolled.pl, state.players.length), rolled.pl, state.players.length, () => {
+      diceHidden = false; settleUntil = Date.now() + (prods.length ? 3200 : 1400); setTimeout(() => bots?.tick(), settleUntil - Date.now() + 100);
       if (rolled.order) { toast(`${snap.players[rolled.pl].name} sacó ${rolled.dice[0] + rolled.dice[1]}`, snap.players[rolled.pl].color); renderHUD(true); return; }
       const s = rolled.dice[0] + rolled.dice[1];
-      if (s !== 7) W.flashTokens(snap, s); else { toast('¡Siete! Sale el bandido', '#c8372d'); sfx.bad(); }
+      if (s !== 7) { W.flashTokens(snap, s); toast(`🎲 Salió ${s}`, snap.players[rolled.pl].color); } else { toast('¡Siete! Sale el bandido', '#c8372d'); sfx.bad(); }
       // las cartas salen de las pilas de la reserva y vuelan hacia quien las cobró
       prods.forEach((p, k) => { TB.fly(snap, 'bank:' + p.r, 'seat:' + p.pl, TB.resFace(p.r), p.k, 0.2 + k * 0.15); popAt(W.toWorld(W.vertWorld(snap, p.v).add(new THREE.Vector3(0, 0.45, 0))), `+${p.k} ${EM[p.r]}`, snap.players[p.pl].color); });
       if (prods.length) setTimeout(() => sfx.coin(), 400);
@@ -223,7 +229,7 @@ function renderHUD(withHand = true) {
   const P = state.players[state.cur];
   $('#phase').style.setProperty('--pc', P.color);
   $('#phase').innerHTML = state.phase === 'over' ? `🏆 <b>${esc(state.players[state.winner].name)}</b> ganó` : state.phase === 'discard' ? 'Salió 7: ' + R.actors(state).map(i => `<b style="color:${state.players[i].color}">${esc(state.players[i].name)}</b>`).join(', ') + ' descarta' : `<b>${esc(P.name)}</b> ${PHASE_TXT[state.phase](state)}`;
-  $('#diceShow').textContent = !state.dice ? '' : state.dice.length === 1 ? `🎲 ${state.dice[0]}` : `🎲 ${state.dice[0]} + ${state.dice[1]} = ${state.dice[0] + state.dice[1]}`;
+  $('#diceShow').textContent = diceHidden || !state.dice ? '' : state.dice.length === 1 ? `🎲 ${state.dice[0]}` : `🎲 ${state.dice[0]} + ${state.dice[1]} = ${state.dice[0] + state.dice[1]}`;
   renderPlayers(); if (withHand) renderHand(); renderAct(); renderOffer(); updateOptions();
   const seat = net.mode ? net.seat : null; // en la misma compu se ve todo
   $('#log').innerHTML = state.log.map(t => R.logLine(t, seat)).filter(t => t != null).slice(-6).map(t => `<div>${esc(t)}</div>`).join('');
@@ -276,6 +282,7 @@ function renderAct() {
   el.style.setProperty('--pc', P.color);
   if (state.phase === 'over') { el.innerHTML = `<div class="hint">🏆 ${esc(state.players[state.winner].name)} ganó la partida</div><button class="main" data-a="over">Ver resultados</button>`; return; }
   if (introRunning) { el.innerHTML = '<div class="hint">Preparando la mesa…</div>'; return; }
+  if (diceHidden) { el.innerHTML = '<div class="hint">🎲 Rodando los dados…</div>'; return; }
   if (!canAct()) {
     const who = state.phase === 'discard' ? 'Esperando que descarten…' : `Turno de <b style="color:${P.color}">${esc(P.name)}</b>`;
     el.innerHTML = `<div class="hint">${who}<small>${PHASE_TXT[state.phase](state)}</small></div>`; return;
@@ -534,10 +541,12 @@ $('#rulesBody').onclick = e => { const a = e.target.closest('a[href^="#h-"]'); i
 
 // ============ bots ============
 // Los bots juegan por el mismo camino que una persona (R.allowed + applyHere) y solo los maneja quien lleva la partida.
+// los bots esperan a que los dados terminen de rodar y a que las cartas lleguen a quien las cobró
+let diceHidden = false, settleUntil = 0;
 let localBots = null; try { localBots = JSON.parse(localStorage.getItem('isla-localbots') || 'null'); } catch { }
 const seatBots = createSeatBots({ net, getLocal: () => localBots });
 function botSubmit(seat, a) { if (!state || state.phase === 'over' || !R.allowed(state, seat, a)) return false; const prev = state; applyHere({ ...a, by: seat }); return state !== prev; }
-const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' });
+const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && !introRunning && !diceHidden && Date.now() >= settleUntil && !W.hands.busy() && !D.busy(), delayMs: 1300 });
 setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, cuando se cumple la espera para reemplazar a quien se fue
 
 // ============ guardado ============
@@ -602,7 +611,7 @@ function openSetup() { $('#setup').hidden = false; $('#closeSetup').hidden = !st
 
 let introRunning = false;
 function begin(st) {
-  state = st;
+  state = st; diceHidden = false; settleUntil = 0;
   if (!state.startedAt) state.startedAt = Date.now();
   mode = null; lastHand = null;
   $('#setup').hidden = true; $('#over').hidden = true; $('#hud').hidden = false;

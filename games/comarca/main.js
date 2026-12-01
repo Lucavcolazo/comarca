@@ -2406,7 +2406,7 @@ $('#modeTabs').onclick = e => { const m = e.target.dataset.mode; if (!m) return;
 let localBots = null; try { localBots = JSON.parse(localStorage.getItem('comarca-localbots') || 'null'); } catch { }
 const seatBots = createSeatBots({ net, getLocal: () => localBots });
 function botSubmit(seat, a) { if (!state || state.phase === 'over' || state.paused != null || seat !== R.actor(state) || a?.type === 'timeout') return false; const prev = state; applyHere({ ...a, by: seat }); return state !== prev; }
-const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && state?.paused == null });
+const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && state?.paused == null, delayMs: 1100 });
 setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, al cumplirse la espera para reemplazar a quien se fue
 function renderRoom() {
   const inRoom = !!net.mode && !!net.code && (net.mode === 'host' || net.lobby.length > 0);
