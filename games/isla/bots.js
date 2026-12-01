@@ -141,3 +141,5 @@ export function policy(st, seat, level, rng) {
 /** Simulaciones del nivel ultra: unas tres rondas con jugadas rápidas y se evalúa. */
 export const rolloutDepth = st => 9 * st.players.length;
 export const rolloutPolicy = (st, seat, rng) => quickMove(st, seat, rng);
+// Casi todo lo que importa es público: de lo pensado mientras juegan los demás se conserva bastante.
+export const reuse = 0.6;

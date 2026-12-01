@@ -5,9 +5,9 @@
 // el anfitrión (las reglas). Se simula la tirada entera de una vez, se mira qué cara quedó arriba y se gira
 // el dibujo del dado para que esa cara muestre el número que salió. Después se reproduce lo grabado.
 import * as CANNON from 'cannon-es';
-import * as W from './world.js?v=3';
+import * as W from './world.js?v=4';
 import { TABLE_R } from '../../core/hall.js?v=10';
-import * as TB from './table.js?v=2';
+import * as TB from './table.js?v=3';
 const { THREE, scene, camera, board, seats, hands } = W;
 
 const G = 70;            // gravedad (la mesa mide ~48 unidades: con esto la caída se ve natural)

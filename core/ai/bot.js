@@ -2,7 +2,7 @@
 //   facil: casi azar (3 de cada 10 jugadas son un error)   medio: la mejor jugada de un paso con la función de evaluación
 //   ultra: búsqueda Monte Carlo con información oculta (core/ai/mcts.js) con presupuesto de tiempo adaptativo
 import { createRng } from '../rng.js';
-import { search, budgetFor } from './mcts.js';
+import { search, budgetFor } from './mcts.js?v=2';
 
 export const LEVELS = ['facil', 'medio', 'ultra'];
 export const LEVEL_NAME = { facil: 'Fácil', medio: 'Medio', ultra: 'Ultra' };

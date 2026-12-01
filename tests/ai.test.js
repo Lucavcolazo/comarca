@@ -5,7 +5,7 @@ import { GAMES } from '../games/index.js';
 import { Session } from '../core/session.js';
 import { createRng } from '../core/rng.js';
 import { chooseMove, LEVELS } from '../core/ai/bot.js';
-import { search, budgetFor } from '../core/ai/mcts.js';
+import { search, budgetFor, createSearch } from '../core/ai/mcts.js';
 import { createBotDriver } from '../core/ai/driver.js';
 import { playMatch } from '../core/ai/arena.js';
 import { players } from './helpers.js';
@@ -105,5 +105,43 @@ test('el conductor descarta una jugada pensada si mientras tanto el estado cambi
   s.submit(first, game.legalActions(s.state, first)[0]); // la persona juega por el bot antes de que termine de pensar
   await new Promise(r => setTimeout(r, 120));
   assert.equal(submitted.filter(seat => seat === first).length, 0, 'no pisa la jugada que ya se hizo');
+  drv.stop();
+});
+
+test('la búsqueda se sigue de a pedazos: al jugarse una jugada se queda con esa rama, con menos peso', async () => {
+  const game = G('tictactoe'), bots = await botsOf('tictactoe'), rng = createRng(4), s0 = new Session(game, { rng });
+  s0.start({}, players(2));
+  const me = s0.actors()[0], other = 1 - me, view = game.view(s0.state, me);
+  const s = createSearch({ game, bots, view, seat: me, rng });
+  s.step({ iterations: 1500, timeMs: 1e9 });
+  const first = s.result().stats[0], spent = s.spent;
+  assert.ok(first.n > 100, 'la mejor jugada tiene muchas visitas');
+  const s1 = new Session(game, { rng }); s1.start({}, players(2)); s1.submit(me, first.action);
+  assert.ok(s.advance({ ...first.action, by: me }, game.view(s1.state, me)), 'la jugada estaba en el árbol');
+  assert.ok(s.result().stats.length > 0, 'la raíz nueva ya tiene las respuestas del rival pensadas');
+  assert.ok(s.spent <= spent * 0.5 + 1, 'el tiempo heredado pesa menos');
+  assert.equal(s0.actors().includes(other), false);
+  // una jugada que nunca se exploró empieza de cero sin romperse
+  assert.equal(s.advance({ type: 'place', cell: 99 }, game.view(s1.state, me)), false);
+  assert.equal(s.result().stats.length, 0); s.step({ iterations: 50, timeMs: 1e9 }); assert.ok(s.result().stats.length > 0);
+});
+
+test('los bots ultra piensan mientras juegan los demás y retoman lo pensado cuando les toca', async () => {
+  const sent = [];
+  globalThis.self = { postMessage: m => queueMicrotask(() => fake.onmessage?.({ data: m })) };
+  const fake = { onmessage: null, postMessage: m => { sent.push(m.type); setTimeout(() => globalThis.self.onmessage({ data: m }), 0); }, terminate() { } };
+  const wk = await import('../core/ai/worker.js');
+  const { game, s } = await midGame('isla', 3, 60);
+  const actors = s.actors(), human = actors[0], bot = [0, 1, 2].find(i => !actors.includes(i)), level = seat => (seat === bot ? 'ultra' : null);
+  const drv = createBotDriver({ game, getState: () => s.state, levelOf: level, submit: (seat, a) => s.submit(seat, a).ok, delayMs: 1, maxMs: 1500, makeWorker: () => fake });
+  drv.tick();
+  const t0 = Date.now(); while (!(wk.trees.get(bot)?.s.iterations > 30) && Date.now() - t0 < 5000) await new Promise(r => setTimeout(r, 20));
+  assert.ok(wk.trees.get(bot)?.s.iterations > 30, 'el bot que no tenía el turno ya estaba pensando'); assert.ok(drv.pondering);
+  // la persona juega: el bot sigue por esa rama en vez de empezar de cero
+  const L = game.legalActions(s.state, human).filter(a => !['offer', 'counter', 'cancelOffer', 'undo'].includes(a.type)), a = L.find(x => x.type !== 'end') || L[0];
+  assert.ok(s.submit(human, a).ok); drv.observe({ ...a, by: human });
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(wk.trees.get(bot)?.seq, 1, 'el árbol avanzó una jugada'); assert.ok(sent.includes('advance'));
+  drv.reset(); await new Promise(r => setTimeout(r, 30)); assert.equal(wk.trees.size, 0, 'partida nueva: se olvida todo'); assert.ok(!drv.pondering);
   drv.stop();
 });

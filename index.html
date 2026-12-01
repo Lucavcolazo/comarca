@@ -2,7 +2,15 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1a1410">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Comarca">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
 <title>Comarca</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -336,6 +344,57 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 .gamepick a:hover{background:rgba(255,255,255,.08)}
 .msgcard{padding:10px 12px;border-radius:10px;background:rgba(233,196,106,.12);border:1px solid rgba(233,196,106,.4);margin-bottom:6px;line-height:1.35}
 #extraAct button{justify-content:flex-start;text-align:left}
+/* ───────── celular y tablet: toques, notch y pantallas chicas ───────── */
+html{-webkit-text-size-adjust:100%}
+body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+button,select,input,label,.pl{touch-action:manipulation}
+@media (hover:none){button:hover{background:rgba(255,255,255,.06)}#skip:hover,.big:hover{background:var(--gold)}}
+:root{--sT:env(safe-area-inset-top,0px);--sB:env(safe-area-inset-bottom,0px);--sL:env(safe-area-inset-left,0px);--sR:env(safe-area-inset-right,0px)}
+/* la ficha actual: vista de la ficha a la izquierda y los botones a la derecha */
+@media (max-width:720px), (max-height:520px){
+  input,select,textarea{font-size:16px}
+  #tileCard{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;padding:8px 10px}
+  #tileCard>*{grid-column:1/-1;min-width:0}
+  #tileCard:not([data-phase="meeple"]) .prevWrap{grid-column:1;grid-row:2 / span 4;width:96px;height:96px}
+  #preview{width:88px;height:88px}
+  #tileCard:not([data-phase="meeple"]) .rot,#tileCard:not([data-phase="meeple"]) #tileInfo,#tileCard:not([data-phase="meeple"]) #waitInfo,#tileCard:not([data-phase="meeple"]) #bagLeft{grid-column:2}
+  #tileInfo,#meepleInfo,#roleInfo{font-size:12px}
+  #roleInfo{min-height:0}
+  #tileCard .row button{padding:7px 8px}
+}
+@media (max-width:720px){
+  .top{top:calc(8px + var(--sT));left:calc(8px + var(--sL));right:calc(8px + var(--sR));padding:5px 6px 5px 12px;gap:6px}
+  .brand{display:none}
+  .icon{width:38px;height:38px}
+  #btnArrows,#btnTrack,#btnPlayers{display:none}
+  #phase{font-size:13px}
+  #gameClock{font-size:12px;padding:2px 7px}
+  #timer{font-size:13px;padding:2px 8px}
+  .top .right{gap:4px;flex:none}
+  #left{font-size:12px;margin-right:2px}
+  #players{top:calc(60px + var(--sT));bottom:auto;left:calc(8px + var(--sL));right:calc(8px + var(--sR));width:auto;max-height:none;flex-direction:row;overflow-x:auto;overflow-y:hidden;gap:6px;padding:0 0 4px;scrollbar-width:none}
+  #players::-webkit-scrollbar{display:none}
+  .pl{flex:0 0 auto;padding:5px 9px;min-width:96px}
+  .pl.on{transform:none}
+  #tileCard{left:calc(8px + var(--sL));right:calc(8px + var(--sR));bottom:calc(8px + var(--sB));width:auto}
+  #zoom{right:calc(8px + var(--sR));bottom:auto;top:50%;transform:translateY(-50%)}
+  #reactBar{left:auto;right:calc(8px + var(--sR));top:calc(112px + var(--sT));bottom:auto}
+  #gameMenu{right:calc(8px + var(--sR));top:calc(60px + var(--sT));max-width:calc(100vw - 16px)}
+  #soundPanel{left:8px;right:8px;width:auto;top:calc(60px + var(--sT))}
+  .modal{padding:8px}
+}
+@media (max-height:520px) and (orientation:landscape){
+  .top{top:calc(6px + var(--sT));left:calc(8px + var(--sL));right:calc(8px + var(--sR));padding:3px 6px 3px 12px;gap:8px}
+  .brand{display:none}
+  .icon{width:34px;height:34px}
+  #players{top:calc(52px + var(--sT));left:calc(8px + var(--sL));width:170px;max-height:calc(100dvh - 64px - var(--sT));gap:4px}
+  .pl{padding:4px 8px}
+  #tileCard{right:calc(8px + var(--sR));bottom:calc(6px + var(--sB));width:240px}
+  #zoom{right:calc(256px + var(--sR));bottom:calc(6px + var(--sB))}
+  #reactBar{top:calc(52px + var(--sT))}
+  #gameMenu,#soundPanel{top:calc(50px + var(--sT))}
+  .modal{padding:6px}
+}
 </style>
 </head>
 <body>
@@ -521,6 +580,7 @@ kbd{font:700 11px "Alegreya Sans";border:1px solid var(--line);border-radius:4px
 </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./games/comarca/main.js?v=30"></script>
+<script type="module" src="./games/comarca/main.js?v=32"></script>
+<script type="module" src="./core/pwa.js"></script>
 </body>
 </html>

@@ -5,6 +5,9 @@
 // El árbol es de un solo observador: los nodos se identifican por la secuencia de jugadas y cada jugador del árbol elige
 // maximizando su propio premio (el de los demás también cuenta: así modela rivales que juegan para ganar, no para perder).
 //
+// La búsqueda se puede seguir de a pedazos y reaprovechar: mientras juegan los demás el bot "piensa" (`step`), y cuando alguien juega
+// `advance(jugada, vistaNueva)` se queda con la rama de esa jugada (con menos peso, porque ahora se sabe más) y sigue desde ahí.
+//
 // Lo que cada juego le da (en games/<id>/bots.js):
 //   determinize(vista, asiento, rng) → estado completo posible
 //   evaluate(estado, asiento)        → [0,1] qué tan bien va ese asiento (1 = ganó)
@@ -12,32 +15,54 @@
 //   rolloutDepth(estado)             → (opcional) cuántas jugadas simular antes de evaluar (Infinity = hasta el final)
 //   rolloutPolicy(estado, asiento, rng) → (opcional) jugada rápida para simular; por defecto al azar
 //   prior(estado, jugada, asiento, rng)  → (opcional) [0,1] una primera opinión de cada jugada de la raíz; vale como unas visitas de arranque
+//   reuse                            → (opcional) cuánto se conserva de lo pensado al cambiar de raíz: 1 todo, 0 nada (por defecto 0.5).
+//                                       Si entre una jugada y la siguiente sale algo al azar que cambia lo que se puede hacer (una ficha
+//                                       nueva), conviene poco.
 import { createRng } from '../rng.js';
 
 const PRIOR_VISITS = 6;
 const keyOf = a => { const { by, ...r } = a; return JSON.stringify(r); };
 
-/**
- * @returns {{ action, iterations, ms, stats: [{action, n, value}] }}
- * Corta por tiempo (`timeMs`) o por cantidad de iteraciones (`iterations`), lo que llegue primero.
- */
-export function search({ game, bots, view, seat, rng = createRng(), timeMs = 1000, iterations = Infinity, c = 0.8, now = () => Date.now() }) {
+/** Una búsqueda que se puede seguir de a pedazos. Ver `search` para el uso de una sola vez. */
+export function createSearch({ game, bots, view, seat, rng = createRng(), c = 0.8, now = () => Date.now(), reuse = bots.reuse ?? 0.5 }) {
   const legal = bots.legal || ((st, s) => game.legalActions(st, s).filter(a => a.type !== 'undo'));
-  const t0 = now(), root = mk(null, null, seat), nSeats = game.nSeats ? game.nSeats(view) : (view.players?.length ?? 2);
-  let it = 0, rootActs = null;
-  // la jugada: si solo hay una, no hace falta pensar
-  const first = bots.determinize(view, seat, rng); rootActs = legal(first, seat);
-  if (rootActs.length <= 1) return { action: rootActs[0] ?? null, iterations: 0, ms: 0, stats: [] };
-
-  while (it < iterations && (it < 8 || now() - t0 < timeMs)) {
-    const st = it === 0 ? first : bots.determinize(view, seat, rng);
-    simulate(st);
-    it++;
-  }
-  const stats = [...root.kids.values()].map(k => ({ action: k.action, n: k.n, value: k.n ? k.w / k.n : 0 })).sort((a, b) => b.n - a.n || b.value - a.value);
-  return { action: stats[0]?.action ?? rootActs[0], iterations: it, ms: now() - t0, stats };
+  let root = mk(null, null, seat), cur = view, total = 0, spent = 0;
+  const nSeats = () => (game.nSeats ? game.nSeats(cur) : (cur.players?.length ?? 2));
+  const api = {
+    seq: 0,
+    get iterations() { return total; },
+    /** Milisegundos que lleva pensando la raíz actual (con lo heredado, a menor peso). */
+    get spent() { return spent; },
+    get view() { return cur; },
+    /** Sigue buscando `timeMs` (o `iterations`). `first` es un estado ya determinizado para la primera simulación. */
+    step({ timeMs = 50, iterations = Infinity, minIts = 0, first = null } = {}) {
+      const t0 = now(); let it = 0;
+      while (it < iterations && (it < minIts || now() - t0 < timeMs)) { simulate(it === 0 && first ? first : bots.determinize(cur, seat, rng)); it++; total++; }
+      spent += now() - t0; return it;
+    },
+    /** La partida avanzó con `action` (de quien sea): la raíz pasa a ser esa rama y la vista, la nueva. */
+    advance(action, newView) {
+      const kid = root.kids.get(keyOf(action)); cur = newView;
+      if (!kid) { root = mk(null, null, seat); spent = 0; return false; }
+      for (const stack = [kid]; stack.length;) { const x = stack.pop(); x.n *= reuse; x.w *= reuse; x.avail *= reuse; for (const k of x.kids.values()) stack.push(k); }
+      kid.parent = null; root = kid; spent *= reuse; return true;
+    },
+    /** La vista cambió sin que se jugara nada que cuente (por ejemplo, se miró de nuevo): se busca con la nueva. */
+    setView(v) { cur = v; },
+    result() {
+      const stats = [...root.kids.values()].map(k => ({ action: k.action, n: k.n, value: k.n ? k.w / k.n : 0 })).sort((a, b) => b.n - a.n || b.value - a.value);
+      return { action: stats[0]?.action ?? null, stats };
+    },
+    get nodes() { let n = 0; for (const stack = [root]; stack.length;) { const x = stack.pop(); n++; for (const k of x.kids.values()) stack.push(k); } return n; },
+  };
+  return api;
 
   function mk(action, parent, player) { return { action, parent, player, n: 0, w: 0, avail: 0, kids: new Map() }; }
+  function prime(kid, st, who, a) {
+    if (kid.primed || !bots.prior) return;
+    kid.primed = true; const pv = bots.prior(st, a, who, rng);
+    if (Number.isFinite(pv)) { const pn = bots.priorVisits ?? PRIOR_VISITS; kid.n += pn; kid.w += pn * pv; }
+  }
   function simulate(st) {
     let node = root; const path = [];
     // ── selección y expansión ──
@@ -52,9 +77,10 @@ export function search({ game, bots, view, seat, rng = createRng(), timeMs = 100
       let pickK, pickA;
       if (fresh.length) {
         [pickK, pickA] = fresh[rng.int(fresh.length)]; const kid = mk(pickA, node, who); kid.avail = 1; node.kids.set(pickK, kid);
-        if (bots.prior && node === root) { const pv = bots.prior(st, pickA, who, rng); if (Number.isFinite(pv)) { const pn = bots.priorVisits ?? PRIOR_VISITS; kid.n = pn; kid.w = pn * pv; } }
+        if (node === root) prime(kid, st, who, pickA);
       }
       else {
+        if (node === root && bots.prior) for (const [k, a] of keyed) prime(node.kids.get(k), st, who, a); // ramas heredadas de una raíz anterior
         let best = -Infinity;
         for (const [k, a] of keyed) { const kid = node.kids.get(k), u = kid.w / kid.n + c * Math.sqrt(Math.log(kid.avail + 1) / kid.n); if (u > best) { best = u; pickK = k; pickA = a; } }
       }
@@ -75,10 +101,25 @@ export function search({ game, bots, view, seat, rng = createRng(), timeMs = 100
       st = next;
     }
     // ── premio para cada jugador ──
-    const reward = new Array(nSeats); for (let i = 0; i < nSeats; i++) reward[i] = bots.evaluate(st, i);
+    const n = nSeats(), reward = new Array(n); for (let i = 0; i < n; i++) reward[i] = bots.evaluate(st, i);
     for (const k of path) { k.n++; k.w += reward[k.player] ?? 0; }
     root.n++;
   }
+}
+
+/**
+ * @returns {{ action, iterations, ms, stats: [{action, n, value}] }}
+ * Corta por tiempo (`timeMs`) o por cantidad de iteraciones (`iterations`), lo que llegue primero.
+ */
+export function search({ game, bots, view, seat, rng = createRng(), timeMs = 1000, iterations = Infinity, c = 0.8, now = () => Date.now() }) {
+  const legal = bots.legal || ((st, s) => game.legalActions(st, s).filter(a => a.type !== 'undo'));
+  const t0 = now();
+  // la jugada: si solo hay una, no hace falta pensar
+  const first = bots.determinize(view, seat, rng), rootActs = legal(first, seat);
+  if (rootActs.length <= 1) return { action: rootActs[0] ?? null, iterations: 0, ms: 0, stats: [] };
+  const s = createSearch({ game, bots, view, seat, rng, c, now });
+  const it = s.step({ timeMs, iterations, minIts: 8, first }), r = s.result();
+  return { action: r.action ?? rootActs[0], iterations: it, ms: now() - t0, stats: r.stats };
 }
 
 /**

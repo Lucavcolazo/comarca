@@ -788,8 +788,14 @@ export function resize() {
   renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr);
   renderer.setSize(w, h, false); composer.setSize(w, h);
   bloom.resolution.set(w * dpr / 2, h * dpr / 2);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  camera.aspect = w / h;
+  // en el celular los paneles tapan arriba y abajo: la isla se encuadra en el hueco que queda libre
+  if (insets.top || insets.bottom || insets.left || insets.right) camera.setViewOffset(w, h, (insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2, w, h); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
 }
+const insets = { top: 0, bottom: 0, left: 0, right: 0 };
+/** Cuánto tapan los paneles (en píxeles) en cada borde; la cámara centra la isla en lo que queda libre. */
+export function setInsets(top, bottom, left = 0, right = 0) { if ([top - insets.top, bottom - insets.bottom, left - insets.left, right - insets.right].every(d => Math.abs(d) < 2)) return; Object.assign(insets, { top, bottom, left, right }); resize(); }
 export function adaptQuality(dt) {
   if (document.hidden) return;
   perf.t += dt; perf.n++;

@@ -1,13 +1,13 @@
 // games/isla/main.js — "La Isla": la partida, el HUD, los clics y el juego online. El 3D está en world.js.
 import * as R from './rules.js?v=3';
-import * as TB from './table.js?v=2';
-import * as H from './help.js?v=2';
-import * as W from './world.js?v=3';
-import * as D from './dice.js?v=2';
+import * as TB from './table.js?v=3';
+import * as H from './help.js?v=3';
+import * as W from './world.js?v=4';
+import * as D from './dice.js?v=3';
 import { Net } from '../../core/net.js?v=1';
 import { renderPicker } from '../../core/picker.js?v=1';
 import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
-import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, saveUltraMs, ultraTimeHTML } from '../../core/ai/ui.js?v=1';
+import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, saveUltraMs, ultraTimeHTML } from '../../core/ai/ui.js?v=2';
 import { createAudio } from '../../core/audio.js?v=1';
 import { SecureRoom } from '../../core/crypto/room.js?v=1';
 import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
@@ -94,13 +94,14 @@ function dispatch(a) {
 function applyHere(a) {
   if (net.mode === 'host' && sec.on) return secureApply(a); // sala con azar compartido: los dados salen de lo que revela cada persona
   const prev = state;
-  commit(prev, R.applyAction(state, a));
+  commit(prev, R.applyAction(state, a), a);
 }
-function commit(prev, next) {
+function commit(prev, next, a) {
   if (next === prev) { sfx.bad(); return false; }
   state = next;
   if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(prev);
+  if (net.mode !== 'client') bots.observe(a); // los bots ultra siguen por la rama de esta jugada
   if (net.mode === 'host') { net.pushState(state); if (state.phase === 'over') sec.finish(); }
   return true;
 }
@@ -110,7 +111,7 @@ function secureApply(a) {
   const p = secQ.then(async () => {
     const prev = state; if (!prev || (a.by != null && !R.allowed(prev, a.by, a))) return false;
     const next = await sec.apply(prev, a, rng => R.applyAction(prev, a, rng));
-    return state === prev && commit(prev, next);
+    return state === prev && commit(prev, next, a);
   }).catch(e => { console.warn('azar compartido', e); return false; });
   secQ = p; return p;
 }
@@ -207,6 +208,7 @@ function autoRoll() { if (canThrow()) dispatch({ type: 'roll', throw: D.autoThro
 W.canvas.addEventListener('pointermove', e => {
   if (!state) return; setPtr(e);
   if (D.aiming()) { D.moveAim(ptr); return; }
+  if (e.pointerType === 'touch') return; // con el dedo el lugar se marca al tocar (ver pointerup), no al arrastrar
   const o = W.pickOption(ray); hoverId = o ? o.id : null;
   W.canvas.style.cursor = o ? 'pointer' : '';
 });
@@ -231,6 +233,8 @@ W.canvas.addEventListener('pointerup', e => {
   if (moved > 6 || b !== 0) return;
   setPtr(e);
   const o = W.pickOption(ray); if (!o) return;
+  // con el dedo no hay "pasar por arriba": el primer toque marca el lugar y el segundo, en el mismo lugar, confirma
+  if (e.pointerType === 'touch' && hoverId !== o.id) { hoverId = o.id; sfx.click(); return; }
   if (o.kind === 'robber') return dispatch({ type: 'robber', h: o.id });
   if (state.phase === 'setup') return dispatch(o.kind === 'settlement' ? { type: 'settlement', v: o.id } : { type: 'road', e: o.id });
   if (o.kind === 'road') dispatch({ type: 'build', what: 'road', e: o.id });
@@ -524,7 +528,8 @@ function flyTo(pos, target, dur = 1.1, fov = 42) { camFly = { p0: camera.positio
 function boardView() {
   const seat = cameraSeat(), n = state.players.length, span = W.islandSpan();
   const tgt = new THREE.Vector3(0, 0, 0);
-  return { pos: tgt.clone().add(seats.viewOffset(seat, n, 3 + span * 0.8, 6 + span * 1.3)), tgt };
+  const k = Math.max(1, 1.1 / camera.aspect, innerHeight < 520 ? 1.3 : 1); // pantalla angosta (celular de pie): más lejos, para que entre la isla de lado a lado
+  return { pos: tgt.clone().add(seats.viewOffset(seat, n, (3 + span * 0.8) * k, (6 + span * 1.3) * k)), tgt };
 }
 function viewBoard() { if (!state) return; const v = boardView(); flyTo(v.pos, v.tgt); }
 function viewPlayers() {
@@ -533,6 +538,19 @@ function viewPlayers() {
   flyTo(seats.viewOffset(seat, n, 29, 14), new THREE.Vector3(0, 8, 0).add(seats.viewOffset(seat, n, -8, 0)), 1.3, 78);
 }
 $('#btnCenter').onclick = viewBoard;
+// Pantallas chicas: los paneles tapan los bordes y la cámara centra la isla en el hueco libre (y la mano se apoya sobre las acciones)
+let fitQ = 0;
+function fitUI() {
+  cancelAnimationFrame(fitQ);
+  fitQ = requestAnimationFrame(() => {
+    const small = matchMedia('(max-width:720px), (max-height:520px)').matches, vis = sel => { const el = $(sel); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+    const act = vis('#act'); document.documentElement.style.setProperty('--actH', (act ? act.height : 0) + 'px');
+    if (!small || $('#hud').hidden) return W.setInsets(0, 0, 0, 0);
+    const portrait = innerWidth <= 720, top = Math.max(vis('.top')?.bottom ?? 0, portrait ? vis('#players')?.bottom ?? 0 : 0), h = vis('#hand'), a = vis('#act');
+    W.setInsets(top + 6, innerHeight - (portrait ? Math.min(h?.top ?? innerHeight, a?.top ?? innerHeight) : h?.top ?? innerHeight) + 6, portrait ? 0 : (vis('#players')?.right ?? 0) + 6, portrait ? 0 : innerWidth - (a?.left ?? innerWidth) + 6);
+  });
+}
+{ const ro = new ResizeObserver(fitUI); for (const sel of ['.top', '#players', '#hand', '#act', '#hud']) { const el = $(sel); if (el) ro.observe(el); } addEventListener('resize', fitUI); }
 $('#btnPlayers').onclick = viewPlayers;
 addEventListener('keydown', e => {
   if (!state || e.target.tagName === 'INPUT') return;
@@ -605,7 +623,7 @@ $('#gmode').onclick = e => { const m = e.target.dataset.m; if (m) { gameMode = m
 $('#plist').oninput = e => { const i = e.target.dataset.name; if (i != null) players0[i].name = e.target.value; };
 $('#plist').onchange = e => {
   if (e.target.dataset.bot != null) { setupBots[+e.target.dataset.bot] = e.target.value || null; try { localStorage.setItem('isla-bots', JSON.stringify(setupBots)); } catch { } renderSetup(); }
-  if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value);
+  bots.onOption(e);
 };
 $('#modeTabs').onclick = e => {
   const m = e.target.dataset.mode; if (!m) return;
@@ -631,6 +649,7 @@ function openSetup() { $('#setup').hidden = false; $('#closeSetup').hidden = !st
 
 let introRunning = false;
 function begin(st) {
+  try { bots.reset(); } catch { } // partida nueva: los bots olvidan lo pensado (la primera vez, `bots` todavía no existe)
   state = st; diceHidden = false; settleUntil = 0;
   if (!state.startedAt) state.startedAt = Date.now();
   mode = null; lastHand = null;
@@ -685,7 +704,7 @@ const leaveNet = () => net.leave();
 net.onStatus = netMsg;
 net.onLobby = () => { renderSetup(); if (state) renderHUD(); bots?.tick(); };
 $('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
-$('#roomPlayers').onchange = e => { if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value); };
+$('#roomPlayers').onchange = e => { bots.onOption(e); };
 net.getState = () => state;
 // anfitrión: llega una jugada de un jugador. El asiento lo pone la red (no la jugada) y los dados salen solo del rng
 net.onAction = (seat, a) => {

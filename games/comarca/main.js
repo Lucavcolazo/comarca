@@ -4,7 +4,7 @@ import * as R from './rules.js?v=13';
 import { Net } from '../../core/net.js?v=1';
 import { renderPicker } from '../../core/picker.js?v=1';
 import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
-import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, ultraTimeHTML } from '../../core/ai/ui.js?v=1';
+import { levelSelect, decorateRoom, roomBotClick, createSeatBots, startBots, ultraTimeHTML } from '../../core/ai/ui.js?v=2';
 import { createAudio, TRACKS } from '../../core/audio.js?v=1';
 import { SecureRoom } from '../../core/crypto/room.js?v=1';
 import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
@@ -1428,14 +1428,15 @@ function dispatch(a) {
 // aplica una acción en esta compu (partida local o anfitrión online) y reparte el estado
 function applyHere(a) {
   if (net.mode === 'host' && sec.on) return secureApply(a); // sala con azar compartido: el mazo y los sorteos salen de lo que revela cada persona
-  commit(R.applyAction(state, a));
+  commit(R.applyAction(state, a), a);
 }
-function commit(next) {
+function commit(next, a) {
   const info = snapInfo(), prevTurn = state.turn, prevPhase = state.phase, prevLeft = state.dmove?.left;
   state = next;
   stampTurn(prevTurn, prevPhase, prevLeft);
   if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(info);
+  if (net.mode !== 'client') bots.observe(a); // los bots ultra siguen por la rama de esta jugada
   if (net.mode === 'host') { broadcastState(); if (state.phase === 'over') sec.finish(); }
   return true;
 }
@@ -1445,7 +1446,7 @@ function secureApply(a) {
   const p = secQ.then(async () => {
     const prev = state; if (!prev) return false;
     const next = await sec.apply(prev, a, rng => R.applyAction(prev, a, rng));
-    return state === prev && next !== prev && commit(next);
+    return state === prev && next !== prev && commit(next, a);
   }).catch(e => { console.warn('azar compartido', e); return false; });
   secQ = p; return p;
 }
@@ -1742,7 +1743,8 @@ function viewBoard() {
   const tgt = boardCenter(), seat = Math.max(0, viewerSeat());
   const ks = Object.values(state.board);
   const S = board.scale.x, span = S * Math.max(4, ...ks.map(t => toWorld(new THREE.Vector3(t.x, 0, t.y)).distanceTo(tgt) / S));
-  const off = seats.viewOffset(seat, state.players.length, 3 + span * 0.6, 5 + span * 1.05);
+  const k = Math.max(1, 1.1 / camera.aspect, innerHeight < 520 ? 1.3 : 1); // pantalla angosta (celular de pie): más lejos, para que entre el tablero de lado a lado
+  const off = seats.viewOffset(seat, state.players.length, (3 + span * 0.6) * k, (5 + span * 1.05) * k);
   flyTo(tgt.clone().add(off), tgt);
 }
 function viewPlayers() {
@@ -2093,7 +2095,7 @@ $('#count').onclick = e => {
 $('#plist').oninput = e => { const i = e.target.dataset.i; if (i != null) setupPlayers[i].name = e.target.value; };
 $('#plist').onchange = e => {
   if (e.target.dataset.bot != null) { setupBots[+e.target.dataset.bot] = e.target.value || null; try { localStorage.setItem('comarca-bots', JSON.stringify(setupBots)); } catch { } renderSetup(); }
-  if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value);
+  bots.onOption(e);
 };
 $('#plist').onclick = e => {
   const i = e.target.dataset.i; if (i == null || !e.target.classList.contains('chip')) return;
@@ -2445,7 +2447,7 @@ function renderRoom() {
   decorateRoom($('#roomPlayers'), net);
 }
 
-$('#roomPlayers').onchange = e => { if (e.target.id === 'ultraMs') bots.setMaxMs(+e.target.value); };
+$('#roomPlayers').onchange = e => { bots.onOption(e); };
 $('#roomPlayers').onclick = e => {
   if (roomBotClick(e, net, 'Bot')) return;
   if (!e.target.closest('[data-color]')) return;
@@ -2520,6 +2522,7 @@ try { $('#onName').value = localStorage.getItem('comarca-name') || ''; } catch {
 }
 
 function begin(st) {
+  try { bots.reset(); } catch { } // partida nueva: los bots olvidan lo pensado (la primera vez, `bots` todavía no existe)
   board.visible = true;
   clearScene();
   state = st;
@@ -3025,7 +3028,22 @@ function resize() {
   renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr);
   renderer.setSize(w, h, false); composer.setSize(w, h);
   bloom.resolution.set(w * dpr / 2, h * dpr / 2);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  camera.aspect = w / h;
+  // en el celular los paneles tapan los bordes: el tablero se encuadra en el hueco que queda libre
+  if (insets.top || insets.bottom || insets.left || insets.right) camera.setViewOffset(w, h, (insets.right - insets.left) / 2, (insets.bottom - insets.top) / 2, w, h); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+const insets = { top: 0, bottom: 0, left: 0, right: 0 };
+function setInsets(top, bottom, left = 0, right = 0) { if ([top - insets.top, bottom - insets.bottom, left - insets.left, right - insets.right].every(d => Math.abs(d) < 2)) return; Object.assign(insets, { top, bottom, left, right }); resize(); }
+let fitQ = 0;
+function fitUI() {
+  cancelAnimationFrame(fitQ);
+  fitQ = requestAnimationFrame(() => {
+    const small = matchMedia('(max-width:720px), (max-height:520px)').matches, vis = sel => { const el = $(sel); return el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null; };
+    if (!small || $('#hud').hidden) return setInsets(0, 0, 0, 0);
+    const portrait = innerWidth <= 720, top = Math.max(vis('.top')?.bottom ?? 0, portrait ? vis('#players')?.bottom ?? 0 : 0), card = vis('#tileCard');
+    setInsets(top + 6, portrait ? innerHeight - (card?.top ?? innerHeight) + 6 : 0, portrait ? 0 : (vis('#players')?.right ?? 0) + 6, portrait ? 0 : innerWidth - (card?.left ?? innerWidth) + 6);
+  });
 }
 function adaptQuality(dt) {
   if (document.hidden) return;
@@ -3035,7 +3053,8 @@ function adaptQuality(dt) {
   const next = ms > 24 ? Math.max(DPR_MIN, dpr - 0.25) : ms < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
   if (next !== dpr) { dpr = next; resize(); }
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); addEventListener('resize', fitUI); resize();
+{ const ro = new ResizeObserver(fitUI); for (const sel of ['.top', '#players', '#tileCard', '#hud']) { const el = $(sel); if (el) ro.observe(el); } }
 
 const clock = new THREE.Clock();
 const _p = new THREE.Vector3();

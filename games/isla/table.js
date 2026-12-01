@@ -2,7 +2,7 @@
 // achica y crece de verdad), el mazo de cartas de desarrollo boca abajo, las cartas de Ejército más grande y
 // Ruta comercial más larga, y la carta de costos frente a cada jugador. Las cartas vuelan entre la mesa y los
 // jugadores cuando se cobra, se paga, se comercia o se roba.
-import * as W from './world.js?v=3';
+import * as W from './world.js?v=4';
 import * as R from './rules.js?v=3';
 import { TABLE_R } from '../../core/hall.js?v=10';
 const { THREE, scene, seats } = W;

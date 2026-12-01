@@ -71,3 +71,5 @@ export const prior = (st, a, seat, rng) => lookahead(st, a, seat, rng);
 export const rolloutDepth = st => (R.remaining(st) <= 5 ? Infinity : 6);
 export const rolloutPolicy = (st, seat, rng) => policy(st, seat, 'rollout', rng);
 export const priorVisits = 12;
+// Entre una jugada y la siguiente sale una ficha al azar y eso cambia casi todo lo que se puede hacer: de lo pensado antes se conserva muy poco.
+export const reuse = 0.1;
