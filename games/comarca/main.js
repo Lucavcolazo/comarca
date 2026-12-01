@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as R from './rules.js?v=13';
+import { Net } from '../../core/net.js?v=1';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from '../../core/hall.js?v=10';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -2464,27 +2465,13 @@ function buildRules() {
 $('#btnHelp').onclick = () => { buildRules(); $('#help').hidden = false; };
 
 // ============ online: salas con código (PeerJS, sin servidor propio) ============
-const net = { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false };
-const PEER_PREFIX = 'comarca-sala-';
-// Relay (TURN) de Metered para cuando dos casas no logran conectarse directo (routers con NAT estricto).
-// Las credenciales quedan públicas: lo peor que puede pasar es que alguien gaste el cupo gratis.
-const TURN = { username: '24c02eeeaadce473011d9afa', credential: 'TAAyEDRHBJz/uJok' };
-const ICE_SERVERS = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun.relay.metered.ca:80'] },
-  { urls: 'turn:global.relay.metered.ca:80', ...TURN },
-  { urls: 'turn:global.relay.metered.ca:80?transport=tcp', ...TURN },
-  { urls: 'turn:global.relay.metered.ca:443', ...TURN },
-  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', ...TURN },
-];
-// ?relay=1 obliga a pasar todo por el relay (para probarlo)
-const FORCE_RELAY = new URLSearchParams(location.search).has('relay');
-async function peerOptions() {
-  return { config: { iceServers: ICE_SERVERS, ...(FORCE_RELAY ? { iceTransportPolicy: 'relay' } : {}) } };
-}
+const net = new Net({ prefix: 'comarca-sala-', palette: PALETTE, forceRelay: new URLSearchParams(location.search).has('relay') });
+const broadcast = m => net.broadcast(m);
+const broadcastState = () => net.pushState(state);
+const broadcastLobby = () => net.broadcastLobby();
 const netMsg = t => ($('#netMsg').textContent = t || '');
-function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from({ length: 5 }, () => A[Math.floor(Math.random() * A.length)]).join(''); }
 function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
-function leaveNet() { try { net.peer?.destroy(); } catch { } Object.assign(net, { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false }); renderSetup(); }
+function leaveNet() { net.leave(); }
 function setMode(m) {
   $('#modeTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   $('#localBox').hidden = m !== 'local'; $('#onlineBox').hidden = m !== 'online';
@@ -2502,230 +2489,52 @@ function renderRoom() {
   $('#roomWait').hidden = net.mode !== 'client';
 }
 
-// cambiar el color en la sala: el anfitrión le asigna el siguiente color libre
-function cycleColor(i) {
-  if (net.mode !== 'host' || net.started || i < 0 || !net.lobby[i]) return;
-  const used = net.lobby.map(p => p.color);
-  let k = PALETTE.indexOf(net.lobby[i].color);
-  for (let t = 0; t < PALETTE.length; t++) { k = (k + 1) % PALETTE.length; if (!used.includes(PALETTE[k])) break; }
-  net.lobby[i].color = PALETTE[k];
-  broadcastLobby();
-}
 $('#roomPlayers').onclick = e => {
   if (!e.target.closest('[data-color]')) return;
-  if (net.mode === 'host') cycleColor(net.seat); else net.host?.open && net.host.send({ t: 'color' });
+  if (net.mode === 'host') net.cycleColor(net.seat); else net.sendToHost({ t: 'color' });
 };
-async function createRoom() {
-  if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS). Revisá tu conexión.');
-  const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
-  netMsg('Creando sala…');
-  net.mode = 'host'; net.code = genCode(); net.seat = 0;
-  net.lobby = [{ name, color: PALETTE[0], id: 'host', online: true }];
-  const opts = await peerOptions();
-  if (net.mode !== 'host') return;
-  const peer = (net.peer = new Peer(PEER_PREFIX + net.code, opts));
-  peer.on('open', () => { peer.wasOpen = true; netMsg(location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'Ojo: el juego está en localhost. Para que tus amigos entren, el juego tiene que estar publicado en una dirección pública.' : ''); renderSetup(); });
-  peer.on('error', e => {
-    if (e.type === 'unavailable-id' && !peer.wasOpen) { peer.destroy(); net.mode = null; return createRoom(); }
-    if (e.type === 'unavailable-id' || ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(e.type)) return keepHostReachable(peer);
-    netMsg('Error de conexión: ' + e.type);
-  });
-  hostPeerEvents(peer);
-}
-// Lo que hace el anfitrión con su conexión (se usa al crear la sala y al tomar el mando si se va el anfitrión)
-function hostPeerEvents(peer) {
-  // Si el navegador corta la conexión con el servidor de encuentro (pestaña en segundo plano,
-  // celular que cambia de app, wifi que parpadea), los que ya están siguen conectados pero nadie
-  // nuevo puede encontrar la sala. Volvemos a registrarla enseguida y cada vez que la pestaña vuelve.
-  peer.on('disconnected', () => keepHostReachable(peer));
-  peer.on('connection', conn => {
-    conn.lastSeen = Date.now();
-    conn.on('data', m => { conn.lastSeen = Date.now(); if (m.t !== 'ping') hostOnData(conn, m); });
-    conn.on('close', () => dropConn(conn));
-  });
-}
-function dropConn(conn) {
-  if (net.conns.get(conn.peer) !== conn) return;
-  const i = net.lobby.findIndex(p => p.id === conn.peer);
-  net.conns.delete(conn.peer);
-  try { conn.close(); } catch { }
-  if (i < 0) return;
-  if (net.started) net.lobby[i].online = false; else net.lobby.splice(i, 1);
-  broadcastLobby(); if (state) updateHUD();
-}
-let reconnectTimer = 0;
-function keepHostReachable(peer, delay = 800) {
-  if (net.mode !== 'host' || net.peer !== peer || peer.destroyed || !peer.disconnected) return;
-  clearTimeout(reconnectTimer);
-  reconnectTimer = setTimeout(() => {
-    if (net.peer !== peer || peer.destroyed || !peer.disconnected) return;
-    try { peer.reconnect(); } catch { }
-    keepHostReachable(peer, Math.min(delay * 2, 8000)); // si sigue sin red, reintenta con espera creciente
-  }, delay);
-}
-setInterval(() => { if (net.peer) keepHostReachable(net.peer); }, 5000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && net.peer) keepHostReachable(net.peer, 0); });
-window.addEventListener('online', () => { if (net.peer) keepHostReachable(net.peer, 0); });
-
-function hostOnData(conn, m) {
-  if (m.t === 'hello') {
-    let p = net.lobby.find(q => q.name === m.name && q.online === false);
-    if (!p && net.started) {
-      // la partida ya empezó: entra a mirar
-      net.conns.set(conn.peer, conn); (net.watchers ||= new Set()).add(conn.peer);
-      conn.send({ t: 'welcome', seat: -1, code: net.code, watching: true }); conn.send({ t: 'state', state, now: Date.now() });
-      toast(`${String(m.name || 'Alguien').slice(0, 16)} está mirando la partida`, '#c9a227', false);
-      return;
-    }
-    if (!p) {
-      if (net.lobby.length >= 6) return conn.send({ t: 'error', msg: 'La sala está llena (máximo 6).' });
-      let name = String(m.name || 'Jugador').slice(0, 16);
-      while (net.lobby.some(q => q.name === name)) name += '·';
-      p = { name, color: PALETTE.find(c => !net.lobby.some(q => q.color === c)), id: conn.peer, online: true };
-      net.lobby.push(p);
-    } else { p.id = conn.peer; p.online = true; }
-    net.conns.set(conn.peer, conn);
-    broadcastLobby();
-    if (net.started) { conn.send({ t: 'welcome', seat: net.lobby.indexOf(p), code: net.code }); conn.send({ t: 'state', state, now: Date.now() }); }
-    if (state) updateHUD();
-  } else if (m.t === 'action') {
-    const seat = net.lobby.findIndex(p => p.id === conn.peer);
-    if (!state || seat !== R.actor(state) || state.phase === 'over' || m.a?.type === 'timeout' || state.paused != null) return;
-    applyHere(m.a);
-  } else if (m.t === 'react') {
-    const seat = net.lobby.findIndex(p => p.id === conn.peer);
-    if (seat < 0) return;
-    broadcast({ t: 'react', seat, e: m.e }); showReact(seat, m.e);
-  } else if (m.t === 'rematch') {
-    voteRematch(net.lobby.findIndex(p => p.id === conn.peer));
-  } else if (m.t === 'resetVote') {
-    voteReset(net.lobby.findIndex(p => p.id === conn.peer));
-  } else if (m.t === 'color') {
-    cycleColor(net.lobby.findIndex(p => p.id === conn.peer));
-  }
-}
-function broadcast(m) { for (const c of net.conns.values()) if (c.open) c.send(m); }
-function broadcastLobby() {
-  const players = net.lobby.map(({ name, color, online }) => ({ name, color, online }));
-  const hostSeat = net.lobby.findIndex(p => p.id === 'host');
-  for (const c of net.conns.values()) if (c.open) c.send({ t: 'lobby', players, seat: net.lobby.findIndex(p => p.id === c.peer), code: net.code, hostSeat });
-  renderSetup();
-  if (state) { updateHUD(); updateSkip(); }
-}
-function broadcastState() { broadcast({ t: 'state', state, now: Date.now() }); }
+net.onStatus = netMsg;
+net.onLobby = () => { renderSetup(); if (state) { updateHUD(); updateSkip(); } };
+net.getState = () => state;
+// anfitrión: llega una jugada. El asiento lo pone la red; solo juega a quien le toca y no con la partida en pausa
+net.onAction = (seat, a) => {
+  if (!state || seat !== R.actor(state) || state.phase === 'over' || a?.type === 'timeout' || state.paused != null) return;
+  applyHere(a);
+};
+// cliente: llega el estado de la partida
+net.onState = ({ state: st, fresh }) => {
+  if (!state || fresh) { rematch = { votes: [], deadline: 0 }; begin(st); }
+  else { const info = snapInfo(); state = st; afterState(info); updatePause(); }
+};
+net.onWatcher = name => toast(`${name} está mirando la partida`, '#c9a227', false);
+net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#c9a227', false);
+net.onBecomingHost = () => timeLeft(); // lo que le quedaba al turno, medido con el reloj del anfitrión anterior
+net.onBecameHost = left => {
+  if (state && state.opts.timer && state.paused == null && left != null) state.deadline = Date.now() + Math.max(5000, left);
+  toast('Ahora llevás vos la partida', '#2e9d58', false);
+  save(); updatePause(); updateSkip();
+};
+// mensajes propios de Comarca: el anfitrión los recibe de un jugador, los clientes del anfitrión
+net.on('react', (m, seat) => {
+  if (net.isHost) { if (seat < 0) return; broadcast({ t: 'react', seat, e: m.e }); showReact(seat, m.e); }
+  else showReact(m.seat, m.e);
+});
+net.on('rematch', (m, seat) => {
+  if (net.isHost) voteRematch(seat);
+  else { rematch = { votes: m.votes, deadline: m.deadline ? m.deadline + (net.skew || 0) : 0 }; renderRematch(); }
+});
+net.on('resetVote', (m, seat) => {
+  if (net.isHost) return voteReset(seat);
+  const isNew = !(resetVote.deadline > Date.now()) && m.votes.length;
+  resetVote = { votes: m.votes, deadline: m.deadline ? m.deadline + (net.skew || 0) : 0, by: m.by };
+  renderVoteBar(); if (isNew && !m.votes.includes(net.seat)) sfx.score();
+});
 function hostStart() {
   if (net.lobby.length < 2) return netMsg('Hacen falta al menos 2 jugadores en la sala.');
   const exp = [...document.querySelectorAll('[data-exp]:checked')].map(i => i.dataset.exp);
-  net.started = true;
-  broadcastLobby();
+  net.markStarted();
   begin(R.newGame({ players: net.lobby, river: $('#optRiver').checked, farmers: $('#optFarmers').checked, abbot: $('#optAbbot').checked, big: $('#optBig').checked, exp, size: setupSize, timer: setupTimer }));
-  broadcastState();
-}
-async function joinRoom(codeArg) {
-  if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS). Revisá tu conexión.');
-  const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
-  const code = (codeArg || $('#joinCode').value).trim().toUpperCase();
-  if (code.length !== 5) return netMsg('El código tiene 5 letras.');
-  netMsg('Conectando…');
-  net.mode = 'client'; net.code = code; net.lobby = [];
-  const opts = await peerOptions();
-  if (net.mode !== 'client' || net.code !== code) return;
-  const peer = (net.peer = new Peer(opts));
-  const giveUp = setTimeout(() => {
-    if (net.peer !== peer || net.lobby.length) return;
-    netMsg('No se pudo entrar a la sala. Pedile a quien la creó que vuelva a la pestaña del juego y probá de nuevo. Si sigue sin andar, puede ser tu red (datos móviles o wifi con restricciones).');
-    try { peer.destroy(); } catch { }
-    net.mode = null; net.code = null; renderSetup();
-  }, 15000);
-  peer.on('open', () => connectToHost(peer, () => clearTimeout(giveUp)));
-  peer.on('error', e => { netMsg(e.type === 'peer-unavailable' ? 'No hay ninguna sala con ese código.' : 'Error de conexión: ' + e.type); if (!net.started) leaveNet(); });
-}
-function connectToHost(peer, onOpen) {
-  const conn = (net.host = peer.connect(PEER_PREFIX + net.code, { reliable: true }));
-  conn.on('open', () => { onOpen?.(); net.migrating = false; net.lastSeen = Date.now(); conn.send({ t: 'hello', name: myName() || net.lobby[net.seat]?.name }); });
-  conn.on('data', clientOnData);
-  conn.on('close', () => {
-    if (net.host !== conn || net.mode !== 'client') return;
-    if (net.started && state) return hostLeft();
-    toast('Se perdió la conexión con la sala', '#c8372d', false); netMsg('Se perdió la conexión con la sala.');
-  });
-  return conn;
-}
-function clientOnData(m) {
-  net.lastSeen = Date.now();
-  if (m.t === 'ping') return;
-  if (m.t === 'lobby') { net.lobby = m.players; net.hostSeat = m.hostSeat ?? 0; if (m.seat >= 0) { net.seat = m.seat; net.watching = false; } else if (net.started) { net.watching = true; net.seat = -1; } netMsg(''); renderSetup(); if (state && net.started) updateHUD(); }
-  else if (m.t === 'welcome') { net.seat = m.seat; if (m.watching) { net.watching = true; toast('La partida ya había empezado: entraste a mirar', '#c9a227', false); } }
-  else if (m.t === 'error') { netMsg(m.msg); leaveNet(); }
-  else if (m.t === 'react') showReact(m.seat, m.e);
-  else if (m.t === 'rematch') { rematch = { votes: m.votes, deadline: m.deadline ? m.deadline + (net.skew || 0) : 0 }; renderRematch(); }
-  else if (m.t === 'resetVote') { const isNew = !(resetVote.deadline > Date.now()) && m.votes.length; resetVote = { votes: m.votes, deadline: m.deadline ? m.deadline + (net.skew || 0) : 0, by: m.by }; renderVoteBar(); if (isNew && !m.votes.includes(net.seat)) sfx.score(); }
-  else if (m.t === 'state') {
-    if (m.now) net.skew = Date.now() - m.now;
-    if (!net.started || !state || m.fresh) { net.started = true; rematch = { votes: [], deadline: 0 }; begin(m.state); }
-    else { const info = snapInfo(); state = m.state; afterState(info); updatePause(); }
-  }
-}
-
-// Latido: la conexión directa entre navegadores no siempre avisa cuando la otra pestaña se cierra,
-// así que cada 2 s todos mandan un "sigo acá". Si el anfitrión calla 7 s, se busca uno nuevo;
-// si un jugador calla 10 s, el anfitrión lo marca desconectado.
-setInterval(() => {
-  if (net.mode === 'host') {
-    broadcast({ t: 'ping' });
-    for (const c of [...net.conns.values()]) if (Date.now() - (c.lastSeen || 0) > 10000) dropConn(c);
-  } else if (net.mode === 'client' && net.host?.open) {
-    try { net.host.send({ t: 'ping' }); } catch { }
-    if (net.started && state && !net.migrating && Date.now() - (net.lastSeen || Date.now()) > 7000) { try { net.host.close(); } catch { } hostLeft(); }
-  }
-}, 2000);
-
-// ============ si se va el anfitrión, la partida sigue ============
-// Todos tienen el último estado. Se elige un nuevo anfitrión siempre igual en todas las compus:
-// el primer jugador conectado (en orden de asiento) que no sea el que se fue. Ese registra la
-// MISMA sala (mismo código y link) y los demás se vuelven a conectar solos, por su nombre.
-// Si el elegido tampoco está, a los pocos segundos lo intenta el siguiente.
-function hostLeft() {
-  if (net.migrating) return;
-  net.migrating = true;
-  const gone = net.hostSeat ?? 0;
-  if (net.lobby[gone]) net.lobby[gone].online = false;
-  toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#c9a227', false);
-  updateHUD();
-  const order = net.lobby.map((p, i) => i).filter(i => i !== gone && net.lobby[i].online !== false);
-  const rank = net.watching ? -1 : order.indexOf(net.seat);
-  const t0 = Date.now();
-  const tryJoin = () => {
-    if (!net.migrating || net.mode !== 'client') return;
-    if (Date.now() - t0 > 120000) { net.migrating = false; toast('No se pudo seguir la partida online', '#c8372d', false); return; }
-    try { connectToHost(net.peer); } catch { }
-    if (rank >= 0 && Date.now() - t0 >= 1500 + rank * 6000) claimHost();
-    setTimeout(tryJoin, 2500);
-  };
-  setTimeout(tryJoin, 1200);
-}
-let claiming = false;
-async function claimHost() {
-  if (claiming || net.mode !== 'client') return;
-  claiming = true;
-  const opts = await peerOptions();
-  const peer = new Peer(PEER_PREFIX + net.code, opts);
-  peer.on('open', () => { claiming = false; if (net.mode === 'client' && net.migrating) becomeHost(peer); else peer.destroy(); });
-  peer.on('error', e => { if (e.type === 'unavailable-id') { claiming = false; try { peer.destroy(); } catch { } } });
-  setTimeout(() => { if (claiming) { claiming = false; try { peer.destroy(); } catch { } } }, 8000);
-}
-function becomeHost(peer) {
-  const old = net.peer;
-  const left = timeLeft();
-  net.mode = 'host'; net.migrating = false; net.host = null; net.conns = new Map(); net.watchers = new Set();
-  net.lobby = net.lobby.map((p, i) => ({ ...p, id: i === net.seat ? 'host' : null, online: i === net.seat }));
-  net.peer = peer; peer.wasOpen = true;
-  peer.on('error', e => { if (['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(e.type)) keepHostReachable(peer); });
-  hostPeerEvents(peer);
-  try { old?.destroy(); } catch { }
-  if (state && state.opts.timer && state.paused == null && left != null) state.deadline = Date.now() + Math.max(5000, left);
-  toast('Ahora llevás vos la partida', '#2e9d58', false);
-  save(); broadcastLobby(); updatePause(); updateSkip();
+  net.pushState(state, true);
 }
 // Si le toca a alguien desconectado, quien lleva la partida puede pasarle el turno
 function updateSkip() {
@@ -2735,9 +2544,9 @@ function updateSkip() {
   if (!b.hidden) b.textContent = `Pasar el turno de ${state.players[a].name} (desconectado)`;
 }
 $('#skipAway').onclick = () => { if (state && state.paused == null) applyHere({ type: 'timeout' }); updateSkip(); };
-$('#createRoom').onclick = createRoom;
-$('#joinRoom').onclick = () => joinRoom();
-$('#joinCode').onkeydown = e => { if (e.key === 'Enter') joinRoom(); };
+$('#createRoom').onclick = () => net.createRoom(myName());
+$('#joinRoom').onclick = () => net.joinRoom(myName(), $('#joinCode').value);
+$('#joinCode').onkeydown = e => { if (e.key === 'Enter') net.joinRoom(myName(), $('#joinCode').value); };
 $('#copyLink').onclick = async () => {
   const url = `${location.origin}${location.pathname}?sala=${net.code}`;
   try { await navigator.clipboard.writeText(url); $('#copyLink').textContent = '¡Copiado!'; setTimeout(() => ($('#copyLink').textContent = 'Copiar link'), 1500); } catch { prompt('Copiá este link:', url); }

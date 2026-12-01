@@ -4,6 +4,7 @@ import * as TB from './table.js?v=2';
 import * as H from './help.js?v=2';
 import * as W from './world.js?v=3';
 import * as D from './dice.js?v=2';
+import { Net } from '../../core/net.js?v=1';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
@@ -19,18 +20,8 @@ let mode = null;        // qué está construyendo el jugador: 'road' | 'settlem
 let hoverId = null;
 let tradeTab = 'bank', bankGive = null, bankGet = null, offerGive = {}, offerGet = {};
 
-// ============ red (PeerJS, mismo sistema que Comarca) ============
-const net = { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false };
-const PEER_PREFIX = 'isla-sala-';
-const TURN = { username: '24c02eeeaadce473011d9afa', credential: 'TAAyEDRHBJz/uJok' };
-const ICE_SERVERS = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun.relay.metered.ca:80'] },
-  { urls: 'turn:global.relay.metered.ca:80', ...TURN },
-  { urls: 'turn:global.relay.metered.ca:80?transport=tcp', ...TURN },
-  { urls: 'turn:global.relay.metered.ca:443', ...TURN },
-  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', ...TURN },
-];
-const peerOptions = () => ({ config: { iceServers: ICE_SERVERS } });
+// ============ red (core/net.js: la misma que usa Comarca) ============
+const net = new Net({ prefix: 'isla-sala-', palette: PALETTE, forceRelay: new URLSearchParams(location.search).has('relay') });
 
 // ¿De quién es la mano que se ve? Online: la tuya. En la misma compu: la de quien tiene que jugar.
 function viewer() {
@@ -139,7 +130,7 @@ function popAt(world, html, color) {
 // ============ jugar ============
 function dispatch(a) {
   if (!state) return;
-  if (net.mode === 'client') { net.host?.open && net.host.send({ t: 'action', a }); return; }
+  if (net.mode === 'client') return net.sendAction(a);
   const by = net.mode === 'host' ? net.seat : a.by ?? viewer();
   if (!R.allowed(state, by, a)) return;
   applyHere({ ...a, by });
@@ -151,7 +142,7 @@ function applyHere(a) {
   state = next;
   if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(prev);
-  if (net.mode === 'host') broadcast({ t: 'state', state });
+  if (net.mode === 'host') net.pushState(state);
 }
 function afterState(prev, fresh = false) {
   if (!prev || prev.turn !== state.turn || prev.phase !== state.phase) mode = null;
@@ -696,98 +687,34 @@ function stepIntro(dt) {
 
 // ============ online ============
 const netMsg = t => ($('#netMsg').textContent = t || '');
-function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from({ length: 5 }, () => A[Math.floor(Math.random() * A.length)]).join(''); }
 function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
-function leaveNet() { try { net.peer?.destroy(); } catch { } Object.assign(net, { mode: null, peer: null, conns: new Map(), host: null, code: null, seat: 0, lobby: [], started: false }); renderSetup(); }
-function broadcast(m) { for (const c of net.conns.values()) if (c.open) c.send(m); }
-function broadcastLobby() {
-  const players = net.lobby.map(({ name, color, online }) => ({ name, color, online }));
-  for (const c of net.conns.values()) if (c.open) c.send({ t: 'lobby', players, seat: net.lobby.findIndex(p => p.id === c.peer), code: net.code });
-  renderSetup(); if (state) renderHUD();
-}
-function createRoom() {
-  if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS).');
-  const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
-  netMsg('Creando sala…');
-  net.mode = 'host'; net.code = genCode(); net.seat = 0;
-  net.lobby = [{ name, color: PALETTE[0], id: 'host', online: true }];
-  const peer = (net.peer = new Peer(PEER_PREFIX + net.code, peerOptions()));
-  peer.on('open', () => { netMsg(''); renderSetup(); });
-  peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); net.mode = null; return createRoom(); } netMsg('Error de conexión: ' + e.type); });
-  peer.on('disconnected', () => setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch { } }, 800));
-  peer.on('connection', conn => {
-    conn.lastSeen = Date.now();
-    conn.on('data', m => { conn.lastSeen = Date.now(); if (m.t !== 'ping') hostOnData(conn, m); });
-    conn.on('close', () => dropConn(conn));
-  });
-}
-function dropConn(conn) {
-  if (net.conns.get(conn.peer) !== conn) return;
-  const i = net.lobby.findIndex(p => p.id === conn.peer);
-  net.conns.delete(conn.peer);
-  if (i < 0) return;
-  if (net.started) net.lobby[i].online = false; else net.lobby.splice(i, 1);
-  broadcastLobby();
-}
-function hostOnData(conn, m) {
-  if (m.t === 'hello') {
-    let p = net.lobby.find(q => q.name === m.name && q.online === false);
-    if (!p && net.started) return conn.send({ t: 'error', msg: 'La partida ya empezó.' });
-    if (!p) {
-      if (net.lobby.length >= 6) return conn.send({ t: 'error', msg: 'La sala está llena (máximo 6).' });
-      let name = String(m.name || 'Jugador').slice(0, 16);
-      while (net.lobby.some(q => q.name === name)) name += '·';
-      p = { name, color: PALETTE.find(c => !net.lobby.some(q => q.color === c)), id: conn.peer, online: true };
-      net.lobby.push(p);
-    } else { p.id = conn.peer; p.online = true; }
-    net.conns.set(conn.peer, conn);
-    broadcastLobby();
-    if (net.started) conn.send({ t: 'state', state, fresh: true });
-  } else if (m.t === 'action') {
-    const seat = net.lobby.findIndex(p => p.id === conn.peer);
-    if (!state || seat < 0 || !R.allowed(state, seat, m.a || {})) return;
-    const act = { ...m.a, by: seat }; delete act.dice; // los dados los tira siempre el anfitrión
-    applyHere(act);
-  }
-}
+const leaveNet = () => net.leave();
+net.onStatus = netMsg;
+net.onLobby = () => { renderSetup(); if (state) renderHUD(); };
+net.getState = () => state;
+// anfitrión: llega una jugada de un jugador. El asiento lo pone la red (no la jugada) y los dados salen solo del rng
+net.onAction = (seat, a) => {
+  if (!state || !R.allowed(state, seat, a || {})) return;
+  const act = { ...a, by: seat }; delete act.dice;
+  applyHere(act);
+};
+// cliente: llega el estado de la partida
+net.onState = ({ state: st, fresh }) => {
+  if (!state || fresh) begin(st);
+  else { const prev = state; state = st; afterState(prev); }
+};
+net.onWatcher = name => toast(`${name} está mirando la partida`, '#c9a227');
+net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#c9a227');
+net.onBecameHost = () => toast('Ahora llevás vos la partida', '#2e9d58');
 function hostStart() {
   if (net.lobby.length < 2) return netMsg('Hacen falta al menos 2 jugadores en la sala.');
-  net.started = true; broadcastLobby();
+  net.markStarted();
   begin(R.newGame(gameOpts(net.lobby.map(({ name, color }) => ({ name, color })))));
-  broadcast({ t: 'state', state, fresh: true });
+  net.pushState(state, true);
 }
-function joinRoom() {
-  if (typeof Peer === 'undefined') return netMsg('No se pudo cargar la librería online (PeerJS).');
-  const name = myName(); if (!name) return netMsg('Poné tu nombre primero.');
-  const code = $('#joinCode').value.trim().toUpperCase();
-  if (code.length !== 5) return netMsg('El código tiene 5 letras.');
-  netMsg('Conectando…');
-  net.mode = 'client'; net.code = code; net.lobby = [];
-  const peer = (net.peer = new Peer(peerOptions()));
-  peer.on('open', () => {
-    const conn = (net.host = peer.connect(PEER_PREFIX + code, { reliable: true }));
-    conn.on('open', () => conn.send({ t: 'hello', name }));
-    conn.on('data', clientOnData);
-    conn.on('close', () => { if (net.host === conn) toast('Se perdió la conexión con la sala', '#c8372d'); });
-  });
-  peer.on('error', e => { netMsg(e.type === 'peer-unavailable' ? 'No hay ninguna sala con ese código.' : 'Error de conexión: ' + e.type); if (!net.started) leaveNet(); });
-}
-function clientOnData(m) {
-  if (m.t === 'ping') return;
-  if (m.t === 'lobby') { net.lobby = m.players; if (m.seat >= 0) net.seat = m.seat; netMsg(''); renderSetup(); if (state) renderHUD(); }
-  else if (m.t === 'error') { netMsg(m.msg); leaveNet(); }
-  else if (m.t === 'state') {
-    if (!state || m.fresh) { net.started = true; begin(m.state); }
-    else { const prev = state; state = m.state; afterState(prev); }
-  }
-}
-setInterval(() => {
-  if (net.mode === 'host') { broadcast({ t: 'ping' }); for (const c of [...net.conns.values()]) if (Date.now() - (c.lastSeen || 0) > 10000) dropConn(c); }
-  else if (net.mode === 'client' && net.host?.open) { try { net.host.send({ t: 'ping' }); } catch { } }
-}, 2000);
-$('#createRoom').onclick = createRoom;
-$('#joinRoom').onclick = joinRoom;
-$('#joinCode').onkeydown = e => { if (e.key === 'Enter') joinRoom(); };
+$('#createRoom').onclick = () => net.createRoom(myName());
+$('#joinRoom').onclick = () => net.joinRoom(myName(), $('#joinCode').value);
+$('#joinCode').onkeydown = e => { if (e.key === 'Enter') net.joinRoom(myName(), $('#joinCode').value); };
 $('#copyLink').onclick = async () => {
   const url = `${location.origin}${location.pathname}?sala=${net.code}`;
   try { await navigator.clipboard.writeText(url); $('#copyLink').textContent = '¡Copiado!'; setTimeout(() => ($('#copyLink').textContent = 'Copiar link'), 1500); } catch { prompt('Copiá este link:', url); }
@@ -850,4 +777,4 @@ if (new URLSearchParams(location.search).has('debug')) window.isla = {
   // adelantar el tiempo de las animaciones (para probar con la pestaña en segundo plano)
   tick(sec = 1, dt = 1 / 30) { let t = clock.elapsedTime; for (let k = 0; k < sec / dt; k++) { t += dt; hands.update(dt); D.update(dt, t); TB.animate(dt, t); stepIntro(dt); W.animWorld(dt, t, hoverId); } const busy = hands.busy() || D.busy(); if (!busy && state) updateOptions(); },
   get intro() { return introRunning; },
-  R, W, D, TB, get state() { return state; }, set state(s) { state = s; afterState(null, true); }, dispatch, begin };
+  R, W, D, TB, net, get state() { return state; }, set state(s) { state = s; afterState(null, true); }, dispatch, begin };
