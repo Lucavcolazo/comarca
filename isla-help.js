@@ -99,7 +99,7 @@ export function rulesHTML(st) {
   const I = images(), img = (k, cls = '') => `<img class="hi ${cls}" src="${I[k]}" alt="">`;
   const T = R.TERRAIN, cost = k => Object.entries(R.COST[k]).map(([r, c]) => W.RES_EMOJI[r].repeat(c)).join('');
   return `
-  <nav class="htoc">${[['objetivo', 'Objetivo'], ['isla', 'La isla'], ['armado', 'Preparación'], ['orden', 'Quién empieza'], ['fundacion', 'Fundación'], ['turno', 'El turno'], ['construir', 'Construir'], ['comercio', 'Comercio'], ['siete', 'El 7 y el bandido'], ['cartas', 'Cartas de desarrollo'], ['premios', 'Premios'], ['pareja', '5 y 6 jugadores'], ['ganar', 'Ganar'], ['controles', 'Controles']].map(([id, t]) => `<a href="#h-${id}">${t}</a>`).join('')}</nav>
+  <nav class="htoc">${[['objetivo', 'Objetivo'], ['isla', 'La isla'], ['armado', 'Preparación'], ['orden', 'Quién empieza'], ['fundacion', 'Fundación'], ['turno', 'El turno'], ['construir', 'Construir'], ['comercio', 'Comercio'], ['siete', 'El 7 y el bandido'], ['cartas', 'Cartas de desarrollo'], ['premios', 'Premios'], ['pareja', '5 y 6 jugadores'], ['ganar', 'Ganar'], ['controles', 'Controles'], ['musica', 'Música']].map(([id, t]) => `<a href="#h-${id}">${t}</a>`).join('')}</nav>
 
   <section id="h-objetivo"><h3>🎯 Objetivo</h3>
   <p>Ser el primero en llegar a <b>${st?.target || 10} puntos</b> <b>en tu propio turno</b>. Los puntos salen de:</p>
@@ -171,6 +171,17 @@ export function rulesHTML(st) {
   <section id="h-ganar"><h3>👑 Ganar</h3>
   <div class="hrow">${img('city', 'sm')}${img('dev_vp', 'card')}${img('army', 'card')}${img('longest', 'card')}</div>
   <p>Gana el primero que llega a ${st?.target || 10} puntos <b>en su turno</b> (también en el turno en pareja). Las cartas de punto escondidas cuentan: se dan vuelta al ganar. Si los puntos se completan fuera de tu turno, ganás al empezar tu turno.</p></section>
+
+  <section id="h-musica"><h3>🎵 Música</h3>
+  <p>Temas medievales con licencias libres:</p>
+  <ul class="credits">
+    <li>Alexander Nakarada: <i>One Bard Band</i>, <i>Tavern Brawl</i> (con Kevin MacLeod), <i>Forest Walk</i>, <i>Adventure</i>, <i>Now We Ride</i> · CC BY 4.0</li>
+    <li>RandomMind: <i>The Old Tower Inn</i>, <i>King's Feast</i>, <i>Market Day</i>, <i>Exploration</i>, <i>Rejoicing</i> · CC0</li>
+    <li>Darren Curtis: <i>Fireside Tales</i>, <i>Ale And Anecdotes</i>, <i>A Robust Crew</i> · CC BY 3.0</li>
+    <li>Keys of Moon: <i>Minstrel's Song</i> · CC BY 4.0</li>
+    <li>PeriTune: <i>Bustling Village</i> · CC BY 4.0</li>
+  </ul>
+  <p>El panel 🔊 (arriba en la partida, o arriba a la izquierda en la pantalla de inicio) prende y apaga la música y los efectos, cambia el volumen y pasa al siguiente tema.</p></section>
 
   <section id="h-controles"><h3>🖱️ Controles</h3>
   <div class="hrow">${img('mouse', 'wide')}</div>

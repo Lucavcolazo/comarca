@@ -151,6 +151,13 @@ button:disabled{opacity:.38;cursor:not-allowed;transform:none}
 #gameMenu{position:fixed;top:64px;right:12px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:6px}
 #gameMenu button{text-align:left;padding:10px 12px}
 #soundPanel{position:fixed;top:64px;right:100px;width:250px;padding:14px;z-index:40;display:flex;flex-direction:column;gap:10px;font-size:13px}
+#soundPanel.fromSetup{z-index:60;top:70px;right:auto;left:calc(50% - 230px)}
+.sndSetup{position:absolute;top:14px;left:14px}
+#btnSound .x,#btnSoundSetup .x{display:none}
+#btnSound.muted .x,#btnSoundSetup.muted .x{display:inline}
+#btnSound.muted .w1,#btnSound.muted .w2,#btnSoundSetup.muted .w1,#btnSoundSetup.muted .w2{display:none}
+.mcard .gamepick{margin-top:26px}
+.credits{margin:4px 0 8px;padding-left:18px;font-size:13px}.credits li{margin:2px 0}
 .sp-row{display:flex;flex-direction:column;gap:4px}.sp-row label{display:flex;align-items:center;gap:6px;font-weight:600}.sp-row input[type=range]{width:100%;accent-color:var(--gold)}
 #sNow{color:var(--mute);font-size:12px}
 #banner{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:30;padding:12px 22px;border-radius:14px;background:rgba(26,20,15,.88);border:1px solid var(--gold);color:var(--ink);font:700 17px Cinzel,serif;letter-spacing:.03em;text-align:center;max-width:calc(100vw - 40px);box-shadow:0 12px 34px #000a;pointer-events:none}
@@ -217,7 +224,7 @@ button:disabled{opacity:.38;cursor:not-allowed;transform:none}
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><path d="M8 0v3M8 13v3M0 8h3M13 8h3"/></svg>
       </button>
       <button id="btnSound" class="icon" title="Sonido y música">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.8 3.6a6 6 0 0 1 0 8.8"/></svg>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg>
       </button>
       <button id="btnHelp" class="icon" title="Reglas">?</button>
       <button id="btnMenu" class="icon" title="Menú">
@@ -242,14 +249,15 @@ button:disabled{opacity:.38;cursor:not-allowed;transform:none}
 
 <div id="soundPanel" class="panel" hidden>
   <div class="sp-row"><label><input type="checkbox" id="sMusic"> Música</label><input type="range" id="sMusicVol" min="0" max="100"></div>
-  <div class="sp-row"><label><input type="checkbox" id="sSfx"> Efectos</label><input type="range" id="sSfxVol" min="0" max="100"></div>
+  <div class="sp-row"><label><input type="checkbox" id="sSfx"> Efectos y avisos</label><input type="range" id="sSfxVol" min="0" max="100"></div>
   <div id="sNow"></div>
-  <button id="sNext">Siguiente tema</button>
+  <div class="row2"><button id="sNext">Siguiente tema</button><button id="sCredits">Créditos</button></div>
 </div>
 
 <div id="setup" class="modal">
   <div class="mcard">
     <button id="closeSetup" class="icon x" hidden title="Volver a la partida">✕</button>
+    <button id="btnSoundSetup" class="icon sndSetup" title="Música y sonido"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button>
     <div class="gamepick"><a href="./index.html">Comarca · fichas</a><span>La Isla · hexágonos</span></div>
     <h1>La Isla</h1>
     <p class="sub">Fundá pueblos en una isla de hexágonos, juntá madera, ladrillo, lana, trigo y piedra, comerciá con los demás y llegá primero a los puntos.</p>

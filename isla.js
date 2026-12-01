@@ -103,16 +103,22 @@ function renderSoundPanel() {
   const c = snd.cfg;
   $('#sMusic').checked = c.musicOn; $('#sMusicVol').value = Math.round(c.musicVol * 100);
   $('#sSfx').checked = c.sfxOn; $('#sSfxVol').value = Math.round(c.sfxVol * 100);
-  $('#sNow').innerHTML = snd.now ? `<b>${esc(snd.now.title)}</b><br>${esc(snd.now.author)} · ${snd.now.license}` : 'La música arranca cuando tocás algo.';
+  $('#sNow').innerHTML = snd.now ? `<b>${esc(snd.now.title)}</b><br>${esc(snd.now.author)} · ${snd.now.license}` : (c.musicOn ? 'La música arranca cuando tocás algo en la página.' : 'Música apagada');
+  for (const b of ['#btnSound', '#btnSoundSetup']) $(b)?.classList.toggle('muted', !c.musicOn && !c.sfxOn);
 }
-$('#btnSound').onclick = e => { e.stopPropagation(); snd.unlocked = true; $('#soundPanel').hidden = !$('#soundPanel').hidden; renderSoundPanel(); };
-$('#sMusic').onchange = e => { snd.cfg.musicOn = e.target.checked; saveSnd(); applyMusic(); };
+// el mismo panel de sonido que en Comarca, también desde la pantalla de inicio
+const toggleSoundPanel = e => { e.stopPropagation(); snd.unlocked = true; const el = $('#soundPanel'); el.hidden = !el.hidden; el.classList.toggle('fromSetup', !$('#setup').hidden); renderSoundPanel(); };
+$('#btnSound').onclick = toggleSoundPanel;
+$('#btnSoundSetup').onclick = toggleSoundPanel;
+$('#sCredits').onclick = () => { $('#soundPanel').hidden = true; openHelp('musica'); };
+$('#sMusic').onchange = e => { snd.cfg.musicOn = e.target.checked; saveSnd(); applyMusic(); renderSoundPanel(); };
 $('#sMusicVol').oninput = e => { snd.cfg.musicVol = e.target.value / 100; saveSnd(); if (snd.music) snd.music.volume = snd.cfg.musicVol; };
-$('#sSfx').onchange = e => { snd.cfg.sfxOn = e.target.checked; saveSnd(); };
+$('#sSfx').onchange = e => { snd.cfg.sfxOn = e.target.checked; saveSnd(); renderSoundPanel(); if (snd.cfg.sfxOn) sfx.turn(); };
+$('#sSfxVol').onchange = () => sfx.coin();
 $('#sSfxVol').oninput = e => { snd.cfg.sfxVol = e.target.value / 100; saveSnd(); };
 $('#sNext').onclick = () => { snd.cfg.musicOn = true; saveSnd(); snd.unlocked = true; if (!snd.music) applyMusic(); nextTrack(); };
 document.addEventListener('pointerdown', e => {
-  if (!$('#soundPanel').hidden && !e.target.closest('#soundPanel, #btnSound')) $('#soundPanel').hidden = true;
+  if (!$('#soundPanel').hidden && !e.target.closest('#soundPanel, #btnSound, #btnSoundSetup')) $('#soundPanel').hidden = true;
   if (!$('#gameMenu').hidden && !e.target.closest('#gameMenu, #btnMenu')) $('#gameMenu').hidden = true;
 });
 
