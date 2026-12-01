@@ -1,4 +1,4 @@
-// isla-world.js — la parte 3D de "La Isla": misma sala, mesa, personajes y manos que Comarca (hall.js),
+// games/isla/world.js — la parte 3D de "La Isla": misma sala, mesa, personajes y manos que Comarca (hall.js),
 // y encima la isla de hexágonos hecha a mano con geometría de Three.js (sin modelos descargados).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -9,8 +9,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildHall, Seats, Hands, mergeStatic, TABLE_R } from './hall.js?v=9';
-import * as R from './isla-rules.js?v=2';
+import { buildHall, Seats, Hands, mergeStatic, TABLE_R } from '../../core/hall.js?v=10';
+import * as R from './rules.js?v=3';
 
 export { THREE };
 export const H = 0.16;          // grosor de los hexágonos de tierra

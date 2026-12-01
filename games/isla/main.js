@@ -1,9 +1,9 @@
-// isla.js — "La Isla": la partida, el HUD, los clics y el juego online. El 3D está en isla-world.js.
-import * as R from './isla-rules.js?v=2';
-import * as TB from './isla-table.js?v=1';
-import * as H from './isla-help.js?v=1';
-import * as W from './isla-world.js?v=2';
-import * as D from './isla-dice.js?v=1';
+// games/isla/main.js — "La Isla": la partida, el HUD, los clics y el juego online. El 3D está en world.js.
+import * as R from './rules.js?v=3';
+import * as TB from './table.js?v=2';
+import * as H from './help.js?v=2';
+import * as W from './world.js?v=3';
+import * as D from './dice.js?v=2';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);

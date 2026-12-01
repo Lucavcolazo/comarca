@@ -1,8 +1,8 @@
 // tests/helpers.js — conductores de partidas al azar, compartidos por los tests de todas las fases.
 // Eligen siempre entre las jugadas legales (legalActions), así también prueban que la lista alcanza para terminar.
 import assert from 'node:assert/strict';
-import * as C from '../rules.js';
-import * as I from '../isla-rules.js';
+import * as C from '../games/comarca/rules.js';
+import * as I from '../games/isla/rules.js';
 import { createRng } from '../core/rng.js';
 import { startRecord, recordMove } from '../core/replay.js';
 

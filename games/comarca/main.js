@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as R from './rules.js?v=12';
-import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from './hall.js?v=9';
+import * as R from './rules.js?v=13';
+import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from '../../core/hall.js?v=10';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -2118,7 +2118,8 @@ setInterval(() => {
 
 // ============ guardado ============
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { } }
-function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 3 ? s : null; } // las partidas guardadas con la versión 2 traían la semilla en el estado: se descartan catch { return null; } }
+// las partidas guardadas con la versión 2 traían la semilla en el estado: se descartan
+function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 3 ? s : null; } catch { return null; } }
 
 // ============ pantalla de inicio ============
 let setupPlayers = (() => {

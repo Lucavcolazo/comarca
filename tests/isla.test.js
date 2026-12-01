@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as R from '../isla-rules.js';
+import * as R from '../games/isla/rules.js';
 import { dice as rollsOf } from '../core/rng.js';
 
 const P = n => Array.from({ length: n }, (_, i) => ({ name: 'J' + i, color: '#' + i + '00' }));

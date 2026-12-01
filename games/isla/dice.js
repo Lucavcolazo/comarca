@@ -1,13 +1,13 @@
-// isla-dice.js — los dados de verdad: se agitan en un vaso con el mouse, se tiran sobre la mesa con física
+// games/isla/dice.js — los dados de verdad: se agitan en un vaso con el mouse, se tiran sobre la mesa con física
 // (cannon-es), chocan con las piezas y las tiran, y al final todo vuelve a su lugar y los dados quedan a la vista.
 //
 // Para que en todas las compus salga el mismo número, la física solo decide CÓMO caen: el número lo pone
 // el anfitrión (las reglas). Se simula la tirada entera de una vez, se mira qué cara quedó arriba y se gira
 // el dibujo del dado para que esa cara muestre el número que salió. Después se reproduce lo grabado.
 import * as CANNON from 'cannon-es';
-import * as W from './isla-world.js?v=2';
-import { TABLE_R } from './hall.js?v=9';
-import * as TB from './isla-table.js?v=1';
+import * as W from './world.js?v=3';
+import { TABLE_R } from '../../core/hall.js?v=10';
+import * as TB from './table.js?v=2';
 const { THREE, scene, camera, board, seats, hands } = W;
 
 const G = 70;            // gravedad (la mesa mide ~48 unidades: con esto la caída se ve natural)

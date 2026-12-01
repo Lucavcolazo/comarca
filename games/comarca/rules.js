@@ -1,7 +1,7 @@
 // rules.js — lógica pura del juego (sin DOM). Pensada para poder correr también en un servidor
 // cuando agreguemos multijugador online: todo el estado es JSON y avanza solo con applyAction().
 
-import { createRng, defaultRng, draw, randomSeed } from './core/rng.js';
+import { createRng, defaultRng, draw, randomSeed } from '../../core/rng.js';
 
 export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N, E, S, O
 export const key = (x, y) => x + ',' + y;

@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as nodeCrypto from 'node:crypto';
-import * as C from '../rules.js';
-import * as I from '../isla-rules.js';
+import * as C from '../games/comarca/rules.js';
+import * as I from '../games/isla/rules.js';
 import { createRng, scripted, recorder, replayer, shuffle, draw } from '../core/rng.js';
 import { sha256, sha256Hex, toHex, canonical, stateHash } from '../core/hash.js';
 import { startRecord, recordMove, replay, isNoop } from '../core/replay.js';

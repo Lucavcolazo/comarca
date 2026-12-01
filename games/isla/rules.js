@@ -1,7 +1,7 @@
-// isla-rules.js — reglas de "La Isla": colonizar una isla de hexágonos, juntar recursos, comerciar y construir.
+// games/isla/rules.js — reglas de "La Isla": colonizar una isla de hexágonos, juntar recursos, comerciar y construir.
 // Motor puro (sin DOM): el estado es JSON y cada jugada pasa por applyAction, igual que rules.js.
 
-import { createRng, defaultRng, shuffle, draw, randomSeed } from './core/rng.js';
+import { createRng, defaultRng, shuffle, draw, randomSeed } from '../../core/rng.js';
 
 export const RES = ['madera', 'ladrillo', 'lana', 'trigo', 'piedra'];
 export const RES_NAME = { madera: 'Madera', ladrillo: 'Ladrillo', lana: 'Lana', trigo: 'Trigo', piedra: 'Piedra' };
