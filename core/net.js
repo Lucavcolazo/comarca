@@ -38,6 +38,7 @@ export class Net {
     // ── lo que cada juego engancha ──
     this.onLobby = () => { };    // cambió la sala (entra o sale alguien, color nuevo)
     this.onStatus = () => { };   // texto para mostrar ("Creando sala…", errores)
+    this.onView = () => { };     // cliente: llegó SU vista de la partida ({ view, seat }): sin lo que no le corresponde ver
     this.onState = () => { };    // cliente: llegó el estado de la partida ({ state, fresh, now })
     this.onAction = () => { };   // anfitrión: un jugador mandó una jugada (seat, action)
     this.getState = () => null;  // anfitrión: el estado actual (para el que entra o se reconecta)
@@ -160,6 +161,10 @@ export class Net {
   /** El anfitrión marca la partida como empezada. */
   markStarted() { this.started = true; this.broadcastLobby(); }
   /** Manda el estado a todos (anfitrión). `fresh` = partida nueva: los clientes la arman de cero. */
+  /** En lugar del estado completo, a cada jugador solo lo que su asiento puede ver (game.view). Es la base del juego sin confiar en el anfitrión (Fase 4). */
+  pushViews(game, state, fresh = false) {
+    for (const c of this.conns.values()) if (c.open) { const seat = this.seatOf(c); c.send({ t: 'view', view: game.view(state, seat < 0 ? -1 : seat), fresh }); }
+  }
   pushState(state, fresh = false) { this.broadcast({ t: 'state', state, now: Date.now(), ...(fresh ? { fresh: true } : {}) }); }
 
   // ───────────── cliente ─────────────
@@ -201,6 +206,7 @@ export class Net {
       this.onStatus(''); this.onLobby();
     } else if (m.t === 'welcome') { this.seat = m.seat; if (m.watching) this.watching = true; this.onLobby(); }
     else if (m.t === 'error') { this.onStatus(m.msg); this.leave(); }
+    else if (m.t === 'view') this.onView({ view: m.view, seat: this.seat, fresh: !!m.fresh });
     else if (m.t === 'state') { if (m.now) this.skew = Date.now() - m.now; if (m.fresh || !this.started) this.started = true; this.onState({ state: m.state, fresh: !!m.fresh, now: m.now }); }
     else this.handlers[m.t]?.(m);
   }

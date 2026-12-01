@@ -75,23 +75,45 @@ Cada hexágono es una ficha con borde claro y relieve propio, con el paisaje hec
 npm test
 ```
 
-Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total). `tests/isla.test.js` prueba La Isla: tableros, orden por dados con desempate, modo principiante, fundación, producción, el 7 y el bandido, costos, ruta más larga, cartas de desarrollo, comercio y trueque con contraoferta, el turno en pareja de la ampliación y partidas al azar de 2 a 6 jugadores que tienen que terminar sin que se pierda ninguna carta.
+Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total). `tests/contract.test.js` corre la misma suite sobre todo juego registrado, `tests/storage.test.js` las estadísticas, `tests/ai.test.js` la IA, `tests/crypto.test.js` la criptografía y `tests/base.test.js` el azar y el registro. `tests/isla.test.js` prueba La Isla: tableros, orden por dados con desempate, modo principiante, fundación, producción, el 7 y el bandido, costos, ruta más larga, cartas de desarrollo, comercio y trueque con contraoferta, el turno en pareja de la ampliación y partidas al azar de 2 a 6 jugadores que tienen que terminar sin que se pierda ninguna carta.
 
 Para probar el online sin jugar una partida entera, con `?debug` en el link el anfitrión puede cargar un estado desde la consola: `comarca.load(estado)`.
 
 ## Archivos
 
-- `rules.js`: reglas puras (fichas, río, expansiones, puntuación con desglose). Todo el estado es JSON y cambia solo con `applyAction`.
-- `tests/rules.test.js`: tests del motor de reglas.
-- `main.js`: render 3D, interfaz, tablero vivo y modo online.
-- `index.html`: interfaz y estilos.
-- `isla-rules.js`: reglas puras de La Isla (mismo estilo: estado JSON y `applyAction`).
-- `isla-world.js`: la isla en 3D (hexágonos, paisaje, puertos, piezas y bandido) sobre la sala de `hall.js`.
-- `isla-dice.js`: el vaso y los dados con física.
-- `isla-table.js`: la mesa (pilas de recursos, mazo, premios, cartas de costos) y las cartas que vuelan.
-- `isla-help.js`: la ayuda ilustrada.
-- `assets/isla/`: texturas CC0 de la isla.
-- `isla.js` e `isla.html`: partida, interfaz y modo online de La Isla.
+- `core/`: lo que comparten todos los juegos, sin saber de ninguno: `rng.js` (el azar entra por parámetro), `hash.js` (SHA-256 y hash de estados), `replay.js` (registro de la partida y reproducción exacta), `session.js` (toda jugada pasa por acá), `net.js` (sala online, anfitrión, migración, espectadores, bots en la sala), `audio.js`, `hall.js` (la sala medieval en 3D), `picker.js`, `app.js` + `play.html` (pantalla genérica para cualquier juego), `storage.js` y `statsui.js` (estadísticas), `ai/` (bots) y `crypto/` (azar y cartas sin confiar en el anfitrión).
+- `games/<juego>/`: `rules.js` (reglas puras: el estado es JSON y cambia solo con `applyAction`), `index.js` (el contrato de juego), `bots.js` (lo que la IA sabe del juego) y `main.js` (3D e interfaz). Hay tres: `comarca`, `isla` y `tictactoe` (83 líneas, la prueba de que un juego nuevo no toca `core/`).
+- `games/index.js` es el registro de juegos y `games/catalog.js` los datos livianos del selector de las pantallas de inicio.
+- `index.html`, `isla.html`, `play.html`: las pantallas. `scripts/arena.js`: la arena de bots. `tests/`: los tests.
+
+## Un juego nuevo
+
+Se crea `games/<id>/` con `rules.js`, `index.js` (newGame, legalActions, applyAction, actors, canAct, isOver, view, result, scene), se suma a `games/index.js` y a `games/catalog.js`, y `tests/contract.test.js` le corre automáticamente la misma suite que a los demás. Para que juegue la IA se le agrega `bots.js` (`determinize`, `evaluate`, `policy`).
+
+## Estadísticas
+
+Sin cuentas: el nombre es la identidad (sin importar mayúsculas, tildes ni espacios). Al terminar, cada compu guarda en su navegador (IndexedDB `comarca-stats`) la partida con su resultado; el id sale del contenido de la partida, así la misma partida nunca cuenta dos veces. Botón **📊 Estadísticas**: perfil por juego, récord contra cada nivel de IA, ranking (5 partidas o más), historial y exportar/importar un archivo para llevarlas a otra compu.
+
+## IA
+
+Tres niveles, que deciden solo con lo que el asiento ve (`view`), sin trampas (hay un test que lo comprueba): **fácil** (casi azar: 3 de cada 10 jugadas son un error), **medio** (la mejor jugada de un paso con una función de evaluación) y **ultra** (búsqueda Monte Carlo con información oculta en un Web Worker; hasta 5–10 s por jugada, configurable, y menos cuando hay pocas opciones). En el modo local se elige un bot por asiento; online, el anfitrión usa **+ Agregar bot** en la sala. Un bot medio reemplaza a quien lleva 20 s desconectado.
+
+`npm run arena -- --game isla --games 20` enfrenta niveles contra niveles. Resultados medidos (partidas de prueba, pocas, con margen de error de ±10 puntos):
+
+| prueba | meta | Comarca | La Isla |
+|---|---|---|---|
+| medio vs fácil (2 jugadores) | ≥ 75 % | 100 % | 80 % |
+| medio vs fácil (2 contra 2) | ≥ 75 % | 95 % | 80 % |
+| ultra vs medio (2 jugadores) | ≥ 80 % | ~46–63 % (no llega) | 92 % |
+| 1 ultra vs 3 medio | ≥ 45 % | 69 % | 90 % |
+
+El ultra de Comarca no alcanza la meta de 80 % contra el medio: en ese juego la mirada de un paso del medio ya es muy buena y la búsqueda con pocas simulaciones la mejora solo un poco. Las simulaciones del ultra de las pruebas están limitadas en cantidad; con los 5–10 s reales piensa más.
+
+## Azar y cartas sin confiar en el anfitrión (`core/crypto/`)
+
+Es una **biblioteca probada, todavía no conectada a las pantallas** (las partidas online siguen siendo con anfitrión que manda el estado). Tiene: azar compartido con cadenas de hashes y muestreo con rechazo (`chain.js`), compromisos y manos comprometidas para el robo del bandido (`commit.js`), canal privado ECDH P-256 + AES-GCM (`channel.js`), mazo de cartas ocultas con cifrado conmutativo SRA sobre BigInt (`sra.js`), y la auditoría que vuelve a correr una partida y señala al tramposo (`audit.js`). `Net.pushViews` ya manda a cada asiento solo su `view`. `tests/crypto.test.js` simula 4 jugadores y detecta: dado cambiado por el anfitrión, tirada inventada, revelación falsa, estado final falso, mezcla falsa y permutación falsa.
+
+No hecho: repartir el secreto para que sobreviva a un abandono (Shamir; hoy un abandono cancela la partida), conectar estas piezas a las pantallas de juego, y las partidas asíncronas (necesitan un servidor).
 
 ## Opciones
 
