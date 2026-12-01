@@ -6,6 +6,7 @@ import { gameById, visibleGames } from '../games/index.js';
 import { Session } from './session.js';
 import { Net, PALETTE } from './net.js';
 import { defaultRng } from './rng.js';
+import { recordGameEnd, mountStatsButton } from './statsui.js?v=2';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -45,6 +46,7 @@ function boot() {
 
   // ───────── armar la partida ─────────
   function startScene(state, adopted) {
+    session.t0 = Date.now(); session.statsSaved = false;
     if (adopted) session.adopt(state);
     root.querySelector('#setup')?.remove();
     if (scene) return renderHud();
@@ -91,9 +93,11 @@ function boot() {
       const card = el(`<div id="over" class="modal"><div class="card"><h2>Fin de la partida</h2><ol>${r.ranking.map(x => `<li style="--pc:${x.color}"><b>${esc(x.name)}</b> · ${x.points} ${r.winners.includes(x.seat) ? '🏆' : ''}</li>`).join('')}</ol>${net.mode === 'client' ? '<p class="sub">Quien creó la sala puede empezar otra.</p>' : '<button id="again" class="big">Nueva partida</button>'}</div></div>`);
       card.onclick = e => { if (e.target.id === 'again') start(session.seats.map(({ name, color }) => ({ name, color }))); };
       $('#over')?.remove(); root.appendChild(card);
+      if (!session.statsSaved) { session.statsSaved = true; recordGameEnd(game, session.state, { durationS: (Date.now() - (session.t0 || Date.now())) / 1000 }); }
     } else $('#over')?.remove();
   }
 
   if (params.get('sala')) { tab = 'online'; setTimeout(() => { const c = $('#code'); if (c) c.value = params.get('sala'); }, 0); }
+  mountStatsButton(game.id);
   renderSetup();
 }

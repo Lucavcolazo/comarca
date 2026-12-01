@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as R from './rules.js?v=13';
 import { Net } from '../../core/net.js?v=1';
 import { renderPicker } from '../../core/picker.js?v=1';
+import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
 import { createAudio, TRACKS } from '../../core/audio.js?v=1';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from '../../core/hall.js?v=10';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -13,7 +14,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = s => document.querySelector(s);
-renderPicker('comarca');
+renderPicker('comarca'); mountStatsButton('comarca');
+// al terminar la partida cada compu guarda su resultado (la misma partida nunca cuenta dos veces: ver core/storage.js)
+async function saveStats() { const { default: game } = await import('./index.js'); recordGameEnd(game, state, { opts: state.opts, durationS: (gameElapsed() || 0) / 1000 }); }
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const TS = 512;        // resolución de textura por ficha
 const TOP = 0.12;      // grosor de la ficha (más gruesa: se ven los bordes de tierra)
@@ -1972,6 +1975,7 @@ function showOver() {
   $('#duration').textContent = dur != null ? `La partida duró ${longDur(dur)} (${fmtDur(dur)}) · ${state.turn} turnos` : '';
   renderRematch();
   $('#over').hidden = false;
+  saveStats();
 }
 
 // ============ revancha ============

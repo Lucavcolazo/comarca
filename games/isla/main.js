@@ -6,11 +6,14 @@ import * as W from './world.js?v=3';
 import * as D from './dice.js?v=2';
 import { Net } from '../../core/net.js?v=1';
 import { renderPicker } from '../../core/picker.js?v=1';
+import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
 import { createAudio } from '../../core/audio.js?v=1';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
-renderPicker('isla');
+renderPicker('isla'); mountStatsButton('isla');
+// al terminar la partida cada compu guarda su resultado (la misma partida nunca cuenta dos veces: ver core/storage.js)
+async function saveStats() { const { default: game } = await import('./index.js'); recordGameEnd(game, state, { opts: state.opts ?? {}, durationS: state.endedAt && state.startedAt ? (state.endedAt - state.startedAt) / 1000 : 0 }); }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const PALETTE = ['#c8372d', '#2f63c4', '#1f8f52', '#e2a521', '#2a2a30', '#8a45c2'];
 const SAVE_KEY = 'isla-save-v1';
@@ -480,6 +483,7 @@ function showOver() {
   const dur = state.endedAt && state.startedAt ? Math.round((state.endedAt - state.startedAt) / 60000) : null;
   $('#duration').textContent = dur != null ? `La partida duró ${dur < 1 ? 'menos de un minuto' : dur === 1 ? '1 minuto' : dur + ' minutos'} · ${state.turn} turnos` : '';
   $('#over').hidden = false;
+  saveStats();
 }
 $('#again').onclick = () => { $('#over').hidden = true; openSetup(); };
 $('#viewMap').onclick = () => { $('#over').hidden = true; viewBoard(); };
