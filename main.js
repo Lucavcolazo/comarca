@@ -2118,7 +2118,7 @@ setInterval(() => {
 
 // ============ guardado ============
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { } }
-function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 2 ? s : null; } catch { return null; } }
+function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 3 ? s : null; } // las partidas guardadas con la versión 2 traían la semilla en el estado: se descartan catch { return null; } }
 
 // ============ pantalla de inicio ============
 let setupPlayers = (() => {

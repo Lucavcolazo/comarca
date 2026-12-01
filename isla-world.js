@@ -478,7 +478,7 @@ export function buildIsland(st) {
   builtFor = key;
   island.clear(); windmills.length = 0; boats.length = 0; tokens.length = 0;
   islandScale = fitIsland(st.layout); groundLayout = st.layout;
-  const T = R.topo(st.layout), rnd = mulberry(st.seed ^ 0x5151);
+  const T = R.topo(st.layout), rnd = mulberry(R.visualSeed(st) ^ 0x5151);
   const statics = new THREE.Group(); island.add(statics);
   // mar: el agua de los ejemplos de three.js (refleja la sala y se mueve), en hexágonos con borde claro
   if (water) { water.geometry.dispose(); board.remove(water); }

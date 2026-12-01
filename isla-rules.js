@@ -1,6 +1,8 @@
 // isla-rules.js — reglas de "La Isla": colonizar una isla de hexágonos, juntar recursos, comerciar y construir.
 // Motor puro (sin DOM): el estado es JSON y cada jugada pasa por applyAction, igual que rules.js.
 
+import { createRng, defaultRng, shuffle, draw, randomSeed } from './core/rng.js';
+
 export const RES = ['madera', 'ladrillo', 'lana', 'trigo', 'piedra'];
 export const RES_NAME = { madera: 'Madera', ladrillo: 'Ladrillo', lana: 'Lana', trigo: 'Trigo', piedra: 'Piedra' };
 export const TERRAIN = {
@@ -75,41 +77,52 @@ export function topo(layout) {
   return (topoCache[layout] = { hexes, verts, edges, coast, sea, mid });
 }
 
-// ---------- azar con semilla (guardado en el estado) ----------
-function rnd(st) { let a = st.seed | 0; a = (a + 0x6D2B79F5) | 0; st.seed = a; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
-function shuffle(st, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd(st) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// ---------- azar ----------
+// Las reglas no guardan semilla: el generador entra por parámetro (applyAction(st, a, rng), newGame(opts, rng)).
+// Mientras se aplica una jugada queda en RNG. El mazo de desarrollo no está ordenado: se roba al azar de lo que queda.
+let RNG = null;
+function withRng(rng, fn) { const prev = RNG; RNG = rng; try { return fn(); } finally { RNG = prev; } }
+/** Número para los detalles que solo se dibujan (paisaje, caída del armado): sale de la isla, no del azar de la partida. */
+export function visualSeed(st) {
+  let h = 2166136261;
+  for (const c of st.hexes.map(x => x.t[0] + x.n).join('') + st.harbors.map(x => x.e + x.k).join(',')) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
 
 // ---------- partida nueva ----------
 // Mapas fijos del modo principiante: siempre la misma isla, pensada para que sea pareja (sin 6 ni 8 pegados,
 // recursos repartidos), y los pueblos iniciales ya puestos en buenos lugares.
 const BEGINNER_SEED = { base: 20240611, grande: 31415926 };
-function buildBoard(st, L, T, boardSeed) {
-  const b = { seed: boardSeed };
-  const terr = shuffle(b, Object.entries(L.terrain).flatMap(([t, n]) => Array(n).fill(t)));
+function buildBoard(st, L, T, rng) {
+  const terr = shuffle(rng, Object.entries(L.terrain).flatMap(([t, n]) => Array(n).fill(t)));
   let nums;
   for (let tries = 0; tries < 2000; tries++) {
-    const ns = shuffle(b, L.numbers.slice());
+    const ns = shuffle(rng, L.numbers.slice());
     let k = 0; nums = terr.map(t => (t === 'desierto' ? 0 : ns[k++]));
     const hot = n => n === 6 || n === 8;
     if (!T.hexes.some((h, i) => hot(nums[i]) && h.near.some(j => hot(nums[j])))) break;
   }
   st.hexes = T.hexes.map((h, i) => ({ t: terr[i], n: nums[i] }));
   // puertos: en los lugares de la costa donde corresponde, con su barquito; el tipo de cada uno, al azar
-  const types = shuffle(b, L.harbors.slice()), nC = T.coast.length;
+  const types = shuffle(rng, L.harbors.slice()), nC = T.coast.length;
   st.harbors = types.map((k, i) => ({ e: T.coast[Math.floor((i * nC) / types.length + 1) % nC], k }));
 }
-export function newGame({ players, ext = false, mode = 'normal', paired = true, target = 10, seed = (Date.now() & 0x7fffffff), friendlyRobber = false, randomColors = true }) {
+/** Partida nueva. `rng` pone el azar (los tests pasan `seed` para tener siempre la misma). */
+export function newGame(opts, rng = createRng(opts.seed ?? randomSeed())) {
+  return withRng(rng, () => newGame0(opts));
+}
+function newGame0({ players, ext = false, mode = 'normal', paired = true, target = 10, friendlyRobber = false, randomColors = true }) {
   const N = players.length, layout = ext || N > 4 ? 'grande' : 'base';
   const L = LAYOUTS[layout], T = topo(layout);
-  const st = { v: 2, layout, seed, target, friendlyRobber, mode, ext: layout === 'grande', paired: layout === 'grande' && N >= 5 && paired };
-  buildBoard(st, L, T, mode === 'beginner' ? BEGINNER_SEED[layout] : (seed * 7919) | 0);
+  const st = { v: 3, layout, target, friendlyRobber, mode, ext: layout === 'grande', paired: layout === 'grande' && N >= 5 && paired };
+  buildBoard(st, L, T, mode === 'beginner' ? createRng(BEGINNER_SEED[layout]) : RNG); // el mapa de principiantes es siempre el mismo
   st.robber = st.hexes.findIndex(h => h.t === 'desierto');
   // colores al azar
   const cols = players.map(p => p.color);
-  if (randomColors) shuffle(st, cols);
+  if (randomColors) shuffle(RNG, cols);
   st.players = players.map((p, i) => ({ name: p.name, color: cols[i], res: Object.fromEntries(RES.map(r => [r, 0])), dev: [], knights: 0, left: { ...PIECES } }));
   st.bank = Object.fromEntries(RES.map(r => [r, L.bank]));
-  st.devDeck = shuffle(st, Object.entries(L.dev).flatMap(([k, n]) => Array(n).fill(k)));
+  st.devDeck = Object.entries(L.dev).flatMap(([k, n]) => Array(n).fill(k)); // sin orden: se roba al azar
   st.buildings = {}; st.roads = {};
   // quién empieza: todos tiran los dos dados; el orden es de mayor a menor (los empatados vuelven a tirar entre ellos)
   st.turn = 0; st.phase = N > 1 ? 'order' : 'setup';
@@ -129,7 +142,7 @@ const setupSeat = st => { const i = st.setup.i, N = n(st); return st.turnOrder[i
 export const pairOf = (st, k = st.k) => st.turnOrder[(k + 3) % n(st)];
 
 // ---------- consultas ----------
-export const handSize = p => RES.reduce((s, r) => s + p.res[r], 0);
+export const handSize = p => (p.res ? RES.reduce((s, r) => s + p.res[r], 0) : p.n ?? 0); // en una vista ajena solo se sabe cuántas
 export const canPay = (p, cost) => Object.entries(cost).every(([r, k]) => p.res[r] >= k);
 export function vp(st, i, hidden = true) {
   let s = 0;
@@ -152,6 +165,7 @@ export function ratios(st, i) {
 }
 function freeVertex(st, v) {
   const T = topo(st.layout);
+  if (!Number.isInteger(v) || !T.verts[v]) return false; // un vértice que no existe se rechaza, no rompe
   return !st.buildings[v] && T.verts[v].adj.every(w => !st.buildings[w]);
 }
 function roadTouches(st, i, v) {
@@ -255,7 +269,7 @@ function ev(st, e) { st.events.push(e); }
 function logFor(st, who, t) { log(st, `@${who.join(',')}|${t}`); }
 /** El texto de una línea del registro para un jugador (null si no la puede ver). */
 export function logLine(line, seat) { if (!line.startsWith('@')) return line; const k = line.indexOf('|'); return seat == null || seat < 0 || line.slice(1, k).split(',').map(Number).includes(seat) ? line.slice(k + 1) : null; }
-function pay(st, i, cost) { const p = st.players[i]; for (const [r, k] of Object.entries(cost)) { p.res[r] -= k; st.bank[r] += k; } ev(st, { kind: 'pay', pl: i, res: { ...cost } }); }
+function pay(st, i, cost, secret = false) { const p = st.players[i]; for (const [r, k] of Object.entries(cost)) { p.res[r] -= k; st.bank[r] += k; } ev(st, { kind: 'pay', pl: i, res: { ...cost }, secret }); }
 function give(st, i, r, k) { const g = Math.min(k, st.bank[r]); st.players[i].res[r] += g; st.bank[r] -= g; return g; }
 function win(st, i) { st.phase = 'over'; st.winner = i; st.offer = null; log(st, `🏆 ¡${st.players[i].name} gana con ${vp(st, i)} puntos!`); ev(st, { kind: 'win', pl: i }); }
 // Solo se gana en el turno propio (las cartas de punto escondidas cuentan: se dan vuelta al ganar)
@@ -350,16 +364,20 @@ function applySetup(st, a) {
 }
 
 // ---------- aplicar una jugada ----------
-export function applyAction(st0, a) {
+export function applyAction(st0, a, rng = defaultRng()) {
+  return withRng(rng, () => applyAction0(st0, a));
+}
+function applyAction0(st0, a) {
   const st = structuredClone(st0); st.events = [];
   const by = a.by ?? st.cur, P = st.players[st.cur], T = topo(st.layout);
   const fail = () => st0; // jugada inválida: no cambia nada
+  if (!Number.isInteger(by) || by < 0 || by >= st.players.length) return fail(); // quién la hace tiene que ser un asiento de verdad
   if (st.phase === 'over') return fail();
 
   // ----- quién empieza: cada uno tira los dos dados; orden de mayor a menor -----
   if (st.phase === 'order') {
     if (a.type !== 'roll' || by !== st.cur) return fail();
-    const O = st.order, d = a.dice?.length === 2 && a.dice.every(x => x >= 1 && x <= 6) ? a.dice : [1 + Math.floor(rnd(st) * 6), 1 + Math.floor(rnd(st) * 6)];
+    const O = st.order, d = [1 + RNG.int(6), 1 + RNG.int(6)];
     const s = d[0] + d[1];
     O.rolls[st.cur] = s; (O.shown[st.cur] ||= []).push(s); st.dice = d;
     log(st, `${P.name} saca ${s}`);
@@ -393,7 +411,7 @@ export function applyAction(st0, a) {
     const tot = RES.reduce((s, r) => s + (a.res?.[r] || 0), 0);
     if (tot !== need || RES.some(r => (a.res?.[r] || 0) < 0 || (a.res?.[r] || 0) > p.res[r])) return fail();
     const res = {}; for (const r of RES) { const k = a.res[r] || 0; if (k) res[r] = k; }
-    pay(st, by, res);
+    pay(st, by, res, true);
     delete st.discard[by];
     log(st, `${p.name} devuelve ${need} cartas a la reserva`);
     if (!Object.keys(st.discard).length) { st.discard = null; startRobber(st, 'main'); }
@@ -427,7 +445,7 @@ export function applyAction(st0, a) {
   switch (a.type) {
     case 'roll': {
       if (st.phase !== 'roll') return fail();
-      const d = a.dice && a.dice.length === 2 && a.dice.every(x => x >= 1 && x <= 6) ? a.dice : [1 + Math.floor(rnd(st) * 6), 1 + Math.floor(rnd(st) * 6)];
+      const d = [1 + RNG.int(6), 1 + RNG.int(6)]; // los dados salen solo del rng: ninguna jugada puede traer su resultado
       st.dice = d; st.rolled = true;
       const s = d[0] + d[1];
       log(st, `${P.name} tira los dados: ${d[0]} + ${d[1]} = ${s}`);
@@ -488,7 +506,7 @@ export function applyAction(st0, a) {
     case 'buyDev': {
       if (!building || !st.devDeck.length || !canPay(P, COST.dev)) return fail();
       pay(st, st.cur, COST.dev);
-      const k = st.devDeck.pop();
+      const k = draw(RNG, st.devDeck);
       P.dev.push({ k, t: st.turn });
       log(st, `${P.name} compra una carta de desarrollo`);
       ev(st, { kind: 'dev', pl: st.cur });
@@ -549,7 +567,7 @@ function steal(st, from) {
   const q = st.players[from], P = st.players[st.cur];
   const pool = RES.flatMap(r => Array(q.res[r]).fill(r));
   if (!pool.length) return;
-  const r = pool[Math.floor(rnd(st) * pool.length)];
+  const r = pool[RNG.int(pool.length)];
   q.res[r]--; P.res[r]++;
   log(st, `${P.name} le roba una carta a ${q.name}`);
   ev(st, { kind: 'steal', from, to: st.cur, r });
@@ -562,3 +580,106 @@ function cleanThrow(t) {
   return out;
 }
 export const fmtRes = o => Object.entries(o).map(([r, k]) => `${k} ${RES_NAME[r].toLowerCase()}`).join(' + ');
+
+// ═══════════════════════ jugadas legales y vista por jugador ═══════════════════════
+// Formas acotadas de tratos que se proponen a mano: dar k de un recurso por m de otro.
+const TRADE_SHAPES = [[1, 1], [2, 1], [1, 2]];
+function* discardCombos(res, need, i = 0, left = need, cur = {}) {
+  if (i === RES.length) { if (left === 0) yield { ...cur }; return; }
+  const r = RES[i];
+  for (let k = 0; k <= Math.min(res[r], left); k++) yield* discardCombos(res, need, i + 1, left - k, k ? { ...cur, [r]: k } : cur);
+}
+/**
+ * Todas las jugadas que `seat` puede hacer ahora. Cada una la acepta applyAction (con `by: seat`, que ya va incluido
+ * cuando la jugada no es del jugador del turno). Es la lista exacta salvo en los tratos: ahí se ofrece una lista
+ * acotada de formas (1 por 1, 2 por 1 y 1 por 2); applyAction acepta cualquier cantidad. Con `{ offers: false }`
+ * no se listan ofertas ni contraofertas (los bots deciden los tratos aparte).
+ */
+export function legalActions(st, seat, { offers = true } = {}) {
+  if (st.phase === 'over') return [];
+  const out = [], P = st.players[seat];
+  if (st.phase === 'discard') {
+    if (!(st.discard?.[seat] > 0)) return [];
+    for (const res of discardCombos(P.res, st.discard[seat])) out.push({ type: 'discard', by: seat, res });
+    return out;
+  }
+  const O = st.offer;
+  if (O && st.phase === 'main') {
+    const resp = offerResponder(st);
+    if (seat === resp && canPay(st.players[st.cur], O.give) && canPay(st.players[O.to], O.get)) out.push({ type: 'accept', by: seat });
+    if (seat === st.cur || seat === O.to) out.push({ type: 'reject', by: seat });
+    if (seat === resp && offers) {
+      const A = st.players[st.cur], B = st.players[O.to];
+      for (const r of RES) for (const t of RES) if (r !== t) for (const [k, m] of TRADE_SHAPES) {
+        // la contraoferta se guarda vista desde el jugador del turno: él da `give` y recibe `get` del otro
+        if (resp === st.cur ? A.res[r] >= k : B.res[t] >= m) out.push({ type: 'counter', by: seat, give: { [r]: k }, get: { [t]: m } });
+      }
+    }
+  }
+  if (seat !== st.cur) return out;
+  switch (st.phase) {
+    case 'order': case 'roll': out.push({ type: 'roll' }); break;
+    case 'setup':
+      if (st.setup.need === 'settlement') for (const v of settlementSpots(st, seat)) out.push({ type: 'settlement', v });
+      else for (const e of roadSpots(st, seat)) out.push({ type: 'road', e });
+      break;
+    case 'robber': for (const h of robberSpots(st)) out.push({ type: 'robber', h }); break;
+    case 'steal': for (const pl of stealTargets(st)) out.push({ type: 'steal', pl }); break;
+    case 'roads': for (const e of roadSpots(st, seat)) out.push({ type: 'build', what: 'road', e }); break;
+    case 'main': case 'paired': {
+      if (canPay(P, COST.road)) for (const e of roadSpots(st, seat)) out.push({ type: 'build', what: 'road', e });
+      if (canPay(P, COST.settlement)) for (const v of settlementSpots(st, seat)) out.push({ type: 'build', what: 'settlement', v });
+      if (canPay(P, COST.city)) for (const v of citySpots(st, seat)) out.push({ type: 'build', what: 'city', v });
+      if (st.devDeck.length && canPay(P, COST.dev)) out.push({ type: 'buyDev' });
+      for (const k of ['knight', 'road', 'monopoly', 'plenty']) {
+        if (!canPlayDev(st, k)) continue;
+        if (k === 'monopoly') for (const r of RES) out.push({ type: 'playDev', k, r });
+        else if (k === 'plenty') {
+          for (let i = 0; i < RES.length; i++) for (let j = i; j < RES.length; j++) {
+            const need = {}; for (const r of [RES[i], RES[j]]) need[r] = (need[r] || 0) + 1;
+            if (Object.entries(need).every(([r, n]) => st.bank[r] >= n)) out.push({ type: 'playDev', k, res: [RES[i], RES[j]] });
+          }
+        } else out.push({ type: 'playDev', k });
+      }
+      const rt = ratios(st, seat);
+      for (const give of RES) if (P.res[give] >= rt[give]) for (const get of RES) if (get !== give && st.bank[get] >= 1) out.push({ type: 'bank', give, get });
+      if (st.phase === 'main' && !st.pairedTurn && offers) {
+        for (let to = 0; to < st.players.length; to++) if (to !== seat) for (const r of RES) for (const t of RES) if (r !== t) for (const [k, m] of TRADE_SHAPES) if (P.res[r] >= k) out.push({ type: 'offer', to, give: { [r]: k }, get: { [t]: m } });
+      }
+      if (O) out.push({ type: 'cancelOffer' });
+      out.push({ type: 'end' });
+      break;
+    }
+  }
+  // el caballero también se puede jugar antes de tirar
+  if (st.phase === 'roll' && canPlayDev(st, 'knight')) out.push({ type: 'playDev', k: 'knight' });
+  return out;
+}
+
+const redactEvent = (e, seat) => {
+  if (e.kind === 'steal' && seat !== e.from && seat !== e.to) { const { r, ...rest } = e; return rest; }
+  if (e.kind === 'pay' && e.secret && seat !== e.pl) return { ...e, res: {} };
+  if (e.kind === 'trade' && seat !== e.a && seat !== e.b) return { ...e, give: {}, get: {} };
+  return e;
+};
+/**
+ * Lo que `seat` puede ver de la partida: de las manos ajenas solo cuántas cartas hay, de las cartas de desarrollo
+ * ajenas solo cuántas y de qué turno, del mazo solo cuántas quedan, de un trato ajeno solo que existe, y nada de
+ * semillas. (Al terminar la partida se muestra todo.) `seat` puede ser -1 o null para un espectador.
+ */
+export function view(st, seat) {
+  const v = JSON.parse(JSON.stringify(st));
+  v.devDeckCount = st.devDeck.length; delete v.devDeck; delete v.seed;
+  if (st.phase !== 'over') {
+    v.players.forEach((p, i) => {
+      if (i === seat) return;
+      p.n = handSize(st.players[i]); p.res = null;
+      p.dev = st.players[i].dev.map(d => ({ k: null, t: d.t }));
+    });
+    if (v.offer && seat !== st.cur && seat !== st.offer.to) v.offer = { to: st.offer.to, by: st.offer.by, hidden: true };
+  }
+  v.log = st.log.map(l => logLine(l, seat)).filter(l => l != null);
+  v.events = st.events.map(e => redactEvent(e, seat));
+  v.seat = seat;
+  return v;
+}

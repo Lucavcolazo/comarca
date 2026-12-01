@@ -618,7 +618,7 @@ function renderSetup() {
   $('#optsBox').hidden = setupMode === 'online' && net.mode === 'client';
   $('#start').hidden = setupMode === 'online' && net.mode !== 'host';
   $('#start').textContent = setupMode === 'online' ? 'Empezar con los de la sala' : 'Empezar partida';
-  const sv = loadSave(); $('#continue').hidden = setupMode !== 'local' || !sv || sv.phase === 'over' || sv.v !== 2;
+  const sv = loadSave(); $('#continue').hidden = setupMode !== 'local' || !sv || sv.phase === 'over' || sv.v !== 3;
 }
 $('#count').onclick = e => { const n = +e.target.dataset.n; if (n) { setupCount = n; renderSetup(); } };
 $('#target').onclick = e => { const v = +e.target.dataset.v; if (v) { setupTarget = v; renderSetup(); } };
@@ -670,7 +670,7 @@ function begin(st) {
 let introSteps = null, introT = 0;
 function runIntro() {
   introRunning = true; introT = 0;
-  const I = W.introIsland(state.seed ^ 77);
+  const I = W.introIsland(R.visualSeed(state) ^ 77);
   const tCol = I.end + 0.2, tTable = tCol + 1.6, tEnd = tTable + state.players.length * 0.25 + 3.2;
   introSteps = [
     [0.1, () => banner(state.mode === 'beginner' ? 'Armando la isla para principiantes…' : 'Armando la isla: los terrenos, al azar…', 2400)],
