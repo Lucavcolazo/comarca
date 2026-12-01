@@ -45,13 +45,37 @@ Todas las fichas, con qué tienen y cómo puntúan, están en la galería: agreg
 - **Revancha:** todos tocan **¡Revancha!**; si aceptan todos arranca enseguida, y si no, al minuto arranca con los que aceptaron (los demás quedan mirando). Mismas opciones y mismos colores.
 - **Si se va quien creó la sala, la partida sigue:** todos tienen el último estado. Cada 2 segundos las compus se avisan que siguen conectadas; si el anfitrión deja de responder, el siguiente jugador conectado registra la misma sala (mismo código y link) y los demás se reconectan solos. Si a quien le toca está desconectado, el nuevo anfitrión puede pasarle el turno. Quien se fue puede volver con el mismo nombre y el mismo link.
 
+## La Isla (segundo juego)
+
+En el menú de inicio hay un selector **Comarca · fichas / La Isla · hexágonos** (o directo en `isla.html`). La Isla es un juego de colonizar una isla de hexágonos, de 2 a 6 jugadores, con las reglas del juego de mesa clásico de este estilo, en la misma sala, mesa y con los mismos personajes de Comarca.
+
+**Preparación (animada, como en la mesa de verdad):**
+- **Modo principiante:** una isla fija y pareja, pensada para la primera partida; al fundar, el juego marca con ⭐ las esquinas que conviene (cada uno elige). **Modo normal:** todo al azar.
+- Caen los terrenos uno por uno, después un número en cada uno (sin 6 ni 8 pegados) y al final los puertos de la costa con su barquito.
+- Se sortean los colores y cada uno recibe su carta de costos; a la mesa van las 5 pilas de recursos, el mazo de desarrollo boca abajo y las cartas de Ejército más grande y Ruta comercial más larga.
+- Todos tiran los dados: el orden de juego va de mayor a menor (los empatados vuelven a tirar). La fundación va en ese orden y la segunda vuelta al revés; el segundo pueblo ya cobra.
+
+**El juego:**
+- **Dados de verdad:** con el clic apretado sobre la mesa se agarra el vaso y se agita; al soltar, los dados ruedan con física ([cannon-es](https://github.com/pmndrs/cannon-es)), rebotan y tiran las piezas que tocan; cuando paran, todo vuelve a su lugar y los dados quedan a la vista. El número lo decide siempre el anfitrión.
+- **Reserva limitada:** 19 cartas de cada recurso (24 con la ampliación). Al cobrar, las cartas vuelan de la pila a cada jugador; al pagar vuelven a la pila; en los tratos van de un jugador al otro.
+- **Comercio marítimo:** 4:1 siempre; 3:1 con un puerto genérico; 2:1 del recurso de su puerto.
+- **Trueque:** el del turno le propone un trato a otro jugador; solo lo ven los dos. Se puede aceptar, rechazar o contraofertar, y aceptar o rechazar piden confirmación.
+- **Piezas limitadas:** 15 caminos, 5 pueblos y 4 ciudades por jugador. La ciudad se hace mejorando un pueblo y cobra el doble.
+- **El 7:** quien tiene más de 7 cartas devuelve la mitad (para abajo); el bandido bloquea el terreno y el que lo mueve elige a quién robarle.
+- **Cartas de desarrollo:** escondidas; una por turno y nunca la del mismo turno. Caballero (en cualquier momento del turno, incluso antes de tirar), cartas de punto (escondidas, cuentan para ganar) y las de progreso: constructor de caminos, buena cosecha y monopolio.
+- **Premios:** Ruta comercial más larga (5+) y Ejército más grande (3+), que pasan a quien supere al que los tiene.
+- **Ampliación 5-6 jugadores** (opcional con 3-4, siempre con 5-6): isla de 30 terrenos y 11 puertos, 24 cartas por recurso, 34 de desarrollo y el **turno en pareja** (la regla oficial actual, que reemplazó a la "fase especial de construcción"): después de cada turno juega el que está tres lugares más adelante, que puede cambiar con la reserva, construir y jugar una carta, pero no tira ni comercia con jugadores.
+- **Ayuda (?)** con imágenes de todo (terrenos, piezas, bandido, dados, puertos, cartas) sacadas de los mismos objetos del juego; cada panel tiene su "?" que abre la parte que corresponde.
+
+Cada hexágono es una ficha con borde claro y relieve propio, con el paisaje hecho a mano con geometría de Three.js. Las texturas de pasto, bosque, arcilla, piedra y arena son fotos CC0 de [Poly Haven](https://polyhaven.com) (en `assets/isla`, achicadas a 512 px y teñidas para que combinen) y el mapa de olas del agua viene de los ejemplos de three.js (MIT).
+
 ## Tests
 
 ```bash
 npm test
 ```
 
-Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total).
+Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total). `tests/isla.test.js` prueba La Isla: tableros, orden por dados con desempate, modo principiante, fundación, producción, el 7 y el bandido, costos, ruta más larga, cartas de desarrollo, comercio y trueque con contraoferta, el turno en pareja de la ampliación y partidas al azar de 2 a 6 jugadores que tienen que terminar sin que se pierda ninguna carta.
 
 Para probar el online sin jugar una partida entera, con `?debug` en el link el anfitrión puede cargar un estado desde la consola: `comarca.load(estado)`.
 
@@ -61,6 +85,13 @@ Para probar el online sin jugar una partida entera, con `?debug` en el link el a
 - `tests/rules.test.js`: tests del motor de reglas.
 - `main.js`: render 3D, interfaz, tablero vivo y modo online.
 - `index.html`: interfaz y estilos.
+- `isla-rules.js`: reglas puras de La Isla (mismo estilo: estado JSON y `applyAction`).
+- `isla-world.js`: la isla en 3D (hexágonos, paisaje, puertos, piezas y bandido) sobre la sala de `hall.js`.
+- `isla-dice.js`: el vaso y los dados con física.
+- `isla-table.js`: la mesa (pilas de recursos, mazo, premios, cartas de costos) y las cartas que vuelan.
+- `isla-help.js`: la ayuda ilustrada.
+- `assets/isla/`: texturas CC0 de la isla.
+- `isla.js` e `isla.html`: partida, interfaz y modo online de La Isla.
 
 ## Opciones
 

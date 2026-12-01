@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>La Isla · Comarca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+} }
+</script>
+<style>
+:root{--panel:rgba(26,20,15,.78);--line:rgba(233,216,176,.16);--ink:#f3e9d2;--mute:#b8a98a;--gold:#e9c46a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#1a1410;color:var(--ink);font:14px/1.4 "Alegreya Sans",system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.06);border-radius:10px;padding:8px 12px;transition:background .15s,transform .1s}
+button:hover{background:rgba(255,255,255,.12)}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.38;cursor:not-allowed;transform:none}
+[hidden]{display:none!important}
+.panel{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.icon{width:34px;height:34px;padding:0;display:grid;place-items:center;font-weight:700}
+/* barra superior */
+.top{position:fixed;top:12px;left:12px;right:12px;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 16px}
+.brand{font:700 20px Cinzel,serif;letter-spacing:.06em;color:var(--gold);white-space:nowrap}
+#phase{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#phase b{color:var(--pc,var(--gold))}
+.top .right{display:flex;gap:6px;align-items:center}
+#diceShow{font:700 15px Cinzel,serif;color:var(--gold);padding:3px 10px;border-radius:99px;background:rgba(0,0,0,.3);white-space:nowrap}
+#diceShow:empty{display:none}
+/* jugadores */
+#players{position:fixed;top:72px;left:12px;width:228px;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 300px);overflow-y:auto;overflow-x:hidden;padding-right:6px}
+.pl{padding:8px 10px;border-radius:12px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(10px);position:relative}
+.pl.on{border-color:var(--pc);box-shadow:0 0 0 1px var(--pc),0 8px 24px rgba(0,0,0,.35)}
+.pl.off-line{opacity:.5}
+.pl-top{display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--pc);box-shadow:0 0 0 2px rgba(255,255,255,.15);flex:none}
+.nm{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc{font:700 19px Cinzel,serif;color:var(--gold);font-variant-numeric:tabular-nums}
+.stats{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.rc{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.28);font-size:11.5px;font-variant-numeric:tabular-nums}
+.rc.crown{background:rgba(201,162,39,.25);color:#ffe7a3}
+.youtag{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:var(--pc);color:#fff;border-radius:5px;padding:1px 5px}
+/* mano propia */
+#hand{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:flex-end;gap:8px;padding:10px 12px;max-width:calc(100vw - 560px)}
+#hand .who{font:700 11px "Alegreya Sans";letter-spacing:.1em;text-transform:uppercase;color:var(--mute);writing-mode:vertical-rl;transform:rotate(180deg);align-self:center}
+.card{width:58px;height:80px;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative;box-shadow:0 4px 12px rgba(0,0,0,.45),inset 0 0 0 2px rgba(255,255,255,.12);font-size:11px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000a;transition:transform .15s}
+.card .em{font-size:28px;line-height:1}
+.card .n{position:absolute;top:-8px;right:-8px;min-width:24px;height:24px;border-radius:12px;background:#1d1510;border:2px solid var(--gold);display:grid;place-items:center;font:800 13px "Alegreya Sans";color:var(--ink)}
+.card.zero{opacity:.35}
+.card.pulse{animation:cardIn .6s cubic-bezier(.3,1.6,.5,1)}
+@keyframes cardIn{from{transform:translateY(-14px) scale(1.15)}}
+.c-madera{background:linear-gradient(160deg,#3f7a3a,#1f4a22)}
+.c-ladrillo{background:linear-gradient(160deg,#c0603a,#7a2f1c)}
+.c-lana{background:linear-gradient(160deg,#9ccf6a,#5a8c34)}
+.c-trigo{background:linear-gradient(160deg,#e8c04f,#a87a18)}
+.c-piedra{background:linear-gradient(160deg,#8a919a,#4a5058)}
+.devs{display:flex;gap:6px;margin-left:8px;padding-left:12px;border-left:1px solid var(--line)}
+.dev{width:58px;height:80px;border-radius:9px;background:linear-gradient(160deg,#5b3d8f,#2e1d52);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;font-weight:700;text-align:center;line-height:1.1;padding:4px;box-shadow:0 4px 12px rgba(0,0,0,.45),inset 0 0 0 2px rgba(255,255,255,.12);border:0;color:#fff}
+.dev .em{font-size:24px}
+.dev.play{box-shadow:0 0 0 2px var(--gold),0 0 14px rgba(233,196,106,.6);cursor:pointer}
+.dev.new{opacity:.55}
+/* acciones */
+#act{position:fixed;right:12px;bottom:12px;width:256px;padding:12px;display:flex;flex-direction:column;gap:8px;border-top:3px solid var(--pc)}
+#act .hint{font-size:13px;color:var(--ink);text-align:center;line-height:1.35}
+#act .hint:empty{display:none}
+#act .hint small{display:block;color:var(--mute);font-size:12px}
+.bgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.bgrid button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 4px;font-size:12.5px;font-weight:700}
+.bgrid button small{font-weight:400;font-size:13px;letter-spacing:1px}
+.bgrid button.on{border-color:var(--gold);background:rgba(201,162,39,.2)}
+.main{background:var(--gold);color:#2a1d0c;border-color:transparent;font-weight:700;padding:11px}
+.main:hover{background:#f2d384}
+.pickrow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.pickrow button{padding:6px 10px}
+#log{position:fixed;left:12px;bottom:12px;width:280px;font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:2px;pointer-events:none;text-shadow:0 1px 2px #000;opacity:.85}
+#log div:last-child{color:var(--ink)}
+/* oferta */
+#offer{position:fixed;top:72px;left:50%;transform:translateX(-50%);padding:10px 14px;display:flex;flex-direction:column;gap:8px;align-items:center;z-index:6;max-width:calc(100vw - 520px)}
+#offer .ot{font-size:14px;text-align:center}
+#offer .ot b{color:var(--gold)}
+#offer .row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+#offer .row button{padding:5px 10px}
+#offer .ok{background:#2e9d58;border-color:transparent;color:#fff;font-weight:700}
+#offer .no{color:var(--mute);font-size:12px}
+/* popups */
+#pops{position:fixed;inset:0;pointer-events:none}
+.pop{position:absolute;transform:translate(-50%,-100%);font:700 20px Cinzel,serif;text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 14px rgba(0,0,0,.6);white-space:nowrap;animation:popin .35s cubic-bezier(.3,1.6,.5,1)}
+@keyframes popin{from{transform:translate(-50%,-100%) scale(.3)}}
+#toasts{position:fixed;top:132px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;z-index:20;pointer-events:none}
+.toast{position:relative;display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:14px;background:var(--panel);border:1px solid var(--pc);box-shadow:0 10px 30px rgba(0,0,0,.5);font-weight:700;z-index:20;animation:toast 3.2s ease forwards}
+@keyframes toast{0%{opacity:0;transform:translateY(-12px)}10%,85%{opacity:1;transform:none}100%{opacity:0}}
+/* modales */
+.modal{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(20,14,9,.55),rgba(10,7,4,.85));z-index:10;padding:16px}
+.mcard{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:28px;background:linear-gradient(180deg,#2a2018,#1d1611);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.6);position:relative}
+.mcard.wide{width:min(720px,100%)}
+.mcard h1{font:700 40px Cinzel,serif;letter-spacing:.08em;margin:0;color:var(--gold);text-align:center}
+.mcard h2{font:700 22px Cinzel,serif;margin:0 0 12px;color:var(--gold)}
+.sub{text-align:center;color:var(--mute);margin:4px 0 18px}
+.lbl{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 0 8px;font-weight:600}
+.seg{display:flex;gap:4px;width:100%;background:rgba(0,0,0,.25);border-radius:12px;padding:3px}
+.seg button{flex:1;border:0;background:transparent;padding:7px 6px;font-size:13px}
+.seg button.on{background:var(--gold);color:#2a1d0c;font-weight:700}
+.prow{display:flex;gap:8px;margin-bottom:8px}
+.chip{width:40px;flex:none;border-radius:10px;border:2px solid rgba(255,255,255,.25)}
+.prow input{flex:1;min-width:0;font:inherit;color:var(--ink);background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:10px;padding:9px 12px;outline:none}
+.prow input:focus{border-color:var(--gold)}
+.opt{display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer}
+.opt input{margin-top:3px;accent-color:var(--gold);width:16px;height:16px}
+.opt small{display:block;color:var(--mute)}
+.big{width:100%;margin-top:22px;padding:13px;font-weight:700;font-size:15px;background:var(--gold);color:#2a1d0c;border-color:transparent}
+.big:hover{background:#f2d384}
+.ghostbtn{width:100%;margin-top:8px}
+.x{position:absolute;top:12px;right:12px}
+.gamepick{display:flex;gap:8px;margin:0 0 16px}
+.gamepick a,.gamepick span{flex:1;text-align:center;padding:8px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:700;font-size:13px}
+.gamepick span{background:var(--gold);color:#2a1d0c;border-color:transparent}
+.gamepick a:hover{background:rgba(255,255,255,.08)}
+.roomcode{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(233,196,106,.1);border:1px solid rgba(233,196,106,.35);margin-top:14px}
+.roomcode small{color:var(--mute);font-size:12px}
+.roomcode b{font:700 28px Cinzel,serif;letter-spacing:.18em;color:var(--gold);flex:1}
+.rp{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.04);margin-bottom:6px}
+.rp .host{font-size:11px;color:var(--mute);margin-left:auto}
+.netmsg{color:#f2a17f;font-size:13px;min-height:1em;margin:8px 0 0}
+/* comercio y elecciones */
+.tradeGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:6px 0}
+.tcell{display:flex;flex-direction:column;align-items:center;gap:4px}
+.tcell .card{width:52px;height:68px}
+.step{display:flex;align-items:center;gap:4px}
+.step button{width:26px;height:26px;padding:0;border-radius:8px;font-weight:800}
+.step b{min-width:16px;text-align:center;font-variant-numeric:tabular-nums}
+.ratio{font-size:11px;color:var(--mute)}
+.ratio.port{color:var(--gold);font-weight:700}
+.tcell.sel .card{box-shadow:0 0 0 3px var(--gold),0 4px 12px rgba(0,0,0,.45)}
+.tcell button.cardbtn{padding:0;border:0;background:none;border-radius:9px}
+.rules{color:#e4d8be;font-size:14px}
+.rules h3{font:700 15px Cinzel,serif;color:var(--gold);margin:18px 0 6px}
+.rules ul{margin:0;padding-left:18px}
+.rules li{margin:3px 0}
+.rules b{color:#fff}
+.costs{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center}
+#ranking{list-style:none;padding:0;margin:0 0 6px}
+#ranking li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;margin-bottom:6px;background:rgba(255,255,255,.04)}
+#ranking li:first-child{background:rgba(233,196,106,.14);box-shadow:inset 0 0 0 1px rgba(233,196,106,.4)}
+#ranking small{color:var(--mute);font-size:12px}
+#gameMenu{position:fixed;top:64px;right:12px;width:240px;padding:8px;z-index:40;display:flex;flex-direction:column;gap:6px}
+#gameMenu button{text-align:left;padding:10px 12px}
+#soundPanel{position:fixed;top:64px;right:100px;width:250px;padding:14px;z-index:40;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.sp-row{display:flex;flex-direction:column;gap:4px}.sp-row label{display:flex;align-items:center;gap:6px;font-weight:600}.sp-row input[type=range]{width:100%;accent-color:var(--gold)}
+#sNow{color:var(--mute);font-size:12px}
+#banner{position:fixed;top:78px;left:50%;transform:translateX(-50%);z-index:30;padding:12px 22px;border-radius:14px;background:rgba(26,20,15,.88);border:1px solid var(--gold);color:var(--ink);font:700 17px Cinzel,serif;letter-spacing:.03em;text-align:center;max-width:calc(100vw - 40px);box-shadow:0 12px 34px #000a;pointer-events:none}
+#banner.show{animation:bannerIn .5s cubic-bezier(.3,1.5,.5,1)}
+@keyframes bannerIn{from{opacity:0;transform:translate(-50%,-14px) scale(.9)}}
+#confirm{z-index:60}
+.row2{display:flex;gap:8px}.row2>*{flex:1}
+.qhelp{position:absolute;top:8px;right:8px;width:24px;height:24px;padding:0;border-radius:50%;font-weight:800;font-size:13px;color:var(--gold);border-color:rgba(233,196,106,.5)}
+#act{position:fixed}
+.bgrid button i{font-style:normal;font-size:11px;color:var(--mute);margin-left:2px}
+.chip.num{display:grid;place-items:center;font-weight:800;color:var(--ink);background:rgba(0,0,0,.25);width:40px}
+.pickrow.left{justify-content:flex-start}
+.pickrow button.on{border-color:var(--pc);background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px var(--pc)}
+.tt{font:700 16px Cinzel,serif;color:var(--gold);margin:12px 0 0}
+.note{font-size:12.5px;color:var(--mute);margin:6px 2px 0}
+#offer .small{font-size:12px;color:var(--mute)}
+#offer .who{font-weight:800;align-self:center}
+#offer .no2{background:#8f2a1f;border-color:transparent;color:#fff}
+#offer .muted{color:var(--mute);font-size:13px;align-self:center}
+/* ayuda ilustrada */
+.htoc{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+.htoc a{font-size:12px;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.07);color:var(--ink);text-decoration:none}
+.htoc a:hover{background:rgba(233,196,106,.2)}
+.rules section{padding:6px 0 10px;border-top:1px solid var(--line)}
+.hi{display:block;border-radius:10px;background:radial-gradient(circle at 50% 40%,#3a2c20,#1d1611);flex:none}
+.hi.sm{width:120px;height:auto}
+.hi.card{width:72px;height:auto;background:none;filter:drop-shadow(0 4px 8px #0008)}
+.hi.port{width:70px;height:70px;background:none}
+.hi.wide{width:320px;max-width:100%;height:auto;background:none}
+.hrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
+.hrow p{flex:1;min-width:150px;margin:0}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0}
+.hgrid figure,.hcost figure,.hdevs figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:13px}
+.hgrid .hi{width:100%;height:auto}
+.hcost{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin:8px 0}
+.hdevs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin:8px 0}
+.hdevs .hi.card{width:86px}
+.rules ol{padding-left:20px}
+#tip{position:fixed;z-index:80;max-width:260px;padding:8px 11px;border-radius:9px;background:#1d1510f2;border:1px solid var(--gold);color:var(--ink);font-size:12.5px;line-height:1.4;box-shadow:0 8px 24px #000a;pointer-events:none}
+#tip b{color:var(--gold)}
+[data-tip]{cursor:help}
+*{scrollbar-width:thin;scrollbar-color:rgba(233,196,106,.55) rgba(0,0,0,.18)}
+@media (max-width:900px){
+  #hand{left:12px;transform:none;max-width:none;right:280px;overflow-x:auto;bottom:12px}
+  #log{display:none}
+  #players{max-height:40vh}
+  .brand{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" hidden>
+  <header class="top panel">
+    <div class="brand">La Isla</div>
+    <div id="phase"></div>
+    <div id="diceShow"></div>
+    <div class="right">
+      <button id="btnPlayers" class="icon" title="Mirar a los jugadores (V)">
+        <svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="5" cy="5" r="2.4"/><circle cx="13" cy="5" r="2.4"/><path d="M1 14c0-2.4 1.8-4 4-4s4 1.6 4 4M9 14c0-2.4 1.8-4 4-4s4 1.6 4 4"/></svg>
+      </button>
+      <button id="btnCenter" class="icon" title="Ver el tablero (C)">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><path d="M8 0v3M8 13v3M0 8h3M13 8h3"/></svg>
+      </button>
+      <button id="btnSound" class="icon" title="Sonido y música">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.8 3.6a6 6 0 0 1 0 8.8"/></svg>
+      </button>
+      <button id="btnHelp" class="icon" title="Reglas">?</button>
+      <button id="btnMenu" class="icon" title="Menú">
+        <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.8"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+      </button>
+    </div>
+  </header>
+  <div id="gameMenu" class="panel" hidden>
+    <button id="mNew">Nueva partida</button>
+    <button id="mComarca">Ir a Comarca (fichas)</button>
+  </div>
+  <aside id="players"></aside>
+  <div id="offer" class="panel" hidden></div>
+  <section id="hand" class="panel"></section>
+  <section id="act" class="panel"></section>
+  <div id="log"></div>
+</div>
+<div id="pops"></div>
+<div id="banner" hidden></div>
+<div id="confirm" class="modal" hidden><div class="mcard"><div id="confirmBody"></div></div></div>
+<div id="tip" hidden></div>
+
+<div id="soundPanel" class="panel" hidden>
+  <div class="sp-row"><label><input type="checkbox" id="sMusic"> Música</label><input type="range" id="sMusicVol" min="0" max="100"></div>
+  <div class="sp-row"><label><input type="checkbox" id="sSfx"> Efectos</label><input type="range" id="sSfxVol" min="0" max="100"></div>
+  <div id="sNow"></div>
+  <button id="sNext">Siguiente tema</button>
+</div>
+
+<div id="setup" class="modal">
+  <div class="mcard">
+    <button id="closeSetup" class="icon x" hidden title="Volver a la partida">✕</button>
+    <div class="gamepick"><a href="./index.html">Comarca · fichas</a><span>La Isla · hexágonos</span></div>
+    <h1>La Isla</h1>
+    <p class="sub">Fundá pueblos en una isla de hexágonos, juntá madera, ladrillo, lana, trigo y piedra, comerciá con los demás y llegá primero a los puntos.</p>
+    <div id="modeTabs" class="seg"><button data-mode="local" class="on">En esta compu</button><button data-mode="online">Online con amigos</button></div>
+    <div id="localBox">
+      <div class="lbl">Jugadores</div>
+      <div id="count" class="seg"></div>
+      <div class="lbl">Nombres <small style="text-transform:none;letter-spacing:0">(los colores se sortean al empezar)</small></div>
+      <div id="plist"></div>
+    </div>
+    <div id="onlineBox" hidden>
+      <div id="onJoin">
+        <div class="lbl">Tu nombre</div>
+        <div class="prow"><input id="onName" maxlength="16" placeholder="Tu nombre"></div>
+        <button id="createRoom" class="big" style="margin-top:6px">Crear sala</button>
+        <div class="lbl">O unite con un código</div>
+        <div class="prow"><input id="joinCode" maxlength="5" placeholder="CÓDIGO" style="text-transform:uppercase;letter-spacing:.3em;font-weight:700"><button id="joinRoom">Unirse</button></div>
+      </div>
+      <div id="onRoom" hidden>
+        <div class="roomcode"><small>Código de sala</small><b id="roomCode">-----</b><button id="copyLink">Copiar link</button></div>
+        <div class="lbl">En la sala</div>
+        <div id="roomPlayers"></div>
+        <p id="roomWait" class="sub" hidden>Esperando que quien creó la sala empiece la partida…</p>
+      </div>
+      <p id="netMsg" class="netmsg"></p>
+    </div>
+    <div id="optsBox">
+      <div class="lbl">Puntos para ganar</div>
+      <div id="target" class="seg"><button data-v="8">8 · corta</button><button data-v="10" class="on">10 · normal</button><button data-v="12">12 · larga</button></div>
+      <div class="lbl">Modo</div>
+      <div id="gmode" class="seg"><button data-m="beginner">🌱 Principiante</button><button data-m="normal" class="on">🎲 Normal</button></div>
+      <p id="modeNote" class="note"></p>
+      <div class="lbl">Ampliaciones</div>
+      <label class="opt"><input type="checkbox" id="optExt"><span>Ampliación para 5 y 6 jugadores<small>Isla de 30 terrenos con 11 puertos, 24 cartas de cada recurso y 34 de desarrollo. Con 5 o 6 se juega con el turno en pareja: después de cada turno, el que está tres lugares más adelante puede cambiar con la reserva, construir y jugar una carta. Con 5 o 6 jugadores va siempre.</small></span></label>
+      <div class="lbl">Opciones</div>
+      <label class="opt"><input type="checkbox" id="optFriendly"><span>Bandido amable<small>Regla casera: el bandido no se puede poner al lado de quien tiene 2 puntos o menos.</small></span></label>
+    </div>
+    <button id="start" class="big">Empezar partida</button>
+    <button id="continue" class="ghostbtn" hidden>Continuar partida guardada</button>
+  </div>
+</div>
+
+<div id="trade" class="modal" hidden>
+  <div class="mcard wide">
+    <button class="icon x" data-close>✕</button>
+    <h2>Comerciar</h2>
+    <div id="tradeTabs" class="seg"><button data-tt="bank" class="on">Banco y puertos</button><button data-tt="players">Con jugadores</button></div>
+    <div id="tradeBody"></div>
+  </div>
+</div>
+<div id="choose" class="modal" hidden>
+  <div class="mcard wide"><div id="chooseBody"></div></div>
+</div>
+<div id="over" class="modal" hidden>
+  <div class="mcard">
+    <h2>Fin de la partida</h2>
+    <p id="duration" class="sub"></p>
+    <ol id="ranking"></ol>
+    <button id="again" class="big">Nueva partida</button>
+    <button id="viewMap" class="ghostbtn">Ver la isla</button>
+  </div>
+</div>
+<div id="help" class="modal" hidden>
+  <div class="mcard rules wide">
+    <button class="icon x" data-close>✕</button>
+    <h2>Cómo se juega La Isla</h2>
+    <div id="rulesBody"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="module" src="./isla.js?v=3"></script>
+</body>
+</html>
