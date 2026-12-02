@@ -6,7 +6,7 @@ import { search, budgetFor } from './mcts.js?v=2';
 
 export const LEVELS = ['facil', 'medio', 'ultra'];
 export const LEVEL_NAME = { facil: 'Fácil', medio: 'Medio', ultra: 'Ultra' };
-export const DEFAULT_ULTRA_MS = 8000; // configurable de 5 a 10 segundos
+export const DEFAULT_ULTRA_MS = 10000; // configurable de 5 a 10 segundos (por defecto, lo máximo: el ultra piensa todo lo que puede)
 
 /** Jugada de `seat` en `state` (el estado real: de ahí solo se toma la vista de ese asiento). Devuelve la acción sin `by`. */
 export function chooseMove({ game, bots, state, seat, level = 'medio', rng = createRng(), maxMs = DEFAULT_ULTRA_MS, iterations = Infinity }) {

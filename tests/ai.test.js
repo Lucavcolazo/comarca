@@ -23,7 +23,7 @@ async function midGame(id, n, steps, seed = 3) {
 }
 
 test('el presupuesto de tiempo se adapta: una sola jugada no se piensa y el tope se respeta', () => {
-  assert.equal(budgetFor(1), 0); assert.ok(budgetFor(3) < budgetFor(30)); assert.equal(budgetFor(500, 5000), 5000); assert.ok(budgetFor(500) <= 8000);
+  assert.equal(budgetFor(1), 0); assert.equal(budgetFor(2, 7000), 7000); assert.equal(budgetFor(500, 5000), 5000); assert.equal(budgetFor(30), 10000);
 });
 
 test('la búsqueda (ultra) gana si puede y bloquea la jugada ganadora del rival en el ta-te-ti', async () => {

@@ -134,10 +134,10 @@ export function search({ game, bots, view, seat, rng = createRng(), timeMs = 100
 }
 
 /**
- * Presupuesto de tiempo adaptativo: una sola jugada no se piensa; con pocas se piensa poco; con muchas, hasta el tope.
- * @param maxMs tope configurable (5000–10000; por defecto 8000)
+ * Presupuesto de tiempo: una sola jugada no se piensa; si hay para elegir, se usa todo el tiempo configurado
+ * (antes, con pocas jugadas pensaba mucho menos y el tope casi nunca se usaba).
+ * @param maxMs tope configurable (5000–10000; por defecto 10000)
  */
-export function budgetFor(nLegal, maxMs = 8000) {
-  if (nLegal <= 1) return 0;
-  return Math.min(maxMs, Math.round(500 + 350 * Math.min(nLegal, 40)));
+export function budgetFor(nLegal, maxMs = 10000) {
+  return nLegal <= 1 ? 0 : maxMs;
 }

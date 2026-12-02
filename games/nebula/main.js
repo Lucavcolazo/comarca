@@ -33,7 +33,7 @@ renderPicker('nebula'); mountStatsButton('nebula');
 let state = null, bots = null, mode = null, rotIx = 0, moveFrom = null, animating = false, designShip = 'interceptor', designSlot = null, modalFn = null;
 let setup = { n: 4, short: false, exp: [], players: NAMES.map((name, i) => ({ name, color: PALETTE[i], bot: i === 0 ? '' : 'medio', species: 'random' })) };
 try { const s = JSON.parse(localStorage.getItem('nebula-setup') || 'null'); if (s) setup = { ...setup, ...s, players: setup.players.map((p, i) => ({ ...p, ...(s.players?.[i] || {}) })) }; } catch { }
-let setupMode = 'local', roomOpts = null, roomSpecies = [];
+let setupMode = 'local', roomOpts = null, roomSpecies = {}; // sala online: especie elegida por cada jugador (por nombre); la guarda el anfitrión
 
 // ───────── sonido (sintetizado, sin archivos) ─────────
 let AC = null;
@@ -457,7 +457,7 @@ function openSetup() {
   $('#setup').classList.remove('hidden'); for (const s of ['#top', '#me', '#act', '#log']) $(s).classList.add('hidden');
   renderSetup();
 }
-const speciesSelect = (attr, v, exp) => `<select ${attr} title="Especie">${['random', ...D.speciesFor(exp)].map(s => `<option value="${s}" ${v === s ? 'selected' : ''}>${s === 'random' ? '🎲 Especie al azar' : D.SPECIES[s].name}</option>`).join('')}</select>`;
+const speciesSelect = (attr, v, exp, taken = []) => `<select ${attr} title="Especie">${['random', ...D.speciesFor(exp).filter(s => s === v || !taken.includes(s))].map(s => `<option value="${s}" ${v === s ? 'selected' : ''}>${s === 'random' ? '🎲 Especie al azar' : D.SPECIES[s].name}</option>`).join('')}</select>`;
 function renderSetup() {
   const inRoom = net.inRoom, client = net.mode === 'client', o = client && roomOpts ? roomOpts : { short: setup.short, exp: setup.exp };
   $('#localBox').classList.toggle('hidden', setupMode !== 'local'); $('#onlineBox').classList.toggle('hidden', setupMode !== 'online');
@@ -475,15 +475,31 @@ function renderSetup() {
   if (inRoom) {
     $('#roomCode').textContent = net.code;
     const host = net.mode === 'host' && !net.started;
-    $('#roomPlayers').innerHTML = net.lobby.map((p, i) => `<div class="rp prow" style="grid-template-columns:22px 1fr auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><span class="nm">${esc(p.name)}${i === net.seat ? ' <small class="mute">(vos)</small>' : ''}${i === 0 ? ' <small class="mute">· crea la sala</small>' : ''}</span>${host ? speciesSelect(`data-rsp="${i}"`, roomSpecies[i] || 'random', setup.exp) : `<small class="mute">${roomSpeciesName(i)}</small>`}</div>`).join('');
+    // cada uno elige su especie (sin repetir); las de los bots las elige quien creó la sala
+    const sp = roomSpeciesList(), exp = client && roomOpts ? roomOpts.exp : setup.exp, open = !net.started;
+    $('#roomPlayers').innerHTML = net.lobby.map((p, i) => { const mine = open && (i === net.seat || (host && p.bot)), taken = sp.filter((x, j) => j !== i && x !== 'random'); return `<div class="rp prow" style="grid-template-columns:22px 1fr auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><span class="nm">${esc(p.name)}${i === net.seat ? ' <small class="mute">(vos)</small>' : ''}${i === 0 ? ' <small class="mute">· crea la sala</small>' : ''}</span>${mine ? speciesSelect(`data-rsp="${i}"`, sp[i] || 'random', exp, taken) : `<small class="mute">${roomSpeciesName(i)}</small>`}</div>`; }).join('');
     $('#roomWait').classList.toggle('hidden', net.mode !== 'client');
     decorateRoom($('#roomPlayers'), net);
   }
   $('#start').classList.toggle('hidden', setupMode === 'online' && net.mode !== 'host');
   $('#start').textContent = setupMode === 'online' ? 'Empezar con los de la sala' : 'Empezar';
 }
-const roomSpeciesName = i => { const s = (roomOpts?.species || roomSpecies)[i]; return s && s !== 'random' ? esc(D.SPECIES[s]?.name ?? '') : '🎲 al azar'; };
-function sendOpts() { if (net.mode === 'host' && !net.started) net.broadcast({ t: 'nb-opts', o: { short: setup.short, exp: setup.exp, species: roomSpecies } }); }
+/** La especie de cada asiento de la sala, en el orden de la sala ('random' si no eligió). */
+const roomSpeciesList = () => (net.mode === 'client' ? roomOpts?.species || [] : net.lobby.map(p => roomSpecies[p.name] || 'random'));
+const roomSpeciesName = i => { const s = roomSpeciesList()[i]; return s && s !== 'random' ? esc(D.SPECIES[s]?.name ?? '') : '🎲 al azar'; };
+function sendOpts() {
+  if (net.mode !== 'host' || net.started) return;
+  // si se sacó la expansión de especies, las especies extra vuelven a "al azar"
+  for (const k of Object.keys(roomSpecies)) if (!D.speciesFor(setup.exp).includes(roomSpecies[k])) delete roomSpecies[k];
+  net.broadcast({ t: 'nb-opts', o: { short: setup.short, exp: setup.exp, species: roomSpeciesList() } });
+}
+/** Anfitrión: alguien (o él mismo, o por un bot) elige especie. Se rechaza si ya la tiene otro. */
+function setRoomSpecies(seat, sp) {
+  const p = net.lobby[seat]; if (!p || net.started) return;
+  if (sp !== 'random' && (!D.speciesFor(setup.exp).includes(sp) || net.lobby.some((q, j) => j !== seat && roomSpecies[q.name] === sp))) { sendOpts(); return; }
+  if (sp === 'random') delete roomSpecies[p.name]; else roomSpecies[p.name] = sp;
+  sendOpts(); renderSetup();
+}
 $('#modeTabs').onclick = e => { const m = e.target.dataset.mode; if (!m) return; setupMode = m; if (m === 'local' && net.mode && !net.started) net.leave(); renderSetup(); };
 $('#exps').onchange = e => { const k = e.target.dataset.exp; if (!k) return; setup.exp = e.target.checked ? [...new Set([...setup.exp, k])] : setup.exp.filter(x => x !== k); renderSetup(); sendOpts(); };
 $('#count').onclick = e => { const b = e.target.closest('[data-n]'); if (b) { setup.n = +b.dataset.n; renderSetup(); } };
@@ -491,7 +507,10 @@ $('#plist').oninput = e => { const t = e.target; if (t.dataset.name != null) set
 $('#plist').onchange = $('#plist').oninput;
 $('#short').onchange = e => { setup.short = e.target.checked; sendOpts(); };
 $('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
-$('#roomPlayers').onchange = e => { if (e.target.dataset.rsp != null) { roomSpecies[+e.target.dataset.rsp] = e.target.value; sendOpts(); return; } bots.onOption(e); };
+$('#roomPlayers').onchange = e => {
+  if (e.target.dataset.rsp != null) { const seat = +e.target.dataset.rsp; if (net.mode === 'host') setRoomSpecies(seat, e.target.value); else net.send({ t: 'nb-sp', s: e.target.value }); return; }
+  bots.onOption(e);
+};
 $('#start').onclick = () => {
   try { localStorage.setItem('nebula-setup', JSON.stringify(setup)); } catch { }
   if (setupMode === 'online') return hostStart();
@@ -521,6 +540,7 @@ net.onLobby = () => {
 };
 net.getState = () => state;
 net.on('nb-opts', m => { roomOpts = m.o; renderSetup(); });
+net.on('nb-sp', (m, seat) => { if (net.mode === 'host' && typeof m.s === 'string') setRoomSpecies(seat, m.s); }); // un jugador eligió su especie
 // anfitrión: una jugada de un jugador (el asiento lo pone la red, no la jugada)
 net.onAction = (seat, a) => { if (!state || !a || !R.allowed(state, seat, a)) return; const x = { ...a }; delete x.by; submit(seat, x); };
 // cliente: llega el estado de la partida
@@ -536,15 +556,15 @@ async function hostStart() {
   if (net.lobby.length < 2) return netMsg('Hacen falta al menos 2 jugadores en la sala.');
   net.markStarted();
   netMsg('Armando la mesa: cada jugador pone su parte del azar…');
-  const all = D.speciesFor(setup.exp), pool = all.filter(s => !roomSpecies.includes(s));
-  const species = net.lobby.map((_, i) => (roomSpecies[i] && roomSpecies[i] !== 'random' && all.includes(roomSpecies[i]) ? roomSpecies[i] : pool.splice(Math.floor(Math.random() * pool.length), 1)[0] || 'humanos'));
+  const all = D.speciesFor(setup.exp), chosen = roomSpeciesList(), pool = all.filter(s => !chosen.includes(s));
+  const species = chosen.map(s => (s !== 'random' && all.includes(s) ? s : pool.splice(Math.floor(Math.random() * pool.length), 1)[0] || 'humanos'));
   const players = net.lobby.map(({ name, color }) => ({ name, color })), opts = { short: setup.short, exp: [...setup.exp], species };
   const st = await sec.hostStart({ opts, players }, (r, extra = {}) => R.newGame({ ...opts, players, ...extra }, r)); // con una sola persona (y bots) usa el azar de siempre
   st.startedAt = Date.now();
   netMsg(''); state = st; begin();
   net.pushState(state, true);
 }
-$('#createRoom').onclick = () => { roomSpecies = []; net.createRoom(myName()); };
+$('#createRoom').onclick = () => { roomSpecies = {}; net.createRoom(myName()); };
 $('#joinRoom').onclick = () => net.joinRoom(myName(), $('#joinCode').value);
 $('#joinCode').onkeydown = e => { if (e.key === 'Enter') net.joinRoom(myName(), $('#joinCode').value); };
 $('#resumeOnline').onclick = () => {

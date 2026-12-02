@@ -9,7 +9,7 @@
 //   la búsqueda se gasta en qué acción hacer.
 import * as R from './rules.js';
 import * as D from './data.js';
-import { shuffle } from '../../core/rng.js';
+import { shuffle, createRng } from '../../core/rng.js';
 
 export function determinize(view, seat, rng) {
   const st = JSON.parse(JSON.stringify(view));
@@ -109,7 +109,7 @@ export function evaluate(st, seat) {
 }
 
 /** Las jugadas que mira la búsqueda: las acciones principales (lo de adentro lo decide `fixed`) y sin cambios de recursos salvo en quiebra. */
-export function legal(st, seat) {
+function choices(st, seat) {
   const L = R.legalActions(st, seat);
   if (st.phase === 'bankrupt') return L;
   const squeezed = R.upkeep(st, seat) > R.production(st, seat).creditos + st.players[seat].res.creditos / 3;
@@ -188,7 +188,7 @@ function threat(st, i) {
 
 /** Jugada rápida (para simular y para el nivel fácil): prioridades simples con algo de azar. */
 export function quickMove(st, seat, rng) {
-  const L = legal(st, seat); if (!L.length) return null;
+  const L = choices(st, seat); if (!L.length) return null;
   const by = t => L.filter(a => a.type === t), rnd = l => l[rng.int(l.length)];
   if (st.phase === 'bankrupt') return by('trade')[0] || by('abandon')[0] || L[0];
   if (st.phase === 'retreat') return by('stay')[0] || L[0];
@@ -209,7 +209,7 @@ export function quickMove(st, seat, rng) {
 }
 
 export function policy(st, seat, level, rng) {
-  const L = legal(st, seat); if (!L.length) return null;
+  const L = choices(st, seat); if (!L.length) return null;
   if (L.length === 1) return L[0];
   if (level === 'facil') return rng.int(10) < 3 ? L[rng.int(L.length)] : quickMove(st, seat, rng);
   return medio(st, seat, L, rng);
@@ -301,12 +301,25 @@ function bestByEval(st, seat, L, rng) {
 }
 /** El ultra no busca dentro de una acción ya elegida: ahí decide como el medio. */
 export function fixed(st, seat, rng) {
-  if (st.phase === 'bankrupt' || st.phase === 'retreat' || st.proposal || (st.pending && !(st.pending.kind === 'explore' && st.pending.t != null))) return medio(st, seat, legal(st, seat), rng);
+  if (st.phase === 'bankrupt' || st.phase === 'retreat' || st.proposal || (st.pending && !(st.pending.kind === 'explore' && st.pending.t != null))) return medio(st, seat, choices(st, seat), rng);
   return null;
 }
 
-export const rolloutDepth = st => 3 * st.players.length;
-export const rolloutPolicy = (st, seat, rng) => quickMove(st, seat, rng);
+/** ¿Es una decisión de adentro de algo ya elegido? (qué investigar, construir o mover, dónde poner el sector, quiebra, retirada…) */
+const inner = st => st.phase === 'bankrupt' || st.phase === 'retreat' || !!st.proposal || !!st.pending;
+const srng = createRng(77);
+/**
+ * Las jugadas que mira la búsqueda. En las decisiones de adentro de una acción hay una sola: la del medio. Así la búsqueda
+ * compara acciones bien ejecutadas (si las hiciera al azar, investigar o construir parecerían malas y el ultra pasaría de más)
+ * y gasta el tiempo en lo que importa: qué acción hacer y cuándo pasar.
+ */
+export function legal(st, seat) {
+  const L = choices(st, seat);
+  if (L.length <= 1 || !inner(st)) return L;
+  const a = medio(st, seat, L, srng); return a ? [a] : L;
+}
+export const rolloutDepth = st => 8 * st.players.length;
+export const rolloutPolicy = (st, seat, rng) => (inner(st) ? medio(st, seat, choices(st, seat), rng) : quickMove(st, seat, rng));
 export const reuse = 0.3;
 
 // ───────── primera opinión para la búsqueda del ultra ─────────
@@ -316,10 +329,10 @@ export const reuse = 0.3;
 let priorCache = { st: null, key: null };
 const actKey = a => { const { by, ...r } = a; return JSON.stringify(r); };
 export function prior(st, a, seat, rng) {
-  if (priorCache.st !== st) { const m = medio(st, seat, legal(st, seat), rng); priorCache = { st, key: m ? actKey(m) : null }; }
+  if (priorCache.st !== st) { const m = medio(st, seat, choices(st, seat), rng); priorCache = { st, key: m ? actKey(m) : null }; }
   if (actKey(a) === priorCache.key) return 0.97;
   const next = R.applyAction(st, { ...a, by: seat }, rng);
   return !next || next === st ? 0 : 0.85 * evaluate(next, seat);
 }
-export const priorVisits = 10;
+export const priorVisits = 30;
 export const rootWidth = 8;
