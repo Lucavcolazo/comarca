@@ -59,16 +59,21 @@ export class Net {
   leave() { try { this.peer?.destroy(); } catch { } clearTimeout(this.reconnectTimer); this.stopHeartbeat(); this.reset(); this.onLobby(); }
 
   // ───────────── anfitrión ─────────────
-  createRoom(name) {
+  /**
+   * Crea la sala. `resume` (opcional) vuelve a abrir una partida guardada: { code, lobby, seat } con el mismo código si está libre,
+   * los mismos asientos (los demás entran con su nombre y recuperan el suyo) y la partida ya empezada.
+   */
+  createRoom(name, resume = null) {
     if (!this.Peer) return this.onStatus('No se pudo cargar la librería online (PeerJS). Revisá tu conexión.');
     if (!name) return this.onStatus('Poné tu nombre primero.');
     this.onStatus('Creando sala…');
-    this.mode = 'host'; this.code = genCode(); this.seat = 0;
-    this.lobby = [{ name, color: this.palette[0], id: 'host', online: true }];
+    this.mode = 'host'; this.code = resume?.code || genCode(); this.seat = resume?.seat ?? 0;
+    this.lobby = resume?.lobby ? resume.lobby.map((p, i) => ({ ...p, id: i === this.seat ? 'host' : p.bot ? 'bot:' + p.name : null, online: i === this.seat || !!p.bot })) : [{ name, color: this.palette[0], id: 'host', online: true }];
+    if (resume?.lobby) this.started = true;
     const peer = (this.peer = new this.Peer(this.prefix + this.code, this.peerOptions()));
     peer.on('open', () => { peer.wasOpen = true; this.onStatus(['localhost', '127.0.0.1'].includes(location.hostname) ? 'Ojo: el juego está en localhost. Para que tus amigos entren, el juego tiene que estar publicado en una dirección pública.' : ''); this.onLobby(); });
     peer.on('error', e => {
-      if (e.type === 'unavailable-id' && !peer.wasOpen) { peer.destroy(); this.mode = null; return this.createRoom(name); } // el código ya existía: otro
+      if (e.type === 'unavailable-id' && !peer.wasOpen) { peer.destroy(); this.mode = null; return this.createRoom(name, resume && { ...resume, code: null }); } // el código ya existía: otro
       if (e.type === 'unavailable-id' || ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(e.type)) return this.keepHostReachable(peer);
       this.onStatus('Error de conexión: ' + e.type);
     });

@@ -20,10 +20,10 @@ const clone = x => JSON.parse(JSON.stringify(x));
 export function newGame(opts, rng = createRng(opts.seed ?? randomSeed())) { return withRng(rng, () => newGame0(opts)); }
 function newGame0({ players, short = false, rounds, species = [], exp = [] }) {
   const N = players.length;
-  const st = { v: 3, game: 'nebula', short, exp: [...exp], treaties: [], traitor: null, proposal: null, retreatQ: [], rounds: rounds ?? (short ? 6 : 8), round: 1, phase: 'actions', map: {}, piles: {}, discs: [], discarded: [], bag: [], market: [], repBag: [...D.REP_BAG], players: [], cur: 0, start: 0, firstPass: null, pending: null, broke: [], log: [], events: [], winner: null, shipSeq: 0 };
+  const st = { v: 3, game: 'nebula', short, exp: [...exp], maxRing: exp.includes('grande') ? 4 : D.MAX_RING, treaties: [], alliances: [], traitor: null, proposal: null, retreatQ: [], devPile: [], devMarket: [], warp: [], nova: null, anomaly: null, rounds: rounds ?? (short ? 6 : 8), round: 1, phase: 'actions', map: {}, piles: {}, discs: [], discarded: [], bag: [], market: [], repBag: [...D.REP_BAG], players: [], cur: 0, start: 0, firstPass: null, pending: null, broke: [], log: [], events: [], winner: null, shipSeq: 0 };
   st.players = players.map((p, i) => {
     const spId = D.SPECIES[species[i] ?? p.species] ? (species[i] ?? p.species) : 'humanos', S = D.SPECIES[spId];
-    const P = { name: p.name, color: p.color, species: spId, extra: [], asked: [], res: { ...S.res }, k: { metal: 0, ciencia: 0, creditos: 0 }, discs: S.discs, onActions: 0, colony: S.colony, colonyUsed: 0, passed: false, kept: [], used: [], home: null, techs: { militar: [], red: [], nano: [] }, bp: {}, rep: [], queue: [] };
+    const P = { name: p.name, color: p.color, species: spId, extra: [], asked: [], res: { ...S.res }, k: { metal: 0, ciencia: 0, creditos: 0 }, discs: S.discs, onActions: 0, colony: S.colony, colonyUsed: 0, passed: false, kept: [], used: [], home: null, techs: { militar: [], red: [], nano: [] }, bp: {}, rep: [], queue: [], devs: [], evos: [] };
     for (const t of D.SHIP_TYPES) P.bp[t] = [...D.SHIPS[t].bp];
     for (const t of S.techs) gainTech(P, t);
     return P;
@@ -42,19 +42,24 @@ function newGame0({ players, short = false, rounds, species = [], exp = [] }) {
   });
   // pilas de cada anillo, descubrimientos, tecnologías y reputación
   const n = D.PILES[Math.min(6, N)];
-  for (const ring of [1, 2, 3]) st.piles[ring] = shuffle(RNG, D.sectorsOfRing(ring, exp.includes('portales')).map(s => s.id)).slice(0, short && ring === 3 ? Math.ceil(n[ring] / 2) : n[ring]).sort((a, b) => a - b);
+  for (let ring = 1; ring <= st.maxRing; ring++) st.piles[ring] = shuffle(RNG, D.sectorsOfRing(ring, exp).map(s => s.id)).slice(0, short && ring >= 3 ? Math.ceil(n[ring] / 2) : n[ring]).sort((a, b) => a - b);
   st.discs = D.DISCOVERIES.flatMap((d, i) => Array(d.n).fill(i));
+  for (const P of st.players) if (flags(P).startDisc) { const d = drawDisc(st); if (d != null) P.kept.push(d); }
   for (const c of Object.values(st.map)) if (D.SECTOR[c.t].disc) c.disc = drawDisc(st);
   st.bag = D.TECH_IDS.flatMap(t => Array(D.TECH_COPIES).fill(t));
   drawMarket(st, Math.ceil(D.MARKET_DRAW[Math.min(6, N)] * 1.5));
   if (exp.includes('raras')) { st.market.push(...D.RARE_IDS); st.market.sort(); }
   st.players.forEach(P => { for (let k = 0; k < (D.SPECIES[P.species].rep || 0); k++) keepRep(P, drawRep(st, 1)[0] ?? 1); });
+  // expansiones
+  if (exp.includes('desarrollos')) { st.devPile = shuffle(RNG, Object.keys(D.DEVELOPMENTS)); st.devMarket = st.devPile.splice(0, D.DEV_MARKET).sort(); }
+  if (exp.includes('distorsion')) st.warp = [2, 3].flatMap(ring => shuffle(RNG, st.piles[ring].slice()).slice(0, D.WARP_SECTORS / 2)).sort((a, b) => a - b);
+  if (exp.includes('supernova')) st.nova = { round: 3 + RNG.int(Math.max(1, st.rounds - 3)), done: false };
   log(st, `Empieza la partida: ${st.rounds} rondas`);
   return st;
 }
 function addCell(st, q, r, t, rot, owner) {
   const S = D.SECTOR[t];
-  const npc = S.def === 'ancient' ? Array.from({ length: D.NPC_COUNT[S.ring] || 1 }, () => ({ type: 'ancient', dmg: 0 })) : S.def ? [{ type: S.def, dmg: 0 }] : [];
+  const npc = S.def === 'ancient' ? Array.from({ length: D.NPC_COUNT[S.ring] || 1 }, () => ({ type: 'ancient', dmg: 0 })) : S.def === 'ancientHome' ? [{ type: 'ancientHome', dmg: 0 }, { type: 'ancient', dmg: 0 }] : S.def ? [{ type: S.def, dmg: 0 }] : [];
   return (st.map[key(q, r)] = { t, rot, owner, pop: S.sq.map(() => null), disc: null, def: S.def, npc, ships: [], orb: null, mono: null });
 }
 const newShip = (st, pl, type) => ({ id: ++st.shipSeq, pl, type, dmg: 0 });
@@ -97,7 +102,21 @@ export const owned = (st, i) => Object.entries(st.map).filter(([, c]) => c.owner
 export const discsOut = (st, i) => owned(st, i).length + st.players[i].onActions;
 export const discsLeft = (st, i) => st.players[i].discs - discsOut(st, i);
 export const upkeep = (st, i) => D.UPKEEP[Math.min(D.UPKEEP.length - 1, discsOut(st, i))];
-export const production = (st, i) => Object.fromEntries(RES.map(r => [r, TRACK[Math.min(CUBES, st.players[i].k[r])]]));
+export function production(st, i) {
+  const P = st.players[i], out = Object.fromEntries(RES.map(r => [r, TRACK[Math.min(CUBES, P.k[r])]]));
+  for (const x of [...(P.devs || []).map(d => D.DEVELOPMENTS[d]), ...(P.evos || []).map(e => D.EVOLUTIONS[e])]) for (const r of RES) out[r] += x.prod?.[r] || 0;
+  return out;
+}
+/** Lo que suman los desarrollos y la evolución de `P` en un campo (hull, init, cheap…). */
+const bonus = (P, k) => (P.devs || []).reduce((a, d) => a + (D.DEVELOPMENTS[d][k] || 0), 0) + (P.evos || []).reduce((a, e) => a + (D.EVOLUTIONS[e][k] || 0), 0);
+export const canPay = (P, cost) => RES.every(r => P.res[r] >= (cost[r] || 0));
+/** Cuántos sectores quedan en la pila de un anillo (en una vista se ve solo cuántos). */
+const pileLeft = (st, ring) => st.piles?.[ring]?.length ?? st.pileCount?.[ring] ?? 0;
+export const maxRing = st => st.maxRing ?? D.MAX_RING;
+/** ¿El sector tiene distorsión temporal? */
+export const isWarp = (st, c) => !!c && (st.warp || []).includes(c.t);
+/** La alianza de `i` (o null): [a, b]. */
+export const allianceOf = (st, i) => (st.alliances || []).find(t => t.includes(i)) || null;
 const canAfford = (st, i) => discsLeft(st, i) > 0;
 export const myShips = (c, i) => c.ships.filter(s => s.pl === i);
 /** ¿En la celda hay alguien hostil para `i`? (otros jugadores o neutrales; los Vigías de Draco conviven con los Antiguos) */
@@ -113,7 +132,7 @@ export function blueprint(P, type) {
   const T = D.SHIPS[type], parts = P.bp[type].filter(Boolean).map(p => D.PARTS[p]);
   const sum = k => parts.reduce((a, p) => a + (p[k] || 0), 0);
   return {
-    energy: T.e + sum('e'), init: T.init + sum('init') + (flags(P).initBonus || 0), move: T.static ? 0 : sum('move'), hull: sum('hull'), comp: sum('comp'), shield: sum('shield'),
+    energy: T.e + sum('e'), init: T.init + sum('init') + (flags(P).initBonus || 0) + bonus(P, 'init'), move: T.static ? 0 : sum('move') + (sum('move') > 0 ? flags(P).moveBonus || 0 : 0), hull: sum('hull') + bonus(P, 'hull'), comp: sum('comp'), shield: sum('shield'),
     guns: parts.flatMap(p => p.guns || []), missiles: parts.flatMap(p => p.missiles || []),
   };
 }
@@ -124,7 +143,7 @@ export function validBlueprint(P, type, bp = P.bp[type]) {
 }
 export const partsAvailable = P => Object.keys(D.PARTS).filter(p => (D.PARTS[p].extra ? (P.extra || []).includes(p) : !D.PARTS[p].tech || hasTech(P, D.PARTS[p].tech)));
 export const shipCount = (st, i, type) => Object.values(st.map).reduce((a, c) => a + c.ships.filter(s => s.pl === i && s.type === type).length, 0);
-export function buildCost(P, what) { const base = D.SHIPS[what]?.cost ?? D.STRUCTS[what].cost; return Math.max(1, base - (flags(P).cheapBuild || 0) - (hasTech(P, 'forge') ? 1 : 0)); }
+export function buildCost(P, what) { const base = D.SHIPS[what]?.cost ?? D.STRUCTS[what].cost; return Math.max(1, base - (flags(P).cheapBuild || 0) - (hasTech(P, 'forge') ? 1 : 0) - bonus(P, 'cheap')); }
 export function techCost(P, t) { const T = D.TECHS[t]; return Math.max(T.min, T.cost - P.techs[T.b].length); }
 
 /** Lugares vacíos para explorar: vecinos de una celda con presencia de `i`, por un lado con agujero, con sectores en la pila de ese anillo. */
@@ -136,7 +155,7 @@ export function exploreTargets(st, i) {
     for (let d = 0; d < 6; d++) {
       if (!open(c, d) && !wg) continue;
       const [q2, r2] = neighbor(q, r, d), ring = ringOf(q2, r2);
-      if (ring < 1 || ring > D.MAX_RING || st.map[key(q2, r2)] || !st.piles[ring]?.length) continue;
+      if (ring < 1 || ring > maxRing(st) || st.map[key(q2, r2)] || !pileLeft(st, ring)) continue;
       out.add(key(q2, r2));
     }
   }
@@ -190,12 +209,20 @@ export function colonySpots(st, i) {
 export function vp(st, i) { return Object.values(breakdown(st, i)).reduce((a, b) => a + b, 0); }
 export function breakdown(st, i) {
   const P = st.players[i], cells = Object.values(st.map).filter(c => c.owner === i), fl = flags(P);
-  const out = { Sectores: cells.reduce((a, c) => a + sector(c).vp, 0), Artefactos: cells.filter(c => sector(c).art).length, Descubrimientos: D.DISC_VP * P.kept.length, Reputación: P.rep.reduce((a, b) => a + b, 0), Monolitos: Object.values(st.map).filter(c => c.mono === i).length * D.STRUCTS.monolith.vp, Tecnología: D.BRANCHES.reduce((a, b) => a + D.BRANCH_VP[Math.min(7, P.techs[b].length)], 0) };
+  const out = { Sectores: cells.reduce((a, c) => a + sector(c).vp, 0), Artefactos: cells.filter(c => sector(c).art).length, Descubrimientos: D.DISC_VP * P.kept.length, Reputación: P.rep.reduce((a, b) => a + Math.max(0, b), 0), Monolitos: Object.values(st.map).filter(c => c.mono === i).length * D.STRUCTS.monolith.vp, Tecnología: D.BRANCHES.reduce((a, b) => a + D.BRANCH_VP[Math.min(7, P.techs[b].length)], 0) };
   const amb = (st.treaties || []).filter(t => t.includes(i)).length; if (amb) out.Embajadores = amb * D.AMB_VP;
   if (st.traitor === i) out.Traidor = D.TRAITOR_VP;
   if (fl.sectorVp) out.Especie = cells.length * fl.sectorVp;
   if (fl.ancientFriends) out.Especie = Object.values(st.map).reduce((a, c) => a + c.npc.filter(n => n.type === 'ancient').length, 0);
+  if (fl.discVp) out.Especie = (out.Especie || 0) + P.kept.length * fl.discVp;
+  if ((P.devs || []).length) out.Desarrollos = P.devs.reduce((a, d) => a + (D.DEVELOPMENTS[d].vp || 0), 0) + (P.devs.some(d => D.DEVELOPMENTS[d].museum) ? out.Artefactos : 0);
+  if ((P.evos || []).length) out['Evolución'] = P.evos.reduce((a, e) => a + (D.EVOLUTIONS[e].vp || 0), 0);
   return out;
+}
+/** Puntaje final: con alianza, el promedio de los dos (redondeado para abajo); si no, los propios. */
+export function finalScore(st, i) {
+  const al = allianceOf(st, i);
+  return al ? Math.floor(al.reduce((a, j) => a + vp(st, j), 0) / al.length) : vp(st, i);
 }
 
 // ───────── quién juega ─────────
@@ -218,6 +245,16 @@ export function allowed(st, seat, a) {
 export function researchOptions(st, i) {
   const P = st.players[i];
   return [...new Set(st.market)].filter(t => !hasTech(P, t) && P.techs[D.TECHS[t].b].length < D.MAX_PER_BRANCH && P.res.ciencia >= techCost(P, t));
+}
+export function developOptions(st, i) { const P = st.players[i]; return (st.exp || []).includes('desarrollos') ? (st.devMarket || []).filter(d => canPay(P, D.DEVELOPMENTS[d].cost)) : []; }
+export function evolveOptions(st, i) { const P = st.players[i]; return (st.exp || []).includes('evolucion') ? Object.keys(D.EVOLUTIONS).filter(e => !(P.evos || []).includes(e) && canPay(P, D.EVOLUTIONS[e].cost)) : []; }
+/** ¿Hay algo para hacer con Investigar? (tecnologías, desarrollos o evolución) */
+const canStudy = (st, i) => researchOptions(st, i).length + developOptions(st, i).length + evolveOptions(st, i).length > 0;
+/** Alianzas (expansión): con quién puede aliarse `i` (ya tienen embajadores y ninguno está aliado). */
+export function allianceTargets(st, i) {
+  if (!(st.exp || []).includes('alianzas') || st.players.length < 4 || st.phase !== 'actions' || st.pending || st.proposal || st.cur !== i || allianceOf(st, i)) return [];
+  const P = st.players[i];
+  return st.players.map((_, j) => j).filter(j => j !== i && allied(st, i, j) && !allianceOf(st, j) && !(P.asked || []).includes(100 + j));
 }
 export function buildOptions(st, i) {
   const P = st.players[i], out = [];
@@ -305,7 +342,7 @@ export function legalActions(st, seat) {
         if (canAfford(st, seat)) for (const [q, r] of claimTargets(st, seat)) out.push({ type: 'claim', q, r });
         for (const k of owned(st, seat)) if (k !== P.home) out.push({ type: 'abandon', ...qr(k) });
       }
-      if (pend.kind === 'research') for (const t of researchOptions(st, seat)) out.push({ type: 'research', tech: t });
+      if (pend.kind === 'research') { for (const t of researchOptions(st, seat)) out.push({ type: 'research', tech: t }); for (const d of developOptions(st, seat)) out.push({ type: 'develop', id: d }); for (const e of evolveOptions(st, seat)) out.push({ type: 'evolve', id: e }); }
       if (pend.kind === 'build') for (const b of buildOptions(st, seat)) out.push({ type: 'build', ...b });
       if (pend.kind === 'upgrade') for (const u of upgradeOptions(st, seat)) out.push({ type: 'setPart', ...u });
       if (pend.kind === 'move') for (const m of moveOptions(st, seat)) out.push({ type: 'move', ...m });
@@ -314,6 +351,7 @@ export function legalActions(st, seat) {
     return out;
   }
   for (const to of treatyTargets(st, seat)) out.push({ type: 'treaty', to });
+  for (const to of allianceTargets(st, seat)) out.push({ type: 'alliance', to });
   if (P.passed) { // ya pasó: puede reaccionar (construir, mejorar o mover una vez) o seguir pasando
     if (canAfford(st, seat)) for (const [w, f] of [['upgrade', upgradeOptions], ['build', buildOptions], ['move', moveOptions]]) if (f(st, seat).length) out.push({ type: 'react', what: w });
     out.push({ type: 'pass' });
@@ -322,7 +360,7 @@ export function legalActions(st, seat) {
   if (canAfford(st, seat)) {
     for (const [q, r] of exploreTargets(st, seat)) out.push({ type: 'explore', q, r });
     out.push({ type: 'influence' });
-    if (researchOptions(st, seat).length) out.push({ type: 'action', what: 'research' });
+    if (canStudy(st, seat)) out.push({ type: 'action', what: 'research' });
     if (upgradeOptions(st, seat).length) out.push({ type: 'action', what: 'upgrade' });
     if (buildOptions(st, seat).length) out.push({ type: 'action', what: 'build' });
     if (moveOptions(st, seat).length) out.push({ type: 'action', what: 'move' });
@@ -387,10 +425,19 @@ function applyAction0(st0, a) {
   // ----- diplomacia: responder una propuesta de embajadores -----
   if (st.proposal) {
     const pr = st.proposal;
-    if (a.type === 'treatyYes') { st.treaties.push([pr.from, pr.to]); log(st, `${st.players[pr.from].name} y ${P.name} intercambian embajadores`); ev(st, { kind: 'treaty', a: pr.from, b: pr.to }); }
-    else if (a.type === 'treatyNo') { log(st, `${P.name} rechaza los embajadores de ${st.players[pr.from].name}`); ev(st, { kind: 'treatyNo', a: pr.from, b: pr.to }); }
+    const al = pr.kind === 'alliance';
+    if (a.type === 'treatyYes') {
+      if (al) { st.alliances.push([pr.from, pr.to]); log(st, `${st.players[pr.from].name} y ${P.name} forman una alianza`); ev(st, { kind: 'alliance', a: pr.from, b: pr.to }); }
+      else { st.treaties.push([pr.from, pr.to]); log(st, `${st.players[pr.from].name} y ${P.name} intercambian embajadores`); ev(st, { kind: 'treaty', a: pr.from, b: pr.to }); }
+    } else if (a.type === 'treatyNo') { log(st, `${P.name} rechaza ${al ? 'la alianza' : 'los embajadores'} de ${st.players[pr.from].name}`); ev(st, { kind: 'treatyNo', a: pr.from, b: pr.to, alliance: al }); }
     else return fail();
     st.proposal = null; return st;
+  }
+  if (a.type === 'alliance') {
+    if (!allianceTargets(st, by).includes(a.to)) return fail();
+    P.asked.push(100 + a.to); st.proposal = { from: by, to: a.to, kind: 'alliance' };
+    log(st, `${P.name} le propone una alianza a ${st.players[a.to].name}`); ev(st, { kind: 'allianceAsk', a: by, b: a.to });
+    return st;
   }
   if (a.type === 'treaty') {
     if (!treatyTargets(st, by).includes(a.to)) return fail();
@@ -473,6 +520,18 @@ function applyAction0(st0, a) {
         return fail();
       }
       case 'research': {
+        if (a.type === 'develop' || a.type === 'evolve') {
+          const dev = a.type === 'develop', X = dev ? D.DEVELOPMENTS[a.id] : D.EVOLUTIONS[a.id];
+          if (!(dev ? developOptions : evolveOptions)(st, by).includes(a.id)) return fail();
+          for (const r of RES) P.res[r] -= X.cost[r] || 0;
+          if (dev) { (P.devs ||= []).push(a.id); st.devMarket.splice(st.devMarket.indexOf(a.id), 1); if (st.devPile.length) { st.devMarket.push(st.devPile.shift()); st.devMarket.sort(); } }
+          else (P.evos ||= []).push(a.id);
+          P.colony += X.colony || 0; P.discs += X.discs || 0;
+          if (X.rep) { const got = drawRep(st, X.rep); if (got.length) { const best = Math.max(...got); keepRep(P, best); got.splice(got.indexOf(best), 1); st.repBag.push(...got); } }
+          used();
+          log(st, `${P.name} ${dev ? 'completa el desarrollo' : 'evoluciona:'} ${X.name}`); ev(st, { kind: dev ? 'develop' : 'evolve', pl: by, id: a.id });
+          return st;
+        }
         if (a.type !== 'research' || !researchOptions(st, by).includes(a.tech)) return fail();
         P.res.ciencia -= techCost(P, a.tech); st.market.splice(st.market.indexOf(a.tech), 1); gainTech(P, a.tech); used();
         log(st, `${P.name} investiga ${D.TECHS[a.tech].name}`); ev(st, { kind: 'research', pl: by, tech: a.tech });
@@ -482,7 +541,7 @@ function applyAction0(st0, a) {
         if (a.type !== 'setPart' || !D.SHIPS[a.ship] || !(a.slot >= 0 && a.slot < D.SHIPS[a.ship].slots)) return fail();
         if (!upgradeOptions(st, by).some(u => u.ship === a.ship && u.slot === a.slot && u.part === (a.part ?? null))) return fail();
         P.bp[a.ship][a.slot] = a.part ?? null; used();
-        log(st, `${P.name} mejora sus ${D.SHIPS[a.ship].name.toLowerCase()}s`); ev(st, { kind: 'upgrade', pl: by, ship: a.ship });
+        log(st, `${P.name} mejora los planos de sus ${({ interceptor: 'interceptores', cruiser: 'cruceros', dreadnought: 'acorazados', starbase: 'bases estelares' })[a.ship]}`); ev(st, { kind: 'upgrade', pl: by, ship: a.ship });
         return st;
       }
       case 'build': {
@@ -529,7 +588,7 @@ function applyAction0(st0, a) {
       return st;
     }
     case 'action': {
-      const opts = { research: researchOptions, upgrade: upgradeOptions, build: buildOptions, move: moveOptions }[a.what];
+      const opts = { research: (s2, i) => (canStudy(s2, i) ? [1] : []), upgrade: upgradeOptions, build: buildOptions, move: moveOptions }[a.what];
       if (!opts || !canAfford(st, by) || !opts(st, by).length) return fail();
       P.onActions++;
       st.pending = { kind: a.what, left: species(P).acts[a.what] + (a.what === 'build' && hasTech(P, 'nanobots') ? 1 : 0) };
@@ -565,7 +624,7 @@ function moveShip(st, by, q, r, type, to, used) {
   const j = c.ships.findIndex(s => s.pl === by && s.type === type); if (j < 0) return null;
   const dest = st.map[key(to[0], to[1])];
   const betrayed = [...new Set([dest.owner, ...dest.ships.map(x => x.pl)])].filter(x => allied(st, by, x));
-  for (const b of betrayed) { st.treaties = st.treaties.filter(t => !(t.includes(by) && t.includes(b))); st.traitor = by; log(st, `¡${st.players[by].name} traiciona a ${st.players[b].name}! (rompe los embajadores: −2 puntos)`); ev(st, { kind: 'traitor', pl: by, b }); }
+  for (const b of betrayed) { st.treaties = st.treaties.filter(t => !(t.includes(by) && t.includes(b))); st.alliances = (st.alliances || []).filter(t => !(t.includes(by) && t.includes(b))); st.traitor = by; log(st, `¡${st.players[by].name} traiciona a ${st.players[b].name}! (rompe los embajadores: −2 puntos)`); ev(st, { kind: 'traitor', pl: by, b }); }
   const [s] = c.ships.splice(j, 1); dest.ships.push(s); used();
   log(st, `${st.players[by].name} mueve un ${D.SHIPS[type].name.toLowerCase()}`);
   ev(st, { kind: 'move', pl: by, from: [q, r], to, ship: type, id: s.id });
@@ -642,7 +701,10 @@ const isHostile = (st, a, b) => {
 };
 /** Tira los dados de un grupo contra los grupos enemigos y reparte los impactos (quien tira elige: primero lo que puede destruir, lo más grande). */
 function fire(g, enemies, dice, shots) {
-  const rolls = dice.map(d => ({ d, v: 1 + RNG.int(6) })).sort((x, y) => D.DIE_DMG[y.d] - D.DIE_DMG[x.d]);
+  // con distorsión temporal, el dueño del sector repite una vez cada dado que no pega a nadie
+  const hitsAny = v => v === 6 || (v !== 1 && enemies.some(e => alive(e).length && v + g.comp - e.shield >= 6));
+  const roll = () => { const v = 1 + RNG.int(6); return g.reroll && !hitsAny(v) ? 1 + RNG.int(6) : v; };
+  const rolls = dice.map(d => ({ d, v: roll() })).sort((x, y) => D.DIE_DMG[y.d] - D.DIE_DMG[x.d]);
   for (const { d, v } of rolls) {
     const dmg = D.DIE_DMG[d], targets = [];
     for (const e of enemies) for (const u of alive(e)) if (v === 6 || (v !== 1 && v + g.comp - e.shield >= 6)) targets.push({ e, u });
@@ -657,7 +719,8 @@ function fire(g, enemies, dice, shots) {
 }
 /** Una batalla entre dos facciones en una celda. Devuelve la lista de disparos (para la animación) y las bajas de cada lado. */
 function battle(st, c, att, def) {
-  const G = [...groupsOf(st, c, def).map(g => ({ ...g, def: true })), ...groupsOf(st, c, att).map(g => ({ ...g, def: false }))];
+  const warp = isWarp(st, c) ? c.owner : null, W = g => (g.side === warp ? { ...g, init: g.init + D.WARP_INIT, reroll: true } : g);
+  const G = [...groupsOf(st, c, def).map(g => W({ ...g, def: true })), ...groupsOf(st, c, att).map(g => W({ ...g, def: false }))];
   const order = G.slice().sort((x, y) => y.init - x.init || (y.def ? 1 : 0) - (x.def ? 1 : 0));
   const foes = g => G.filter(e => e.side !== g.side && alive(e).length);
   const shots = [];
@@ -734,6 +797,7 @@ function combatPhase(st) {
     }
   }
   for (const c of Object.values(st.map)) { for (const s of c.ships) s.dmg = 0; for (const n of c.npc) n.dmg = 0; }
+  if (st.anomaly && !st.map[st.anomaly]?.npc.some(n => n.type === 'anomaly')) { log(st, '¡La anomalía fue destruida!'); ev(st, { kind: 'anomalyDead', k: st.anomaly }); st.anomaly = false; }
   return upkeepPhase(st);
 }
 
@@ -741,7 +805,7 @@ function combatPhase(st) {
 function upkeepPhase(st) {
   st.broke = [];
   st.players.forEach((P, i) => {
-    const inc = production(st, i).creditos + D.AMB_INCOME * (st.treaties || []).filter(t => t.includes(i)).length, cost = upkeep(st, i);
+    const inc = production(st, i).creditos + D.AMB_INCOME * (st.treaties || []).filter(t => t.includes(i)).length + (flags(P).income || 0), cost = upkeep(st, i);
     P.res.creditos += inc - cost;
     ev(st, { kind: 'upkeep', pl: i, income: inc, cost });
     if (P.res.creditos < 0) st.broke.push(i);
@@ -762,12 +826,53 @@ function production2(st) {
   if (st.round > st.rounds) return finish(st);
   drawMarket(st, D.MARKET_DRAW[Math.min(6, st.players.length)]);
   log(st, `Ronda ${st.round}`);
+  roundStart(st);
   offerQueued(st);
   return st;
 }
+/** Un cubo de población menos en la celda (el primero que haya). Devuelve si había alguno. */
+function killCube(st, c) {
+  const j = c.pop.findIndex(Boolean);
+  if (j >= 0) { const p = c.pop[j]; st.players[p.pl].k[p.r]--; c.pop[j] = null; }
+  else if (c.orb?.pop) { const p = c.orb.pop; st.players[p.pl].k[p.r]--; c.orb.pop = null; }
+  else return false;
+  if (c.owner != null && !c.pop.some(Boolean) && !c.orb?.pop && !myShips(c, c.owner).length && !sector(c).home) c.owner = null;
+  return true;
+}
+const near6 = (st, q, r) => DIRS.map((_, d) => neighbor(q, r, d)).filter(([a, b]) => st.map[key(a, b)]);
+/** Al empezar una ronda: la anomalía aparece o se mueve, y en su ronda explota la supernova (expansiones). */
+function roundStart(st) {
+  if ((st.exp || []).includes('anomalias') && st.anomaly !== false) {
+    const ok = k => { const c = st.map[k], S = sector(c); return ringOf(...unkey(k)) >= 1 && !S.home && !S.core && !c.npc.some(n => n.type !== 'anomaly'); };
+    let from = st.anomaly, to = null;
+    if (from == null && st.round >= 2) { const opts = Object.keys(st.map).filter(ok).sort(); if (opts.length) to = opts[RNG.int(opts.length)]; }
+    else if (from) { const opts = near6(st, ...unkey(from)).map(([a, b]) => key(a, b)).filter(ok); if (opts.length) to = opts[RNG.int(opts.length)]; }
+    if (to) {
+      if (from) { const c0 = st.map[from]; c0.npc = c0.npc.filter(n => n.type !== 'anomaly'); }
+      const c = st.map[to]; c.npc.push({ type: 'anomaly', dmg: 0 }); st.anomaly = to;
+      const hit = killCube(st, c);
+      log(st, from ? `La anomalía se mueve${hit ? ' y destruye población' : ''}` : `¡Aparece una anomalía en la galaxia!${hit ? ' Destruye población' : ''}`);
+      ev(st, { kind: 'anomaly', from, to, hit });
+    }
+  }
+  if (st.nova && !st.nova.done && st.round >= st.nova.round) {
+    st.nova.done = true;
+    const opts = Object.keys(st.map).filter(k => { const S = sector(st.map[k]); return ringOf(...unkey(k)) >= 1 && !S.home && !S.nova && !S.guardian; }).sort();
+    if (opts.length) {
+      const k = opts[RNG.int(opts.length)], c = st.map[k], [q, r] = unkey(k);
+      const lost = {}; for (const s of c.ships) (lost[s.pl] ||= []).push(s.type);
+      if (c.npc.some(n => n.type === 'anomaly')) st.anomaly = false;
+      release(st, c);
+      st.map[k] = { t: 900, rot: c.rot, owner: null, pop: [null], disc: null, def: null, npc: [], ships: [], orb: null, mono: null };
+      const hurt = near6(st, q, r).filter(([a, b]) => killCube(st, st.map[key(a, b)])).length;
+      log(st, `¡Supernova! Explota una estrella: el sector desaparece${hurt ? ` y ${hurt} vecino${hurt > 1 ? 's pierden' : ' pierde'} población` : ''}`);
+      ev(st, { kind: 'supernova', q, r, lost });
+    }
+  }
+}
 function finish(st) {
   st.phase = 'over'; st.round = st.rounds; st.pending = null;
-  const score = st.players.map((_, i) => vp(st, i)), best = Math.max(...score);
+  const score = st.players.map((_, i) => finalScore(st, i)), best = Math.max(...score);
   const tied = score.map((s, i) => i).filter(i => score[i] === best);
   const tot = i => RES.reduce((a, r) => a + st.players[i].res[r], 0), bt = Math.max(...tied.map(tot));
   st.winners = tied.filter(i => tot(i) === bt); st.winner = st.winners[0];
@@ -785,7 +890,10 @@ export function view(st, seat) {
     v.discsLeft = st.discs.length; delete v.discs;
     v.bagCount = st.bag.length; delete v.bag;
     v.repLeft = st.repBag.length; delete v.repBag;
-    for (const c of Object.values(v.map)) if (c.disc != null) c.disc = -1;
+    v.devPileCount = (st.devPile || []).length; delete v.devPile;
+    if (st.nova) v.nova = { done: st.nova.done }; // la ronda de la supernova no se sabe
+    const mine = st.pending?.kind === 'discovery' && st.cur === seat ? key(st.pending.q, st.pending.r) : null;
+    for (const [k, c] of Object.entries(v.map)) if (c.disc != null && k !== mine) c.disc = -1;
     v.players.forEach((p, i) => { if (i !== seat) { p.kept = p.kept.map(() => -1); p.rep = p.rep.map(() => -1); } });
   }
   v.seat = seat;

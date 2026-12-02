@@ -48,7 +48,11 @@ export function createBotDriver({ game, getState, levelOf, submit, active = () =
       if (stopped || getState() !== state) return; // mientras pensaba pasó algo (una persona jugó, se cayó la sala): se vuelve a decidir
       let ok = action && await submit(seat, action); // submit puede devolver una promesa (azar compartido: hay que pedir las revelaciones por la red)
       if (!ok && getState() === state) { const L = game.legalActions(state, seat); if (L.length) ok = await submit(seat, L[rng.int(L.length)]); } // red de seguridad: nunca dejar la mesa colgada
-    } catch (e) { console.warn('bot', e); }
+    } catch (e) {
+      console.warn('bot', e);
+      // si el bot falla, juega cualquier jugada válida: la mesa nunca queda colgada
+      try { if (!stopped && getState() === state) { const L = game.legalActions(state, seat); if (L.length) await submit(seat, L[rng.int(L.length)]); } } catch { }
+    }
     finally { busy.delete(seat); onThink(seat, false, level); setTimeout(tick, 0); }
   }
 

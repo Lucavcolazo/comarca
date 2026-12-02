@@ -16,7 +16,9 @@ export function determinize(view, seat, rng) {
   const onMap = new Set(Object.values(st.map).map(c => c.t)), gone = new Set(st.discarded);
   if (st.pending?.t != null) onMap.add(st.pending.t);
   st.piles = {};
-  for (const ring of [1, 2, 3]) st.piles[ring] = shuffle(rng, D.sectorsOfRing(ring).map(s => s.id).filter(id => !onMap.has(id) && !gone.has(id))).slice(0, view.pileCount?.[ring] ?? 0);
+  for (let ring = 1; ring <= (st.maxRing ?? D.MAX_RING); ring++) st.piles[ring] = shuffle(rng, D.sectorsOfRing(ring, st.exp || []).map(s => s.id).filter(id => !onMap.has(id) && !gone.has(id))).slice(0, view.pileCount?.[ring] ?? 0);
+  // desarrollos que quedan en la pila
+  if (view.devPileCount != null) { const owned = new Set([...(st.devMarket || []), ...st.players.flatMap(p => p.devs || [])]); st.devPile = shuffle(rng, Object.keys(D.DEVELOPMENTS).filter(d => !owned.has(d))).slice(0, view.devPileCount); }
   // descubrimientos
   const pool = D.DISCOVERIES.flatMap((d, i) => Array(d.n).fill(i));
   const take = (arr, d) => { const j = arr.indexOf(d); if (j >= 0) arr.splice(j, 1); };
@@ -35,7 +37,7 @@ export function determinize(view, seat, rng) {
   shuffle(rng, rep);
   for (const p of st.players) p.rep = p.rep.map(v => (v > 0 ? v : rep.pop() ?? 1));
   st.repBag = rep;
-  for (const k of ['pileCount', 'discsLeft', 'bagCount', 'repLeft', 'seat']) delete st[k];
+  for (const k of ['pileCount', 'discsLeft', 'bagCount', 'repLeft', 'devPileCount', 'seat']) delete st[k];
   st.log = []; st.events = [];
   return st;
 }
@@ -129,6 +131,16 @@ function techValue(st, i, t) {
   if (t === 'monolith') v += st.rounds - st.round >= 2 ? 1.5 : 0;
   return v / R.techCost(P, t);
 }
+/** Qué tan bueno es un desarrollo o una evolución para `i` ahora, por cada recurso que cuesta (comparable con techValue). */
+function studyValue(st, i, a) {
+  const X = a.type === 'develop' ? D.DEVELOPMENTS[a.id] : D.EVOLUTIONS[a.id], left = Math.max(0, st.rounds - st.round), frac = left / st.rounds;
+  const cost = Object.values(X.cost).reduce((x, y) => x + y, 0);
+  let v = (X.vp || 0) * (1.8 + 1.6 * (1 - frac)) + (X.colony || 0) * 0.8 * frac + (X.discs || 0) * 1.6 * frac + (X.rep ? 1.5 : 0) + (X.cheap || 0) * 2 * frac;
+  v += Object.values(X.prod || {}).reduce((x, y) => x + y, 0) * left * 0.35;
+  if (X.museum) v += R.owned(st, i).filter(k => R.sector(st.map[k]).art).length + 0.5;
+  if (X.hull || X.init) v += (fleetPower(st, i) > 0 ? 1.6 : 0.6) * frac + 0.4;
+  return v / cost;
+}
 /** Objetivos militares: celdas con enemigos o neutrales al alcance, con la flota que puede llegar y la chance de ganar. */
 function attackPlans(st, i, rng) {
   const P = st.players[i], plans = [];
@@ -145,13 +157,13 @@ function attackPlans(st, i, rng) {
   }
   return plans.sort((a, b) => b.p * b.value - a.p * a.value);
 }
-/** La mejor mejora de pieza: la que más sube el poder de su nave (o null). */
+/** La mejor mejora de pieza: la que más sube el poder de su nave (o null), sobre todo de las naves que ya tiene. */
 function bestUpgrade(st, i) {
   const P = st.players[i]; let best = null, bv = 0.05;
   for (const u of R.upgradeOptions(st, i)) {
     const before = shipPower(R.blueprint(P, u.ship)), bp = P.bp[u.ship].slice(); bp[u.slot] = u.part;
     const after = shipPower(R.blueprint({ ...P, bp: { ...P.bp, [u.ship]: bp } }, u.ship));
-    const weight = R.shipCount(st, i, u.ship) + 0.4; const gain = (after - before) / Math.max(0.3, before) * weight;
+    const weight = R.shipCount(st, i, u.ship) || (R.buildOptions(st, i).some(b => b.what === u.ship) ? 0.3 : 0.05); const gain = (after - before) / Math.max(0.3, before) * weight;
     if (gain > bv) { bv = gain; best = u; }
   }
   return best;
@@ -191,7 +203,7 @@ export function quickMove(st, seat, rng) {
     if (p.kind === 'influence') { const c = by('claim'); return c.length && healthy(st, seat) ? rnd(c) : by('done')[0]; }
     return sub.length && rng.int(4) ? rnd(sub) : by('done')[0];
   }
-  const acts = L.filter(a => a.type !== 'pass' && a.type !== 'colonize' && a.type !== 'treaty');
+  const acts = L.filter(a => a.type !== 'pass' && a.type !== 'colonize' && a.type !== 'treaty' && a.type !== 'alliance');
   if (acts.length && healthy(st, seat) && rng.int(4)) return rnd(acts);
   return by('pass')[0] || rnd(L);
 }
@@ -212,8 +224,10 @@ function medio(st, seat, L, rng) {
     return pWin < 0.35 && by('retreat').length ? by('retreat')[0] : { type: 'stay' };
   }
   if (st.proposal) {
-    // aceptar embajadores de quien no va ganando
     const from = st.proposal.from, best = Math.max(...st.players.map((_, i) => R.vp(st, i)));
+    // alianza: conviene si el otro no está muy por debajo (se suma el promedio)
+    if (st.proposal.kind === 'alliance') return { type: R.vp(st, from) >= R.vp(st, seat) - 2 ? 'treatyYes' : 'treatyNo' };
+    // aceptar embajadores de quien no va ganando
     return { type: R.vp(st, from) < best || R.vp(st, from) <= R.vp(st, seat) ? 'treatyYes' : 'treatyNo' };
   }
   if (p?.kind === 'discovery') return { type: 'discovery', use: st.round <= st.rounds - 2 };
@@ -225,7 +239,10 @@ function medio(st, seat, L, rng) {
     switch (p.kind) {
       case 'explore': return healthy(st, seat) && by('explore').length ? by('explore')[0] : done;
       case 'influence': { const c = by('claim').sort((a, b) => cellValue(st.map[D.key(b.q, b.r)]) - cellValue(st.map[D.key(a.q, a.r)])); return c.length && healthy(st, seat) ? c[0] : done; }
-      case 'research': { const r = by('research').sort((a, b) => techValue(st, seat, b.tech) - techValue(st, seat, a.tech)); return r.length && techValue(st, seat, r[0].tech) > 0.12 ? r[0] : done; }
+      case 'research': {
+        const r = [...by('research').map(a => [techValue(st, seat, a.tech), a]), ...[...by('develop'), ...by('evolve')].map(a => [studyValue(st, seat, a), a])].sort((a, b) => b[0] - a[0]);
+        return r.length && r[0][0] > 0.12 ? r[0][1] : done;
+      }
       case 'upgrade': { const u = bestUpgrade(st, seat); return u ? { type: 'setPart', ...u } : done; }
       case 'build': { const b = bestBuild(st, seat, rng); return b ? { type: 'build', ...b } : done; }
       case 'move': {
@@ -239,6 +256,9 @@ function medio(st, seat, L, rng) {
   // proponer embajadores (gratis) a un vecino que no va ganando
   const tr = by('treaty').filter(a => R.vp(st, a.to) <= R.vp(st, seat) + 2);
   if (tr.length) return tr[0];
+  // alianza con un aliado que va igual o mejor (se gana con el promedio)
+  const al = by('alliance').filter(a => R.vp(st, a.to) >= R.vp(st, seat) - 1);
+  if (al.length) return al[0];
   const plans = attackPlans(st, seat, rng);
   // ya pasó: reaccionar solo si hay un ataque bueno o una amenaza
   if (P.passed) {
@@ -256,7 +276,8 @@ function medio(st, seat, L, rng) {
     if (R.claimTargets(st, seat).length && by('influence').length) opts.push([2.4 + Math.max(...R.claimTargets(st, seat).map(([q, r]) => cellValue(st.map[D.key(q, r)]))) * 0.5, by('influence')[0]]);
   }
   const rs = R.researchOptions(st, seat);
-  if (rs.length && by('action').some(a => a.what === 'research') && healthy(st, seat)) { const tv = Math.max(...rs.map(t => techValue(st, seat, t))); if (tv > 0.3) opts.push([1.2 + tv * 3, { type: 'action', what: 'research' }]); }
+  const study = [...R.developOptions(st, seat).map(id => studyValue(st, seat, { type: 'develop', id })), ...R.evolveOptions(st, seat).map(id => studyValue(st, seat, { type: 'evolve', id }))];
+  if ((rs.length || study.length) && by('action').some(a => a.what === 'research') && healthy(st, seat)) { const tv = Math.max(0, ...rs.map(t => techValue(st, seat, t)), ...study); if (tv > 0.3) opts.push([1.2 + tv * 3, { type: 'action', what: 'research' }]); }
   const bb = bestBuild(st, seat, rng);
   if (bb && by('action').some(a => a.what === 'build') && (healthy(st, seat) || threat(st, seat))) opts.push([2.1 + (threat(st, seat) ? 1.5 : 0) + (plans.some(x => x.p < 0.7 && x.value >= 3) ? 0.6 : 0), { type: 'action', what: 'build' }]);
   const up = bestUpgrade(st, seat);

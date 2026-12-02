@@ -26,9 +26,9 @@ export const HOMES = DIRS.map(([q, r]) => [2 * q, 2 * r]);
 export const HOME_SLOTS = { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 3, 4], 6: [0, 1, 2, 3, 4, 5] };
 /** Cuántos sectores hay en la pila de cada anillo, según jugadores (normal / corta). */
 export const PILES = {
-  1: { 1: 6, 2: 6, 3: 4 }, 2: { 1: 6, 2: 6, 3: 5 }, 3: { 1: 8, 2: 8, 3: 8 }, 4: { 1: 8, 2: 10, 3: 14 }, 5: { 1: 10, 2: 11, 3: 16 }, 6: { 1: 10, 2: 11, 3: 18 },
+  1: { 1: 6, 2: 6, 3: 4, 4: 6 }, 2: { 1: 6, 2: 6, 3: 5, 4: 6 }, 3: { 1: 8, 2: 8, 3: 8, 4: 8 }, 4: { 1: 8, 2: 10, 3: 14, 4: 10 }, 5: { 1: 10, 2: 11, 3: 16, 4: 12 }, 6: { 1: 10, 2: 11, 3: 18, 4: 14 },
 };
-export const MAX_RING = 3;
+export const MAX_RING = 3; // con la expansión "Mapa grande" se suma el anillo IV (st.maxRing)
 
 // ───────── descubrimientos ─────────
 // Al tomar un sector con descubrimiento: se usa (efecto) o se guarda boca abajo (2 puntos al final).
@@ -76,13 +76,25 @@ function makeSectors() {
   out.push({ id: 281, ring: 2, vp: 2, sq: [{ r: 'ciencia', adv: false }, { r: 'gris', adv: false }], wh: [true, false, true, true, false, true], art: false, disc: true, def: null, portal: true });
   out.push({ id: 381, ring: 3, vp: 1, sq: [{ r: 'metal', adv: false }], wh: [true, true, false, true, false, false], art: false, disc: false, def: null, portal: true });
   out.push({ id: 382, ring: 3, vp: 1, sq: [{ r: 'creditos', adv: false }], wh: [false, true, true, false, true, false], art: false, disc: true, def: null, portal: true });
+  // anillo IV (expansión "Mapa grande") y mundos antiguos (expansión): con otra semilla, para que los de arriba no cambien
+  const r4 = createRng(4040), p4 = a => a[r4.int(a.length)];
+  const wh4 = n => { const s = new Set(); while (s.size < n) s.add(r4.int(6)); return [0, 1, 2, 3, 4, 5].map(i => s.has(i)); };
+  const sq4 = (n, advP) => Array.from({ length: n }, () => ({ r: p4(['metal', 'ciencia', 'creditos', 'metal', 'ciencia', 'creditos', 'gris']), adv: r4.int(100) < advP }));
+  for (let i = 0; i < 16; i++) { const anc = r4.int(100) < 15; out.push({ id: 401 + i, ring: 4, vp: p4([1, 1, 1, 2]), sq: sq4(p4([0, 1, 1, 2]), 5), wh: wh4(p4([2, 3, 3, 4])), art: r4.int(100) < 8, disc: anc || r4.int(100) < 35, def: anc ? 'ancient' : null }); }
+  for (let i = 0; i < 3; i++) out.push({ id: 291 + i, ring: 2, vp: 4, sq: sq4(3, 50), wh: wh4(p4([4, 5])), art: true, disc: true, def: 'ancientHome', ancientWorld: true });
+  // remanente de una supernova (expansión): reemplaza al sector que explota
+  out.push({ id: 900, ring: 0, vp: 1, sq: [{ r: 'ciencia', adv: false }], wh: [true, true, true, true, true, true], art: false, disc: false, def: null, nova: true });
   // el Núcleo
   out.push({ id: 1, ring: 0, vp: 4, core: true, sq: [{ r: 'gris', adv: true }, { r: 'ciencia', adv: true }, { r: 'metal', adv: true }], wh: [true, true, true, true, true, true], art: true, disc: true, def: 'core' });
   return out;
 }
 export const SECTORS = makeSectors();
 export const SECTOR = Object.fromEntries(SECTORS.map(s => [s.id, s]));
-export const sectorsOfRing = (ring, portals = false) => SECTORS.filter(s => s.ring === ring && !s.home && !s.guardian && !s.core && (portals || !s.portal));
+/** Los sectores que van a la pila de un anillo, según las expansiones (`exp`: lista; `true` = solo portales, por compatibilidad). */
+export function sectorsOfRing(ring, exp = []) {
+  const ex = Array.isArray(exp) ? exp : exp ? ['portales'] : [];
+  return SECTORS.filter(s => s.ring === ring && !s.home && !s.guardian && !s.core && !s.nova && (ex.includes('portales') || !s.portal) && (ex.includes('mundos') || !s.ancientWorld));
+}
 
 // ═════════════ etapa 2: naves, piezas y combate ═════════════
 /** Dados de cañón: daño por impacto. Un 6 siempre pega y un 1 siempre falla; si no, pega con dado + computadoras − escudos ≥ 6. */
@@ -134,6 +146,9 @@ export const NPC = {
   ancient: { name: 'Antiguo', guns: ['y', 'y'], comp: 1, shield: 0, hull: 2, init: 2, rep: 1 },
   guardian: { name: 'Guardián', guns: ['y', 'y', 'y'], comp: 1, shield: 0, hull: 3, init: 3, rep: 2 },
   core: { name: 'Defensa del Núcleo', guns: ['y', 'y', 'y', 'y'], comp: 1, shield: 0, hull: 7, init: 0, rep: 3 },
+  // expansiones
+  ancientHome: { name: 'Nave madre antigua', guns: ['o', 'o', 'y'], comp: 2, shield: 1, hull: 5, init: 3, rep: 3 },
+  anomaly: { name: 'Anomalía', guns: ['o', 'o', 'o'], comp: 1, shield: 1, hull: 8, init: 5, rep: 4 },
 };
 export const NPC_COUNT = { 1: 2, 2: 1, 3: 1 }; // Antiguos por sector según el anillo
 /** Fichas de reputación (valen puntos al final, ocultas). Se sacan de una bolsa después de cada batalla; cada uno se queda una. */
@@ -183,9 +198,41 @@ export const TECH_IDS = Object.keys(TECHS).filter(t => !TECHS[t].rare);
 export const RARE_IDS = Object.keys(TECHS).filter(t => TECHS[t].rare);
 /** Expansiones del menú (interruptores de la pantalla de inicio). */
 export const EXPANSIONS = {
+  desarrollos: { name: 'Desarrollos', txt: 'Proyectos grandes que se compran con recursos de varios tipos al investigar: ascensor orbital, astilleros, red de espionaje, museo… (4 a la vista).' },
+  evolucion: { name: 'Evolución', txt: 'Mejoras de tu especie que se compran al investigar, como alternativa a la tecnología: más casco, iniciativa, discos, naves colonia…' },
+  alianzas: { name: 'Alianzas', txt: '4 o más jugadores: dos que ya tienen embajadores pueden aliarse. La alianza suma el promedio de los dos y, si gana, ganan los dos. Traicionar al aliado la rompe.' },
+  mundos: { name: 'Mundos antiguos', txt: '3 sectores del anillo II con una nave madre antigua y su escolta: muy difíciles, pero valen 4 puntos, tienen artefacto, descubrimiento y planetas avanzados.' },
+  anomalias: { name: 'Anomalías', txt: 'Desde la ronda 2, una entidad se mueve sola por el mapa al empezar cada ronda: destruye un cubo de población donde llega y pelea con las naves que encuentra.' },
+  distorsion: { name: 'Distorsión temporal', txt: '4 sectores con distorsión: las naves de su dueño tienen +2 de iniciativa y repiten una vez cada dado que falla.' },
+  supernova: { name: 'Supernova', txt: 'En una ronda al azar (desde la 3) explota una estrella: el sector desaparece con todo lo que hay y queda un remanente; los vecinos pierden un cubo de población.' },
+  especies: { name: 'Especies extra', txt: '4 especies más: Nómadas del Vacío, Gremio Mercader, Exiliados de Kor y Místicos de Vel.' },
+  grande: { name: 'Mapa grande', txt: 'Se suma el anillo IV: más sectores para explorar en partidas de 5 y 6.' },
   raras: { name: 'Tecnologías raras', txt: '6 tecnologías de una sola copia, siempre en el mercado: cañón de axiones, camuflaje, computadora cuántica, red ansible, motor de curvatura y forja orbital.' },
   portales: { name: 'Portales de salto', txt: '3 sectores con portal entre las pilas: todos los sectores con portal están conectados entre sí, aunque estén lejos.' },
 };
+// ───────── desarrollos y evolución (expansiones) ─────────
+// cost: recursos · vp: puntos · colony/discs: para siempre · prod: producción extra por ronda · rep: fichas de reputación para sacar
+// cheap: construir más barato · hull/init: en todas las naves · museum: 1 punto por artefacto al final
+export const DEVELOPMENTS = {
+  elevador: { name: 'Ascensor orbital', cost: { metal: 6, creditos: 4 }, vp: 3, txt: '3 puntos' },
+  arca: { name: 'Arca de colonización', cost: { metal: 3, ciencia: 3 }, vp: 1, colony: 2, txt: '+2 naves colonia y 1 punto' },
+  espias: { name: 'Red de espionaje', cost: { creditos: 6, ciencia: 2 }, rep: 3, txt: 'Sacás 3 fichas de reputación y te quedás la mejor' },
+  museo: { name: 'Museo galáctico', cost: { creditos: 5, ciencia: 5 }, museum: true, txt: '1 punto por cada artefacto de tus sectores al final' },
+  diplo: { name: 'Cuerpo diplomático', cost: { creditos: 8 }, vp: 1, discs: 1, txt: '+1 disco de influencia y 1 punto' },
+  astillero: { name: 'Astilleros', cost: { metal: 7 }, cheap: 1, txt: 'Construir cuesta 1 menos' },
+  mineria: { name: 'Minería de asteroides', cost: { metal: 3, creditos: 5 }, prod: { metal: 2 }, txt: '+2 de metal por ronda' },
+  laboratorio: { name: 'Laboratorio profundo', cost: { ciencia: 6, creditos: 3 }, prod: { ciencia: 2 }, txt: '+2 de ciencia por ronda' },
+};
+export const DEV_MARKET = 4;
+export const EVOLUTIONS = {
+  longeva: { name: 'Vida longeva', cost: { ciencia: 3, metal: 2 }, colony: 1, txt: '+1 nave colonia' },
+  colmena: { name: 'Mente colmena', cost: { ciencia: 5 }, discs: 1, txt: '+1 disco de influencia' },
+  coraza: { name: 'Piel acorazada', cost: { ciencia: 4, metal: 3 }, hull: 1, txt: '+1 de casco en todas tus naves' },
+  reflejos: { name: 'Reflejos', cost: { ciencia: 4 }, init: 1, txt: '+1 de iniciativa en todas tus naves' },
+  simbiosis: { name: 'Simbiosis', cost: { ciencia: 4, creditos: 2 }, prod: { creditos: 3 }, txt: '+3 créditos por ronda' },
+  ascension: { name: 'Ascensión', cost: { ciencia: 9 }, vp: 3, txt: '3 puntos' },
+};
+export const WARP_SECTORS = 4, WARP_INIT = 2;
 // diplomacia (4 o más jugadores): embajadores
 export const AMB_VP = 1, AMB_INCOME = 2, MAX_TREATIES = 3, TRAITOR_VP = -2;
 export const TECH_COPIES = 2;
@@ -206,4 +253,12 @@ export const SPECIES = {
   forja: { name: 'Forja Mecánica', txt: 'Construyen 1 más barato cada cosa y mejoran 3 piezas por acción.', res: { metal: 5, ciencia: 3, creditos: 6 }, techs: ['positron'], colony: 3, discs: 13, acts: { ...BASE_ACTS, upgrade: 3 }, trade: 3, start: 'interceptor', flags: { cheapBuild: 1 } },
   onix: { name: 'Hegemonía Ónix', txt: 'Guerreros: empiezan con un crucero, escudos y bombas, y sus naves tienen +1 de iniciativa.', res: { metal: 4, ciencia: 3, creditos: 6 }, techs: ['gauss', 'bombs'], colony: 3, discs: 13, acts: BASE_ACTS, trade: 4, start: 'cruiser', flags: { initBonus: 1 } },
 };
-export const SPECIES_IDS = Object.keys(SPECIES);
+// especies extra (expansión)
+SPECIES.nomadas = { extra: true, name: 'Nómadas del Vacío', txt: 'Viajeros: empiezan con un crucero, sus naves tienen +1 de movimiento, exploran 2 y mueven 4 por acción, pero tienen un disco menos.', res: { metal: 4, ciencia: 2, creditos: 8 }, techs: [], colony: 3, discs: 12, acts: { ...BASE_ACTS, explore: 2, move: 4 }, trade: 3, start: 'cruiser', flags: { moveBonus: 1 } };
+SPECIES.mercaderes = { extra: true, name: 'Gremio Mercader', txt: 'Comerciantes: cambian 2 por 1, empiezan con muchos créditos y cobran +2 créditos por ronda.', res: { metal: 2, ciencia: 2, creditos: 14 }, techs: [], colony: 3, discs: 13, acts: BASE_ACTS, trade: 2, start: 'interceptor', flags: { income: 2 } };
+SPECIES.exiliados = { extra: true, name: 'Exiliados de Kor', txt: 'Naves robadas: empiezan con un acorazado y casco mejorado, pero con pocos recursos y un disco menos.', res: { metal: 2, ciencia: 2, creditos: 6 }, techs: ['hull2'], colony: 3, discs: 12, acts: BASE_ACTS, trade: 3, start: 'dreadnought' };
+SPECIES.misticos = { extra: true, name: 'Místicos de Vel', txt: 'Buscadores: empiezan con un descubrimiento guardado y cada descubrimiento guardado les vale 1 punto más.', res: { metal: 3, ciencia: 5, creditos: 6 }, techs: [], colony: 3, discs: 13, acts: BASE_ACTS, trade: 3, start: 'interceptor', flags: { discVp: 1, startDisc: 1 } };
+/** Las especies del juego base (las extra se suman con la expansión). */
+export const SPECIES_IDS = Object.keys(SPECIES).filter(k => !SPECIES[k].extra);
+export const EXTRA_SPECIES_IDS = Object.keys(SPECIES).filter(k => SPECIES[k].extra);
+export const speciesFor = exp => (exp?.includes('especies') ? [...SPECIES_IDS, ...EXTRA_SPECIES_IDS] : SPECIES_IDS);

@@ -27,7 +27,7 @@ controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGH
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 export const env = buildDeck(scene);
 // tripulación según la especie (modelos animados de Quaternius, CC0)
-const CREW = { humanos: 'astronaut', aureo: 'astronaut-0d54w8yfra', hydria: 'astronaut-ogesh89nmx', flora: 'enemy_small', draco: 'enemy_flying', forja: 'mech', onix: 'enemy_large' };
+const CREW = { humanos: 'astronaut', aureo: 'astronaut-0d54w8yfra', hydria: 'astronaut-ogesh89nmx', flora: 'enemy_small', draco: 'enemy_flying', forja: 'mech', onix: 'enemy_large', nomadas: 'astronaut-ogesh89nmx', mercaderes: 'astronaut-0d54w8yfra', exiliados: 'mech', misticos: 'enemy_small' };
 export const crew = new Crew(scene, { modelFor: (p, i) => `./assets/nebula/models/${CREW[p.species] || ['astronaut', 'astronaut-0d54w8yfra', 'astronaut-ogesh89nmx'][i % 3]}.glb`, height: 28 });
 
 // ───────── el holograma ─────────
@@ -86,6 +86,9 @@ function sectorMesh(cell, colors, key) {
     const v = hexPos(...D.DIRS[d]).multiplyScalar(0.5 * 0.88), w = new THREE.Mesh(WORM, WORM_MAT);
     w.position.set(v.x, 0.14, v.z); w.rotation.y = Math.atan2(v.x, v.z); g.add(w); spin.push(w);
   }
+  // distorsión temporal: un anillo violeta que gira lento; remanente de supernova: una enana blanca con un halo de escombros
+  if (warpSet.has(cell.t)) { const w = new THREE.Mesh(WARP_RING, WARP_MAT); w.rotation.x = Math.PI / 2; w.position.y = 0.06; w.userData.warp = true; g.add(w); }
+  if (S.nova) { const star = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), new THREE.MeshBasicMaterial({ color: '#fff4e0' })); star.position.set(-0.35, 0.45, 0.2); g.add(star); const halo = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 6, 40), new THREE.MeshStandardMaterial({ color: '#7a4a3a', roughness: 0.9, emissive: '#5a1f10', emissiveIntensity: 0.4 })); halo.position.copy(star.position); halo.rotation.x = Math.PI / 2 - 0.5; g.add(halo); }
   // planetas y lugares de población
   const slots = planetSlots(S.sq.length), cubes = [];
   S.sq.forEach((s, j) => {
@@ -96,7 +99,7 @@ function sectorMesh(cell, colors, key) {
   });
   // defensores, artefacto, descubrimiento, puntos
   // neutrales (Antiguos, Guardián, defensa del Núcleo) y naves de los jugadores, flotando sobre el sector
-  (cell.npc || []).forEach((n, j) => { const m = makeNpc(n.type); m.scale.setScalar(n.type === 'core' ? 1 : 1.4); const a = (j / Math.max(1, cell.npc.length)) * Math.PI * 2 + 0.6; const rr = n.type === 'core' ? 0 : 0.32; m.position.set(Math.cos(a) * rr - (n.type === 'ancient' ? 0.1 : 0), 0.62, Math.sin(a) * rr); m.userData.unit = { side: 'N', type: n.type, j }; m.userData.float = Math.random() * 6; g.add(m); });
+  (cell.npc || []).forEach((n, j) => { const m = makeNpc(n.type); m.scale.setScalar(n.type === 'core' ? 1 : n.type === 'anomaly' ? 1.6 : 1.4); const a = (j / Math.max(1, cell.npc.length)) * Math.PI * 2 + 0.6; const rr = n.type === 'core' ? 0 : 0.32; m.position.set(Math.cos(a) * rr - (n.type === 'ancient' ? 0.1 : 0), 0.62, Math.sin(a) * rr); m.userData.unit = { side: 'N', type: n.type, j }; m.userData.float = Math.random() * 6; g.add(m); });
   placeShips(g, cell, colors);
   if (cell.orb) { const o = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.015, 8, 64), new THREE.MeshStandardMaterial({ color: '#9aa7b6', metalness: 0.9, roughness: 0.3, emissive: colors[cell.orb.pl], emissiveIntensity: 0.15 })); o.rotation.x = Math.PI / 2 - 0.2; o.position.y = 0.3; g.add(o); }
   if (cell.mono != null) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), new THREE.MeshStandardMaterial({ color: '#15181d', metalness: 0.4, roughness: 0.2, emissive: colors[cell.mono], emissiveIntensity: 0.08 })); m.position.set(-0.55, 0.28, -0.35); g.add(m); }
@@ -130,8 +133,11 @@ function placeShips(g, cell, colors) {
   });
 }
 function countSprite(n) { const c = document.createElement('canvas'); c.width = 96; c.height = 48; const x = c.getContext('2d'); x.font = '700 32px "Exo 2", sans-serif'; x.textAlign = 'center'; x.fillStyle = '#e6f6ff'; x.fillText('×' + n, 48, 34); const t = new THREE.CanvasTexture(c); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); s.scale.set(0.3, 0.15, 1); return s; }
+const WARP_RING = new THREE.TorusGeometry(0.82, 0.02, 6, 72), WARP_MAT = new THREE.MeshBasicMaterial({ color: new THREE.Color('#b388ff').multiplyScalar(0.9), transparent: true, opacity: 0.7 });
+let warpSet = new Set();
 export function renderMap(st, colors) {
   const seen = new Set();
+  const ws = new Set(st.warp || []); if ([...ws].join() !== [...warpSet].join()) { warpSet = ws; resetMap(); }
   pickables.length = 0; spin = spin.filter(o => o.parent);
   for (const [k, c] of Object.entries(st.map)) {
     seen.add(k);
@@ -144,7 +150,7 @@ export function renderMap(st, colors) {
     mapGroup.add(g); cells.set(k, { group: g, sig });
   }
   for (const [k, v] of cells) if (!seen.has(k)) { mapGroup.remove(v.group); cells.delete(k); }
-  spin = []; floaters = []; mixers = []; mapGroup.traverse(o => { if (o.geometry === WORM || o.geometry === PLANET || o.geometry === DISC) spin.push(o); if (o.userData?.unit) floaters.push(o); if (o.userData?.anim) mixers.push(o.userData.anim.mixer); });
+  spin = []; floaters = []; mixers = []; mapGroup.traverse(o => { if (o.geometry === WORM || o.geometry === PLANET || o.geometry === DISC || o.userData?.warp) spin.push(o); if (o.userData?.unit) floaters.push(o); if (o.userData?.anim) mixers.push(o.userData.anim.mixer); });
 }
 export function resetMap() { for (const v of cells.values()) mapGroup.remove(v.group); cells = new Map(); }
 
@@ -176,8 +182,8 @@ export function pick(x, y) {
   return hits.length ? hits[0].object.userData : null;
 }
 /** Centra la cámara en el mapa (y en el lado de quien mira). */
-export function frame(seatAngle = 0) {
-  const d = 40; camera.position.set(Math.sin(seatAngle) * d * 0.62, d * 0.9, Math.cos(seatAngle) * d * 0.62); controls.target.set(0, 0, 0); controls.update();
+export function frame(seatAngle = 0, rings = 3) {
+  const d = rings > 3 ? 52 : 40; camera.position.set(Math.sin(seatAngle) * d * 0.62, d * 0.9, Math.cos(seatAngle) * d * 0.62); controls.target.set(0, 0, 0); controls.update();
 }
 
 // ───────── render ─────────
@@ -194,7 +200,7 @@ export function resize() {
 addEventListener('resize', resize); resize();
 export function animate(dt, t, cur) {
   env.update(dt, t); crew.update(dt, t, cur);
-  for (const o of spin) { if (o.geometry === WORM) o.rotation.x = t * 1.5; else o.rotation.y = t * 0.6; }
+  for (const o of spin) { if (o.geometry === WORM) o.rotation.x = t * 1.5; else if (o.userData?.warp) o.rotation.z = t * 0.35; else o.rotation.y = t * 0.6; }
   for (const o of floaters) { const f = o.userData.float || 0; if (o.userData.base == null) o.userData.base = o.position.y; o.position.y = o.userData.base + Math.sin(t * 1.3 + f) * 0.025; if (o.userData.spin) o.rotation.y = t * 0.4 + f; }
   stepFx(dt); for (const m of mixers) m.update(dt);
   mapGroup.children.forEach(g => { if (g.userData.born != null) { g.userData.born = Math.min(1, g.userData.born + dt * 1.6); const k = g.userData.born, e = 1 - Math.pow(1 - k, 3); g.scale.setScalar(Math.max(0.01, e)); g.position.y = (1 - e) * 1.5; if (k >= 1) delete g.userData.born; } });
@@ -229,6 +235,12 @@ function burst(p, big) {
   const pts = new THREE.Points(g, new THREE.PointsMaterial({ map: DOT, color: big ? '#ffb36b' : '#ffe2b0', size: big ? 0.45 : 0.22, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(pts); fx.push({ o: pts, t: 0, life: big ? 1.1 : 0.4, kind: 'burst', vel });
   if (big) { const flash = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), new THREE.MeshBasicMaterial({ color: '#ffd2a0', transparent: true, opacity: 0.9 })); flash.position.copy(p); scene.add(flash); fx.push({ o: flash, t: 0, life: 0.5, kind: 'flash' }); }
+}
+/** La supernova: varios destellos grandes sobre el sector que explotó. */
+export function nova(q, r) {
+  const p = toWorld(hexPos(q, r)).add(new THREE.Vector3(0, 1.5, 0));
+  for (let k = 0; k < 5; k++) setTimeout(() => { burst(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random(), (Math.random() - 0.5) * 2)), true); }, k * 160);
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.6, 20, 14), new THREE.MeshBasicMaterial({ color: '#fff1c8', transparent: true, opacity: 0.95 })); flash.position.copy(p); scene.add(flash); fx.push({ o: flash, t: 0, life: 1.4, kind: 'flash' });
 }
 function stepFx(dt) {
   for (let i = fx.length - 1; i >= 0; i--) {

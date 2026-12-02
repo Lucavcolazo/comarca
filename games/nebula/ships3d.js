@@ -6,9 +6,10 @@ import { loaded, instance, animate } from '../../core/env/models.js';
 
 // Modelos descargados (Quaternius, Ultimate Space Kit, CC0). Si todavía no cargaron (o fallaron), se usa la versión de geometría.
 const M = n => `./assets/nebula/models/${n}.glb`;
-export const MODEL_URLS = { interceptor: M('spaceship'), cruiser: M('spaceship-jqfed124pq'), dreadnought: M('spaceship-u105myhlhu'), ancient: M('enemy_flying'), guardian: M('enemy_large') };
-const SIZE = { interceptor: 0.36, cruiser: 0.5, dreadnought: 0.6, ancient: 0.36, guardian: 0.55 };
-const IDLE = { ancient: 'Flying_Idle', guardian: 'Idle' };
+export const MODEL_URLS = { interceptor: M('spaceship'), cruiser: M('spaceship-jqfed124pq'), dreadnought: M('spaceship-u105myhlhu'), ancient: M('enemy_flying'), guardian: M('enemy_large'), ancientHome: M('enemy_flying') };
+const SIZE = { interceptor: 0.36, cruiser: 0.5, dreadnought: 0.6, ancient: 0.36, guardian: 0.55, ancientHome: 0.6 };
+const IDLE = { ancient: 'Flying_Idle', guardian: 'Idle', ancientHome: 'Flying_Idle' };
+const NPC_TINT = { ancient: '#b8323f', ancientHome: '#c9a227' };
 function fromModel(kind, color) {
   const m = loaded(MODEL_URLS[kind]); if (!m) return null;
   const g = instance(m, { size: SIZE[kind], color, mix: color ? 0.42 : 0, center: true }), w = new THREE.Group(); w.add(g);
@@ -92,6 +93,19 @@ const npcBuilders = {
     part(g, new THREE.SphereGeometry(0.045, 12, 8), mat('guardEye', () => new THREE.MeshBasicMaterial({ color: '#ffb36b' })), 0, 0, 0.14);
     g.userData.spin = true; return g;
   },
+  ancientHome() {
+    const g = npcBuilders.ancient(); g.scale.setScalar(1.7);
+    part(g, new THREE.TorusGeometry(0.14, 0.012, 8, 40), mat('ancHomeRing', () => new THREE.MeshStandardMaterial({ color: '#c9a227', metalness: 0.9, roughness: 0.3, emissive: '#5a4210', emissiveIntensity: 0.4 })), 0, 0, 0, Math.PI / 2);
+    return g;
+  },
+  // la anomalía: un núcleo violeta con anillos que se cruzan
+  anomaly() {
+    const g = new THREE.Group();
+    part(g, new THREE.IcosahedronGeometry(0.12, 1), mat('anomCore', () => new THREE.MeshStandardMaterial({ color: '#2a1440', metalness: 0.4, roughness: 0.2, emissive: '#7a3fd0', emissiveIntensity: 0.7 })));
+    const ring = mat('anomRing', () => new THREE.MeshBasicMaterial({ color: new THREE.Color('#c9a0ff'), transparent: true, opacity: 0.75 }));
+    for (let i = 0; i < 3; i++) part(g, new THREE.TorusGeometry(0.2 + i * 0.04, 0.008, 6, 48), ring, 0, 0, 0, i * 1.05, i * 0.7, 0);
+    g.userData.spin = true; return g;
+  },
   core() {
     const g = new THREE.Group();
     part(g, new THREE.SphereGeometry(0.2, 24, 16), hullMat());
@@ -110,7 +124,7 @@ export function makeShip(type, color) {
   const g = protos.get(k).clone(); g.userData = { ...protos.get(k).userData }; return g;
 }
 export function makeNpc(type) {
-  const mdl = MODEL_URLS[type] && fromModel(type, type === 'ancient' ? '#b8323f' : null); if (mdl) { mdl.userData.spin = false; return mdl; }
+  const mdl = MODEL_URLS[type] && fromModel(type, NPC_TINT[type] || null); if (mdl) { mdl.userData.spin = false; return mdl; }
   if (!protos.has('npc' + type)) protos.set('npc' + type, npcBuilders[type]());
   const g = protos.get('npc' + type).clone(); g.userData = { ...protos.get('npc' + type).userData }; return g;
 }

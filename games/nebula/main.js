@@ -1,13 +1,18 @@
-// games/nebula/main.js — Nébula: la pantalla de inicio, el HUD, los clics sobre el holograma, los bots y el guardado.
-// Partidas en la misma compu (personas y bots). El 3D está en world.js y ships3d.js; las reglas, en rules.js.
+// games/nebula/main.js — Nébula: la pantalla de inicio, el HUD, los clics sobre el holograma, los bots, el guardado y el juego online.
+// En la misma compu (personas y bots) u online con salas por código (core/net.js, igual que La Isla): el anfitrión corre las reglas,
+// el azar sale de lo que revela cada persona (core/crypto/room.js) y la partida se puede guardar y volver a abrir con los mismos asientos.
+// El 3D está en world.js y ships3d.js; las reglas, en rules.js.
 import * as R from './rules.js';
 import * as D from './data.js';
 import * as W from './world.js';
 import { renderPicker } from '../../core/picker.js?v=1';
 import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
-import { levelSelect, startBots } from '../../core/ai/ui.js?v=2';
+import { levelSelect, startBots, createSeatBots, decorateRoom, roomBotClick } from '../../core/ai/ui.js?v=2';
 import { createRng } from '../../core/rng.js';
 import { LEVEL_NAME } from '../../core/ai/bot.js?v=2';
+import { Net } from '../../core/net.js?v=2';
+import { SecureRoom } from '../../core/crypto/room.js?v=1';
+import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
 import nebulaGame from './index.js';
 import { preload } from '../../core/env/models.js';
 import { MODEL_URLS } from './ships3d.js';
@@ -20,13 +25,15 @@ const NAMES = ['Ana', 'Beto', 'Caro', 'Dani', 'Eli', 'Fede'];
 const EM = { metal: '🟫', ciencia: '🔷', creditos: '🪙' };
 const SHIP_EM = { interceptor: '🛩️', cruiser: '🚀', dreadnought: '🛳️', starbase: '🛰️' };
 const DIE_EM = { y: '🟡', o: '🟠', r: '🔴' };
-const SAVE = 'nebula-save-v2';
+const SAVE = 'nebula-save-v2', SAVE_ON = 'nebula-online-v1';
 const rng = createRng();
+const costTxt = c => Object.entries(c).map(([r, n]) => `${n} ${EM[r]}`).join(' ');
 renderPicker('nebula'); mountStatsButton('nebula');
 
-let state = null, bots = null, mode = null, rotIx = 0, moveFrom = null, animating = false, designShip = 'interceptor', designSlot = null;
+let state = null, bots = null, mode = null, rotIx = 0, moveFrom = null, animating = false, designShip = 'interceptor', designSlot = null, modalFn = null;
 let setup = { n: 4, short: false, exp: [], players: NAMES.map((name, i) => ({ name, color: PALETTE[i], bot: i === 0 ? '' : 'medio', species: 'random' })) };
 try { const s = JSON.parse(localStorage.getItem('nebula-setup') || 'null'); if (s) setup = { ...setup, ...s, players: setup.players.map((p, i) => ({ ...p, ...(s.players?.[i] || {}) })) }; } catch { }
+let setupMode = 'local', roomOpts = null, roomSpecies = [];
 
 // ───────── sonido (sintetizado, sin archivos) ─────────
 let AC = null;
@@ -37,61 +44,102 @@ function beep(f = 660, d = 0.12, type = 'sine', g = 0.05, slide = 0) {
     v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v).connect(AC.destination); o.start(t); o.stop(t + d + 0.02);
   } catch { }
 }
-const sfx = { click: () => beep(1200, 0.05, 'square', 0.012), explore: () => { beep(320, 0.5, 'sine', 0.04, 2.2); beep(640, 0.6, 'triangle', 0.015, 1.5); }, claim: () => beep(880, 0.25, 'triangle', 0.04, 1.3), colonize: () => { beep(520, 0.15, 'sine', 0.04); setTimeout(() => beep(780, 0.2, 'sine', 0.03), 90); }, bad: () => beep(180, 0.3, 'sawtooth', 0.025, 0.7), round: () => [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.35, 'triangle', 0.03), i * 110)), build: () => { beep(200, 0.2, 'square', 0.02, 1.8); }, research: () => [700, 900, 1200].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'sine', 0.025), i * 60)), laser: () => beep(1400, 0.12, 'sawtooth', 0.012, 0.4), boom: () => beep(90, 0.5, 'sawtooth', 0.04, 0.5) };
+const sfx = { click: () => beep(1200, 0.05, 'square', 0.012), explore: () => { beep(320, 0.5, 'sine', 0.04, 2.2); beep(640, 0.6, 'triangle', 0.015, 1.5); }, claim: () => beep(880, 0.25, 'triangle', 0.04, 1.3), colonize: () => { beep(520, 0.15, 'sine', 0.04); setTimeout(() => beep(780, 0.2, 'sine', 0.03), 90); }, bad: () => beep(180, 0.3, 'sawtooth', 0.025, 0.7), round: () => [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.35, 'triangle', 0.03), i * 110)), build: () => { beep(200, 0.2, 'square', 0.02, 1.8); }, research: () => [700, 900, 1200].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'sine', 0.025), i * 60)), laser: () => beep(1400, 0.12, 'sawtooth', 0.012, 0.4), boom: () => beep(90, 0.5, 'sawtooth', 0.04, 0.5), turn: () => [784, 988, 1175].forEach((f, i) => setTimeout(() => beep(f, 0.3, 'sine', 0.03), i * 120)), nova: () => { beep(60, 1.6, 'sawtooth', 0.06, 0.3); beep(1800, 1.2, 'sine', 0.02, 0.2); } };
 document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, true);
 
+// ───────── red ─────────
+const net = new Net({ prefix: 'nebula-sala-', palette: PALETTE, maxPlayers: 6, forceRelay: new URLSearchParams(location.search).has('relay') });
+const secSay = createSecureUI({ toast: (t, c) => toast(t, c), mount: () => $('#menuBtns') });
+const sec = new SecureRoom({ net, game: nebulaGame, getState: () => state, say: e => secSay(e) });
+const seatBots = createSeatBots({ net, getLocal: () => state?.botLevels });
+
 // ───────── quién mira ─────────
-const isBot = i => !!state?.botLevels?.[i];
+const botLevel = i => seatBots.seatLevel(i);
+const isBot = i => !!botLevel(i);
 function viewer() {
   if (!state) return 0;
+  if (net.mode) return Math.max(0, net.seat);
   const a = R.actors(state).find(i => !isBot(i)); if (a != null) return a;
   const h = state.players.findIndex((_, i) => !isBot(i)); return h < 0 ? 0 : h;
 }
-const myTurn = () => state && !animating && state.phase !== 'over' && R.actors(state).includes(viewer()) && !isBot(viewer());
+const myTurn = () => state && !animating && state.phase !== 'over' && (net.mode ? net.seat >= 0 && R.actors(state).includes(net.seat) : R.actors(state).includes(viewer()) && !isBot(viewer()));
 const allBots = () => state && state.players.every((_, i) => isBot(i));
+/** Los puntos que se ven: online, la reputación ajena está boca abajo hasta el final. */
+const shownVp = i => (net.mode && i !== net.seat && state.phase !== 'over' ? R.vp(R.view(state, net.seat), i) : R.vp(state, i));
 
 // ───────── jugar ─────────
-function play(seat, a) {
+/** Aplica una jugada (en la misma compu, o el anfitrión con la de cualquier asiento). Con azar compartido es asincrónica. */
+function submit(seat, a) {
   if (!state || animating || state.phase === 'over' || !R.allowed(state, seat, a)) return false;
-  const next = R.applyAction(state, { ...a, by: seat }, rng);
-  if (next === state) { sfx.bad(); return false; }
-  const prev = state; state = next; state.botLevels = prev.botLevels; state.startedAt = prev.startedAt;
+  if (net.mode === 'host' && sec.on) return secureApply({ ...a, by: seat });
+  return commit(state, R.applyAction(state, { ...a, by: seat }, rng), a);
+}
+let secQ = Promise.resolve();
+function secureApply(a) {
+  const p = secQ.then(async () => {
+    const prev = state; if (!prev || !R.allowed(prev, a.by, a)) return false;
+    const next = await sec.apply(prev, a, r => R.applyAction(prev, a, r));
+    return state === prev && commit(prev, next, a);
+  }).catch(e => { console.warn('azar compartido', e); return false; });
+  secQ = p; return p;
+}
+function commit(prev, next, a) {
+  if (next === prev) { sfx.bad(); return false; }
+  state = next;
+  if (net.mode !== 'client') bots?.observe(a);
+  save();
+  if (net.mode === 'host') { net.pushState(state); if (state.phase === 'over') sec.finish(); }
+  show(prev);
+  return true;
+}
+/** Lo que pasa en la pantalla después de una jugada (también en los clientes, cuando llega el estado nuevo). */
+function show(prev) {
   onEvents(state.events);
   if (state.pending?.kind !== 'explore' || state.pending.t == null) rotIx = 0;
   if (!state.pending || state.pending.kind !== 'move') moveFrom = null;
   if (state.pending?.kind !== 'upgrade') designSlot = null;
-  bots?.observe(a);
-  save();
-  const battles = state.events.filter(e => e.kind === 'battle');
-  if (battles.length) {
+  if (net.mode && myTurn() && !(prev && R.actors(prev).includes(net.seat))) { sfx.turn(); toast('¡Te toca!', state.players[net.seat].color); }
+  const battles = (state.events || []).filter(e => e.kind === 'battle');
+  if (battles.length && prev) {
     // las batallas se ven sobre el mapa de antes: después se muestra el resultado
     animating = true; W.renderMap(prev, prev.players.map(p => p.color)); W.setMarks([]); W.setGhost(null); renderAct();
     toast(`⚔️ ${battles.length === 1 ? 'Hay una batalla' : `Hay ${battles.length} batallas`}`, '#ff7b54');
     W.playBattles(state.events, allBots() ? 2.5 : 1).finally(() => {
       animating = false;
       for (const b of battles) for (const [side, list] of Object.entries(b.lost)) if (side !== 'N') W.crew.react(+side, list.length ? 'sad' : 'cheer');
-      afterRound(prev); render();
+      afterRound(prev); render(); bots?.tick();
     });
-    return true;
+    return;
   }
   afterRound(prev); render();
-  return true;
 }
 function afterRound(prev) {
-  if (prev.round !== state.round || state.phase === 'over') { sfx.round(); toast(state.phase === 'over' ? 'Fin de la partida' : `Ronda ${state.round}`); }
-  if (state.phase === 'over') { for (const w of state.winners || []) W.crew.react(w, 'cheer'); setTimeout(showOver, 900); }
+  for (const e of state.events || []) if (e.kind === 'supernova') W.nova(e.q, e.r);
+  if (prev && (prev.round !== state.round || state.phase === 'over')) { sfx.round(); toast(state.phase === 'over' ? 'Fin de la partida' : `Ronda ${state.round}`); }
+  if (state.phase === 'over' && prev?.phase !== 'over') { for (const w of state.winners || []) W.crew.react(w, 'cheer'); setTimeout(showOver, 900); }
 }
-const act = a => play(viewer(), a);
+/** Una jugada de quien mira: online, el cliente se la manda al anfitrión. */
+function act(a) {
+  if (!state || animating) return false;
+  if (net.mode === 'client') { if (net.seat < 0 || !R.allowed(state, net.seat, a)) return false; net.sendAction(a); return true; }
+  return submit(viewer(), a);
+}
 function onEvents(evs) {
+  const nm = i => state.players[i]?.name ?? '';
   for (const e of evs || []) {
     if (e.kind === 'explore') sfx.explore();
     else if (e.kind === 'claim' || (e.kind === 'place' && e.inf)) sfx.claim();
     else if (e.kind === 'colonize') sfx.colonize();
-    else if (e.kind === 'build') sfx.build();
-    else if (e.kind === 'research') sfx.research();
+    else if (e.kind === 'build') { sfx.build(); W.crew.react(e.pl, 'cheer'); }
+    else if (e.kind === 'research' || e.kind === 'develop' || e.kind === 'evolve') { sfx.research(); W.crew.react(e.pl, 'cheer'); }
     else if (e.kind === 'battle') { e.shots.forEach((s, k) => setTimeout(() => (s.kill ? sfx.boom() : sfx.laser()), 700 + k * 150)); }
-    else if (e.kind === 'research' || e.kind === 'build') W.crew.react(e.pl, 'cheer');
     else if (e.kind === 'pass' && state.firstPass === e.pl) W.crew.react(e.pl, 'hello');
+    else if (e.kind === 'supernova') { sfx.nova(); toast('☀️ ¡Supernova! Una estrella explotó', '#ffd166'); }
+    else if (e.kind === 'anomaly') toast(e.from ? '🌀 La anomalía se movió' : '🌀 ¡Apareció una anomalía!', '#b388ff');
+    else if (e.kind === 'anomalyDead') toast('🌀 ¡La anomalía fue destruida!', '#06d6a0');
+    else if (e.kind === 'alliance') { toast(`🔗 ${nm(e.a)} y ${nm(e.b)} forman una alianza`, '#06d6a0'); W.crew.react(e.a, 'cheer'); W.crew.react(e.b, 'cheer'); }
+    else if (e.kind === 'treaty') toast(`🤝 ${nm(e.a)} y ${nm(e.b)} intercambian embajadores`, '#7af0ff');
+    else if (e.kind === 'traitor') { toast(`⚠ ¡${nm(e.pl)} traiciona a ${nm(e.b)}!`, '#ff7b54'); W.crew.react(e.b, 'sad'); }
   }
 }
 
@@ -114,32 +162,38 @@ function render() {
     if (p?.kind === 'move' && p.left > 0) marks = moveFrom ? mk(R.moveTargets(state, me, moveFrom.q, moveFrom.r, moveFrom.ship), 'moveTo', '#ff7b54') : mk([...new Set(R.moveOptions(state, me).map(m => D.key(m.q, m.r)))].map(D.unkey), 'moveFrom', '#7af0ff');
   }
   if (state.phase === 'retreat' && myTurn()) marks = R.legalActions(state, me).filter(a => a.type === 'retreat').map(a => ({ q: a.to[0], r: a.to[1], kind: 'retreat', color: '#06d6a0' }));
-  if (state.phase === 'bankrupt' && R.actors(state).includes(me) && !isBot(me)) marks = R.owned(state, me).map(k => { const [q, r] = D.unkey(k); return { q, r, kind: 'abandon', color: '#ff7b54' }; });
+  if (state.phase === 'bankrupt' && myTurn()) marks = R.owned(state, me).map(k => { const [q, r] = D.unkey(k); return { q, r, kind: 'abandon', color: '#ff7b54' }; });
   W.setMarks(marks);
   renderTop(); renderMe(); renderAct(); renderLog();
-  if (p?.kind === 'research' && myTurn() && $('#modal').classList.contains('hidden')) openResearch();
-  if (p?.kind === 'upgrade' && myTurn() && $('#modal').classList.contains('hidden')) openDesigner();
+  if (modalFn && !$('#modal').classList.contains('hidden')) modalFn();
+  else if (p?.kind === 'research' && myTurn() && $('#modal').classList.contains('hidden')) openResearch();
+  else if (p?.kind === 'upgrade' && myTurn() && $('#modal').classList.contains('hidden')) openDesigner();
 }
 function renderTop() {
-  $('#round').textContent = state.phase === 'over' ? 'FIN' : `RONDA ${state.round}/${state.rounds}`;
+  const nova = state.nova && !state.nova.done ? ' <span title="Supernova: en alguna ronda va a explotar una estrella">☀️</span>' : '';
+  $('#round').innerHTML = state.phase === 'over' ? 'FIN' : `RONDA ${state.round}/${state.rounds}${nova}`;
   $('#players').innerHTML = state.players.map((P, i) => {
     const flow = R.production(state, i).creditos - R.upkeep(state, i), ships = Object.values(state.map).reduce((a, c) => a + R.myShips(c, i).length, 0);
-    return `<div class="pl panel ${R.actors(state).includes(i) ? 'cur' : ''}" style="--pc:${P.color}" title="${esc(D.SPECIES[P.species].name)}: ${esc(D.SPECIES[P.species].txt)}"><div class="nm"><span style="color:${P.color}">●</span> ${esc(P.name)}${isBot(i) ? ` <small class="mute">🤖 ${LEVEL_NAME[state.botLevels[i]]}</small>` : ''}${P.passed ? ' <small class="mute">· pasó</small>' : ''}</div>
-      <div class="st"><span title="Puntos">★ <b>${R.vp(state, i)}</b></span><span title="Créditos">🪙 <b>${P.res.creditos}</b></span><span title="Créditos por ronda (ingreso − mantenimiento)" class="${flow < 0 ? 'warn' : ''}">${flow >= 0 ? '+' : ''}${flow}</span><span title="Naves">🚀 <b>${ships}</b></span><span title="Discos de influencia libres">◉ <b>${R.discsLeft(state, i)}</b></span>${(state.treaties || []).filter(t => t.includes(i)).map(t => t[0] === i ? t[1] : t[0]).map(j => `<span title="Embajadores con ${esc(state.players[j].name)}" style="color:${state.players[j].color}">🤝</span>`).join('')}${state.traitor === i ? '<span title="Traidor: −2 puntos" class="warn">⚠</span>' : ''}</div></div>`;
+    const off = net.mode && net.lobby[i] && net.lobby[i].online === false && !net.lobby[i].bot;
+    const al = R.allianceOf(state, i), mate = al && al.find(j => j !== i);
+    return `<div class="pl panel ${R.actors(state).includes(i) ? 'cur' : ''}" style="--pc:${P.color}" title="${esc(D.SPECIES[P.species].name)}: ${esc(D.SPECIES[P.species].txt)}"><div class="nm"><span style="color:${P.color}">●</span> ${esc(P.name)}${net.mode && i === net.seat ? ' <small class="mute">(vos)</small>' : ''}${isBot(i) ? ` <small class="mute">🤖 ${LEVEL_NAME[botLevel(i)]}</small>` : ''}${off ? ' <small class="warn">desconectado</small>' : ''}${P.passed ? ' <small class="mute">· pasó</small>' : ''}</div>
+      <div class="st"><span title="Puntos${net.mode && i !== net.seat ? ' (sin su reputación, que está boca abajo)' : ''}">★ <b>${shownVp(i)}</b></span><span title="Créditos">🪙 <b>${P.res.creditos}</b></span><span title="Créditos por ronda (ingreso − mantenimiento)" class="${flow < 0 ? 'warn' : ''}">${flow >= 0 ? '+' : ''}${flow}</span><span title="Naves">🚀 <b>${ships}</b></span><span title="Discos de influencia libres">◉ <b>${R.discsLeft(state, i)}</b></span>${(state.treaties || []).filter(t => t.includes(i)).map(t => t[0] === i ? t[1] : t[0]).map(j => `<span title="Embajadores con ${esc(state.players[j].name)}" style="color:${state.players[j].color}">🤝</span>`).join('')}${mate != null ? `<span title="Alianza con ${esc(state.players[mate].name)}" style="color:${state.players[mate].color}">🔗</span>` : ''}${state.traitor === i ? '<span title="Traidor: −2 puntos" class="warn">⚠</span>' : ''}</div></div>`;
   }).join('');
 }
 function renderMe() {
   const i = viewer(), P = state.players[i], prod = R.production(state, i), up = R.upkeep(state, i);
   const nextUp = D.UPKEEP[Math.min(D.UPKEEP.length - 1, R.discsOut(state, i) + 1)];
   const fleet = D.SHIP_TYPES.map(t => [t, R.shipCount(state, i, t)]).filter(([, n]) => n).map(([t, n]) => `${SHIP_EM[t]}${n}`).join(' ') || '—';
+  const extras = [...(P.devs || []).map(d => D.DEVELOPMENTS[d].name), ...(P.evos || []).map(e => D.EVOLUTIONS[e].name)];
   $('#me').style.setProperty('--pc', P.color);
-  $('#me').innerHTML = `<h3>${esc(P.name).toUpperCase()} · ${esc(D.SPECIES[P.species].name)}</h3>
+  $('#me').innerHTML = `<h3>${esc(P.name).toUpperCase()} · ${esc(D.SPECIES[P.species].name)}${net.mode && net.seat < 0 ? ' <small class="mute">(mirando)</small>' : ''}</h3>
     <div class="res">${D.RES.map(r => `<div title="${D.RES_NAME[r]}: tenés ${P.res[r]} y producís ${prod[r]} por ronda"><small>${EM[r]} ${D.RES_NAME[r]}</small><b>${P.res[r]}</b><small>+${prod[r]}/ronda</small></div>`).join('')}</div>
     <div class="kv"><span>Mantenimiento ahora / con un disco más</span><b class="${up > prod.creditos ? 'warn' : ''}">${up} / ${nextUp} 🪙</b></div>
     <div class="kv"><span>Discos libres · naves colonia</span><b>${R.discsLeft(state, i)}/${P.discs} · ${Math.max(0, P.colony - P.colonyUsed)}/${P.colony}</b></div>
     <div class="kv"><span>Flota</span><b>${fleet}</b></div>
     <div class="kv"><span>Tecnología (militar · red · nano)</span><b>${D.BRANCHES.map(b => P.techs[b].length).join(' · ')}</b></div>
     <div class="kv"><span>Reputación · descubrimientos</span><b>${P.rep.length ? P.rep.join('+') + ' ★' : '—'} · ${P.kept.length}</b></div>
+    ${extras.length ? `<div class="kv"><span>Desarrollos y evolución</span><b title="${esc(extras.join(', '))}">${extras.length}</b></div>` : ''}
     <div class="row" style="margin:8px 0 0"><button id="seeBp" style="padding:5px 10px;font-size:13px">🛠 Ver planos</button><button id="seeTech" style="padding:5px 10px;font-size:13px">🔬 Tecnologías</button></div>`;
 }
 function renderAct() {
@@ -147,15 +201,15 @@ function renderAct() {
   if (animating) { el.innerHTML = '<div class="hint">⚔️ Batalla…</div>'; return; }
   if (state.phase === 'over') { el.innerHTML = `<div class="hint">Terminó la partida</div><div class="btns"><button class="main" id="aOver">Ver resultados</button></div>`; return; }
   if (state.phase === 'bankrupt') {
-    if (!R.actors(state).includes(i) || isBot(i)) { el.innerHTML = `<div class="hint">Quiebra: ${R.actors(state).map(x => esc(state.players[x].name)).join(', ')} tiene que pagar el mantenimiento…</div>`; return; }
+    if (!myTurn()) { el.innerHTML = `<div class="hint">Quiebra: ${R.actors(state).map(x => esc(state.players[x].name)).join(', ')} tiene que pagar el mantenimiento…</div>`; return; }
     const L = R.legalActions(state, i), rate = D.SPECIES[P.species].trade;
     el.innerHTML = `<div class="hint"><b class="warn">¡No te alcanzan los créditos!</b> Te faltan ${-P.res.creditos} 🪙<small>Cambiá recursos por créditos o tocá un sector tuyo (naranja) para abandonarlo.</small></div><div class="btns">${L.filter(a => a.type === 'trade').map(a => `<button data-trade="${a.give}">${rate} ${EM[a.give]} → 1 🪙</button>`).join('')}${L.some(a => a.type === 'settle') ? '<button data-a="settle">Quedarse en cero</button>' : ''}</div>`;
     return;
   }
-  if (!myTurn()) { const w = R.actors(state)[0], who = state.players[w]; el.innerHTML = `<div class="hint">${state.phase === 'retreat' ? 'Antes del combate: ' : state.proposal ? 'Propuesta de embajadores: ' : 'Turno de '}<b style="color:${who.color}">${esc(who.name)}</b>${isBot(w) ? ' 🤖 pensando…' : ''}</div>`; return; }
+  if (!myTurn()) { const w = R.actors(state)[0], who = state.players[w]; el.innerHTML = `<div class="hint">${state.phase === 'retreat' ? 'Antes del combate: ' : state.proposal ? (state.proposal.kind === 'alliance' ? 'Propuesta de alianza: ' : 'Propuesta de embajadores: ') : 'Turno de '}<b style="color:${who.color}">${esc(who.name)}</b>${isBot(w) ? ' 🤖 pensando…' : ''}</div>`; return; }
   if (state.phase === 'retreat') {
     const it = state.retreatQ[0], c = state.map[it.k], [q, r] = D.unkey(it.k);
-    const mine = Object.values(D.SHIPS).length && D.SHIP_TYPES.map(t => [t, c.ships.filter(x => x.pl === i && x.type === t).length]).filter(([, n]) => n).map(([t, n]) => SHIP_EM[t] + n).join(' ');
+    const mine = D.SHIP_TYPES.map(t => [t, c.ships.filter(x => x.pl === i && x.type === t).length]).filter(([, n]) => n).map(([t, n]) => SHIP_EM[t] + n).join(' ');
     const foes = [...c.npc.map(n => D.NPC[n.type].name), ...[...new Set(c.ships.filter(x => x.pl !== i).map(x => x.pl))].map(pl => state.players[pl].name)].join(', ');
     const chance = Math.round(100 * winChanceAt(c, i));
     el.innerHTML = `<div class="hint">⚔️ Va a haber combate en un sector: tu flota ${mine} contra ${esc(foes)} (chance de ganar ≈ ${chance} %)<small>Podés retirarla a un sector tuyo vecino (verde): recibe un disparo al irse.</small></div><div class="btns">${R.legalActions(state, i).filter(a => a.type === 'retreat').map(a => { const k = a.to.join(','), S = D.SECTOR[state.map[k].t]; return `<button data-ret="${k}">Retirar ${k === state.players[i].home ? 'a tu mundo de origen' : S.portal ? 'al portal' : `al sector ${S.id}`}</button>`; }).join('')}<button class="main" data-a="stay">Quedarse y pelear</button></div>`;
@@ -163,8 +217,10 @@ function renderAct() {
     return;
   }
   if (state.proposal) {
-    const from = state.players[state.proposal.from];
-    el.innerHTML = `<div class="hint">🤝 <b style="color:${from.color}">${esc(from.name)}</b> te propone intercambiar embajadores<small>Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda. Si después alguno mete naves en sectores del otro, rompe el acuerdo y queda como Traidor (−2 puntos).</small></div><div class="btns"><button class="main" data-a="treatyYes">Aceptar</button><button data-a="treatyNo">Rechazar</button></div>`;
+    const from = state.players[state.proposal.from], al = state.proposal.kind === 'alliance';
+    el.innerHTML = al
+      ? `<div class="hint">🔗 <b style="color:${from.color}">${esc(from.name)}</b> te propone una alianza<small>Al final cada uno suma el promedio de los dos y, si la alianza tiene más puntos que nadie, ganan los dos. Traicionarse la rompe.</small></div><div class="btns"><button class="main" data-a="treatyYes">Aceptar</button><button data-a="treatyNo">Rechazar</button></div>`
+      : `<div class="hint">🤝 <b style="color:${from.color}">${esc(from.name)}</b> te propone intercambiar embajadores<small>Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda. Si después alguno mete naves en sectores del otro, rompe el acuerdo y queda como Traidor (−2 puntos).</small></div><div class="btns"><button class="main" data-a="treatyYes">Aceptar</button><button data-a="treatyNo">Rechazar</button></div>`;
     return;
   }
   if (P.passed && !p) {
@@ -174,7 +230,7 @@ function renderAct() {
   }
   if (p?.kind === 'explore' && p.t != null) {
     const S = D.SECTOR[p.t], rots = R.validRotations(state, i, p.t, p.q, p.r), canInf = !S.def && R.discsLeft(state, i) > 0;
-    const what = [S.vp && `★${S.vp}`, S.sq.length && `${S.sq.length} planeta${S.sq.length > 1 ? 's' : ''}`, S.art && 'artefacto', S.disc && 'descubrimiento', S.def === 'ancient' && '<span class="warn">Antiguos: hay que vencerlos con naves</span>'].filter(Boolean).join(' · ');
+    const what = [S.vp && `★${S.vp}`, S.sq.length && `${S.sq.length} planeta${S.sq.length > 1 ? 's' : ''}`, S.art && 'artefacto', S.disc && 'descubrimiento', (state.warp || []).includes(p.t) && '⏳ distorsión temporal', S.def === 'ancient' && '<span class="warn">Antiguos: hay que vencerlos con naves</span>', S.def === 'ancientHome' && '<span class="warn">Mundo antiguo: una nave madre y su escolta</span>'].filter(Boolean).join(' · ');
     el.innerHTML = `<div class="hint">Encontraste un sector del anillo ${S.ring}: ${what}<small>${rots.length ? 'Giralo para que sus agujeros de gusano conecten con tu territorio.' : 'No hay forma de girarlo para que conecte: solo se puede descartar.'}</small></div>
       <div class="btns">${rots.length > 1 ? '<button id="rotL">⟲</button><button id="rotR">⟳</button>' : ''}${rots.length ? `<button class="main" data-place="1" ${canInf ? '' : 'disabled'}>Tomarlo</button><button data-place="0">Dejarlo libre</button>` : ''}<button data-a="discardTile">Descartar</button></div>`;
     return;
@@ -185,13 +241,13 @@ function renderAct() {
     return;
   }
   const colN = R.colonySpots(state, i).length;
-  const tt = R.treatyTargets(state, i);
-  const extra = `${tt.length ? '<button id="aTreaty" title="Proponer embajadores a un vecino">🤝</button>' : ''}<button id="aCol" class="${mode === 'colonize' ? 'on' : ''}" ${colN ? '' : 'disabled'} title="Llevá población de tus pistas a planetas libres de tus sectores (no gasta acción)">🛸 Colonizar</button><button id="aTrade" title="Cambiá recursos (${D.SPECIES[P.species].trade} por 1)">⇄</button>`;
+  const tt = R.treatyTargets(state, i), at = R.allianceTargets(state, i);
+  const extra = `${tt.length ? '<button id="aTreaty" title="Proponer embajadores a un vecino">🤝</button>' : ''}${at.length ? '<button id="aAlly" title="Proponer una alianza a quien ya tiene tus embajadores">🔗</button>' : ''}<button id="aCol" class="${mode === 'colonize' ? 'on' : ''}" ${colN ? '' : 'disabled'} title="Llevá población de tus pistas a planetas libres de tus sectores (no gasta acción)">🛸 Colonizar</button><button id="aTrade" title="Cambiá recursos (${D.SPECIES[P.species].trade} por 1)">⇄</button>`;
   if (p) {
     const txt = {
       explore: 'Podés explorar otra vez: tocá un lugar marcado',
       influence: `Influencia: te quedan ${p.left}. Tocá un sector libre marcado para tomarlo, o uno tuyo para soltarlo.`,
-      research: `Investigar: te quedan ${p.left}. Elegí en el mercado de tecnologías.`,
+      research: `Investigar: te quedan ${p.left}. Elegí en el mercado.`,
       upgrade: `Mejorar: te quedan ${p.left} cambios de piezas. Usá el diseñador de naves.`,
       build: `Construir: te quedan ${p.left}. Tocá un sector tuyo marcado (amarillo).`,
       move: `Mover: te quedan ${p.left}. ${moveFrom ? 'Tocá el destino (naranja).' : 'Tocá un sector con naves tuyas.'}`,
@@ -213,6 +269,10 @@ function winChanceAt(c, i) {
   return winChance(grp(i), foes, rng, 200);
 }
 // ───────── botones ─────────
+function pickPartner(title, txt, list, type) {
+  modal(`<h2>${title}</h2><p class="mute">${txt}</p><div class="row">${list.map(j => `<button data-tr="${j}" style="border-color:${state.players[j].color}">Proponer a ${esc(state.players[j].name)}</button>`).join('')}</div><div class="row" style="justify-content:flex-end"><button data-close>Cancelar</button></div>`);
+  $('#modalBox').onclick = ev => { const x = ev.target.closest('button'); if (!x) return; closeModal(); if (x.dataset.tr) act({ type, to: +x.dataset.tr }); };
+}
 $('#act').onclick = e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   if (b.id === 'aOver') return showOver();
@@ -228,7 +288,8 @@ $('#act').onclick = e => {
   if (b.dataset.act) { mode = null; return act({ type: 'action', what: b.dataset.act }); }
   if (b.dataset.react) return act({ type: 'react', what: b.dataset.react });
   if (b.dataset.ret) return act({ type: 'retreat', to: b.dataset.ret.split(',').map(Number) });
-  if (b.id === 'aTreaty') { const tt = R.treatyTargets(state, viewer()); modal(`<h2>🤝 Embajadores</h2><p class="mute">Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda. Si alguno mete naves en sectores del otro, rompe el acuerdo y queda como Traidor (−2 puntos).</p><div class="row">${tt.map(j => `<button data-tr="${j}" style="border-color:${state.players[j].color}">Proponer a ${esc(state.players[j].name)}</button>`).join('')}</div><div class="row" style="justify-content:flex-end"><button data-close>Cancelar</button></div>`); $('#modalBox').onclick = ev => { const x = ev.target.closest('button'); if (!x) return; closeModal(); if (x.dataset.tr) act({ type: 'treaty', to: +x.dataset.tr }); }; return; }
+  if (b.id === 'aTreaty') return pickPartner('🤝 Embajadores', `Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda. Si alguno mete naves en sectores del otro, rompe el acuerdo y queda como Traidor (−2 puntos).`, R.treatyTargets(state, viewer()), 'treaty');
+  if (b.id === 'aAlly') return pickPartner('🔗 Alianza', 'Al final cada uno suma el promedio de los dos y, si la alianza tiene más puntos que nadie, ganan los dos. Si uno mete naves en sectores del otro, se rompe.', R.allianceTargets(state, viewer()), 'alliance');
   if (b.dataset.a) { mode = null; return act({ type: b.dataset.a }); }
 };
 $('#me').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'seeBp') openDesigner(true); if (b.id === 'seeTech') openResearch(true); };
@@ -237,31 +298,40 @@ function openTrade() {
   modal(`<h2>Cambiar recursos</h2><p class="mute">${rate} de un recurso por 1 de otro, todas las veces que quieras en tu turno.</p>
     <div class="row">${D.RES.map(g => D.RES.filter(x => x !== g).map(t => `<button data-tg="${g}" data-tt="${t}" ${P.res[g] >= rate ? '' : 'disabled'}>${rate} ${EM[g]} → 1 ${EM[t]}</button>`).join('')).join('')}</div>
     <div class="row" style="justify-content:flex-end"><button data-close>Cerrar</button></div>`);
+  modalFn = openTrade;
   $('#modalBox').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.close != null) return closeModal(); if (b.dataset.tg) { act({ type: 'trade', give: b.dataset.tg, get: b.dataset.tt }); openTrade(); } };
 }
-/** El mercado de tecnologías: por rama, con el costo para vos (con descuento) y lo que ya tenés. */
+/** El mercado: tecnologías por rama (con el costo para vos) y, con las expansiones, desarrollos y evolución. */
 function openResearch(viewOnly = false) {
   const i = viewer(), P = state.players[i], p = state.pending, can = !viewOnly && p?.kind === 'research' && p.left > 0 && myTurn();
+  if (!viewOnly && !can && !(p?.kind === 'research' && myTurn())) { closeModal(); return; }
   const opts = can ? R.researchOptions(state, i) : [];
   const count = t => state.market.filter(x => x === t).length;
   const col = b => `<div style="flex:1;min-width:150px"><h3 style="font-size:13px;color:var(--cyan)">${D.BRANCH_NAME[b]} <small class="mute">(${P.techs[b].length}/7 · ${D.BRANCH_VP[Math.min(7, P.techs[b].length)]}★)</small></h3>
-    ${D.TECH_IDS.filter(t => D.TECHS[t].b === b && (count(t) || R.hasTech(P, t))).map(t => {
+    ${Object.keys(D.TECHS).filter(t => D.TECHS[t].b === b && (count(t) || R.hasTech(P, t))).map(t => {
       const T = D.TECHS[t], own = R.hasTech(P, t), cost = R.techCost(P, t);
-      return `<button data-tech="${t}" ${opts.includes(t) ? '' : 'disabled'} title="${esc(T.txt)}" style="display:block;width:100%;text-align:left;margin:4px 0;${own ? 'border-color:var(--gold)' : ''}"><b>${esc(T.name)}</b> ${own ? '✔' : `<span class="mute">${cost} 🔷${cost < T.cost ? ` (de ${T.cost})` : ''}${count(t) > 1 ? ` · ×${count(t)}` : ''}</span>`}<br><small class="mute">${esc(T.txt)}</small></button>`;
+      return `<button data-tech="${t}" ${opts.includes(t) ? '' : 'disabled'} title="${esc(T.txt)}" style="display:block;width:100%;text-align:left;margin:4px 0;${own ? 'border-color:var(--gold)' : ''}"><b>${T.rare ? '✦ ' : ''}${esc(T.name)}</b> ${own ? '✔' : `<span class="mute">${cost} 🔷${cost < T.cost ? ` (de ${T.cost})` : ''}${count(t) > 1 ? ` · ×${count(t)}` : ''}</span>`}<br><small class="mute">${esc(T.txt)}</small></button>`;
     }).join('') || '<p class="mute">Nada en el mercado</p>'}</div>`;
-  modal(`<h2>🔬 Tecnologías</h2><p class="mute">Tenés ${P.res.ciencia} 🔷. Cada tecnología de una rama abarata en 1 las siguientes de esa rama (sin bajar del mínimo). Con 4, 5, 6 y 7 en una rama sumás 1, 2, 3 y 5 puntos.${can ? ` Te quedan ${p.left}.` : ''}</p>
-    <div style="display:flex;gap:12px;flex-wrap:wrap;max-height:60vh;overflow:auto">${D.BRANCHES.map(col).join('')}</div>
-    <div class="row" style="justify-content:flex-end">${can ? '<button class="main" data-done>Listo</button>' : ''}<button data-close>Cerrar</button></div>`, true);
+  const exp = state.exp || [], devOk = can ? R.developOptions(state, i) : [], evoOk = can ? R.evolveOptions(state, i) : [];
+  const card = (k, X, ok, owned, attr) => `<button ${attr}="${k}" ${ok ? '' : 'disabled'} title="${esc(X.txt)}" style="flex:1;min-width:150px;text-align:left;${owned ? 'border-color:var(--gold)' : ''}"><b>${esc(X.name)}</b> ${owned ? '✔' : `<span class="mute">${costTxt(X.cost)}</span>`}<br><small class="mute">${esc(X.txt)}</small></button>`;
+  const devs = exp.includes('desarrollos') ? `<h3 style="font-size:13px;color:var(--cyan);margin-top:12px">🏗 Desarrollos <small class="mute">(se pagan con recursos de varios tipos; quedan ${state.devPile?.length ?? state.devPileCount ?? 0} en la pila)</small></h3><div style="display:flex;gap:6px;flex-wrap:wrap">${(state.devMarket || []).map(d => card(d, D.DEVELOPMENTS[d], devOk.includes(d), false, 'data-dev')).join('') || '<p class="mute">No quedan</p>'}${(P.devs || []).map(d => card(d, D.DEVELOPMENTS[d], false, true, 'data-dev')).join('')}</div>` : '';
+  const evos = exp.includes('evolucion') ? `<h3 style="font-size:13px;color:var(--cyan);margin-top:12px">🧬 Evolución <small class="mute">(una vez cada una)</small></h3><div style="display:flex;gap:6px;flex-wrap:wrap">${Object.keys(D.EVOLUTIONS).map(e => card(e, D.EVOLUTIONS[e], evoOk.includes(e), (P.evos || []).includes(e), 'data-evo')).join('')}</div>` : '';
+  modal(`<h2>🔬 Mercado</h2><p class="mute">Tenés ${P.res.ciencia} 🔷 · ${P.res.metal} 🟫 · ${P.res.creditos} 🪙. Cada tecnología de una rama abarata en 1 las siguientes de esa rama (sin bajar del mínimo). Con 4, 5, 6 y 7 en una rama sumás 1, 2, 3 y 5 puntos.${can ? ` Te quedan ${p.left}.` : ''}</p>
+    <div style="max-height:62vh;overflow:auto"><div style="display:flex;gap:12px;flex-wrap:wrap">${D.BRANCHES.map(col).join('')}</div>${devs}${evos}</div>
+    <div class="row" style="justify-content:flex-end">${p?.kind === 'research' && myTurn() && !viewOnly ? '<button class="main" data-done>Listo</button>' : ''}<button data-close>Cerrar</button></div>`, true);
+  modalFn = () => openResearch(viewOnly);
   $('#modalBox').onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.close != null) return closeModal();
     if (b.dataset.done != null) { closeModal(); return act({ type: 'done' }); }
-    if (b.dataset.tech) { act({ type: 'research', tech: b.dataset.tech }); if (state.pending?.kind === 'research' && state.pending.left > 0) openResearch(); else closeModal(); }
+    const a = b.dataset.tech ? { type: 'research', tech: b.dataset.tech } : b.dataset.dev ? { type: 'develop', id: b.dataset.dev } : b.dataset.evo ? { type: 'evolve', id: b.dataset.evo } : null;
+    if (a) { act(a); if (!net.mode || net.mode === 'host') { if (state.pending?.kind === 'research' && state.pending.left > 0) openResearch(); else closeModal(); } }
   };
 }
 /** El diseñador de naves: elegí un tipo, tocá una ranura y después la pieza que va ahí. */
 function openDesigner(viewOnly = false) {
   const i = viewer(), P = state.players[i], p = state.pending, can = !viewOnly && p?.kind === 'upgrade' && p.left > 0 && myTurn();
+  if (!viewOnly && !can && !(p?.kind === 'upgrade' && myTurn())) { closeModal(); return; }
   const types = D.SHIP_TYPES.filter(t => !D.SHIPS[t].tech || R.hasTech(P, D.SHIPS[t].tech));
   if (!types.includes(designShip)) designShip = types[0];
   const b = R.blueprint(P, designShip), bp = P.bp[designShip], parts = R.partsAvailable(P);
@@ -273,18 +343,19 @@ function openDesigner(viewOnly = false) {
     <p class="mute" style="font-size:13px">${stats}<br>Cuesta ${R.buildCost(P, designShip)} 🟫 · tenés ${R.shipCount(state, i, designShip)} de ${D.SHIPS[designShip].max}.${can ? ` Te quedan ${p.left} cambios: tocá una ranura y después la pieza.` : ''}</p>
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${bp.map((x, s) => `<button data-slot="${s}" class="${designSlot === s ? 'on' : ''}" ${can ? '' : 'disabled'} style="min-height:56px;font-size:12px">${x ? `<b>${esc(D.PARTS[x].name)}</b><br>${partTxt(x)}` : '<span class="mute">vacía</span>'}</button>`).join('')}</div>
     ${can && designSlot != null ? `<h3 style="font-size:13px;margin-top:12px">Piezas para la ranura ${designSlot + 1}</h3><div style="display:flex;gap:6px;flex-wrap:wrap">${[...parts, null].map(id => { const ok = ups.some(u => u.part === id); return `<button data-part="${id ?? ''}" ${ok ? '' : 'disabled'} style="font-size:12px" title="${ok ? '' : 'Dejaría la nave sin energía o sin motor (o ya está)'}">${id ? `<b>${esc(D.PARTS[id].name)}</b><br>${partTxt(id)}` : 'Vaciar'}</button>`; }).join('')}</div>` : ''}
-    <div class="row" style="justify-content:flex-end">${can ? '<button class="main" data-done>Listo</button>' : ''}<button data-close>Cerrar</button></div>`, true);
+    <div class="row" style="justify-content:flex-end">${p?.kind === 'upgrade' && myTurn() && !viewOnly ? '<button class="main" data-done>Listo</button>' : ''}<button data-close>Cerrar</button></div>`, true);
+  modalFn = () => openDesigner(viewOnly);
   $('#modalBox').onclick = e => {
     const btn = e.target.closest('button'); if (!btn || btn.disabled) return;
     if (btn.dataset.close != null) return closeModal();
     if (btn.dataset.done != null) { closeModal(); return act({ type: 'done' }); }
     if (btn.dataset.ship) { designShip = btn.dataset.ship; designSlot = null; return openDesigner(viewOnly); }
     if (btn.dataset.slot != null) { designSlot = +btn.dataset.slot; return openDesigner(viewOnly); }
-    if (btn.dataset.part != null) { act({ type: 'setPart', ship: designShip, slot: designSlot, part: btn.dataset.part || null }); designSlot = null; if (state.pending?.kind === 'upgrade' && state.pending.left > 0) openDesigner(); else closeModal(); }
+    if (btn.dataset.part != null) { act({ type: 'setPart', ship: designShip, slot: designSlot, part: btn.dataset.part || null }); designSlot = null; if (!net.mode || net.mode === 'host') { if (state.pending?.kind === 'upgrade' && state.pending.left > 0) openDesigner(); else closeModal(); } }
   };
 }
-function modal(html, wide = false) { $('#modalBox').innerHTML = html; $('#modalBox').style.width = wide ? 'min(760px,100%)' : ''; $('#modal').classList.remove('hidden'); }
-function closeModal() { $('#modal').classList.add('hidden'); }
+function modal(html, wide = false) { modalFn = null; $('#modalBox').innerHTML = html; $('#modalBox').style.width = wide ? 'min(760px,100%)' : ''; $('#modal').classList.remove('hidden'); }
+function closeModal() { modalFn = null; $('#modal').classList.add('hidden'); }
 $('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
 
 // ───────── clics en el mapa ─────────
@@ -294,8 +365,8 @@ W.canvas.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || !state) return; down = null;
   const hit = W.pick(e.clientX, e.clientY); if (!hit?.key) return;
   const [q, r] = D.unkey(hit.key), me = viewer(), c = state.map[hit.key];
-  if (state.phase === 'bankrupt' && !isBot(me) && R.actors(state).includes(me)) { if (c?.owner === me && confirm('¿Abandonar este sector? Se van sus cubos y baja el mantenimiento.')) act({ type: 'abandon', q, r }); return; }
   if (!myTurn()) return;
+  if (state.phase === 'bankrupt') { if (c?.owner === me && confirm('¿Abandonar este sector? Se van sus cubos y baja el mantenimiento.')) act({ type: 'abandon', q, r }); return; }
   if (state.phase === 'retreat') { if (R.legalActions(state, me).some(a => a.type === 'retreat' && a.to[0] === q && a.to[1] === r)) act({ type: 'retreat', to: [q, r] }); return; }
   const p = state.pending;
   if ((mode === 'explore' && !p) || (p?.kind === 'explore' && p.t == null)) { if (R.exploreTargets(state, me).some(([a, b]) => a === q && b === r)) { mode = null; act({ type: 'explore', q, r }); } return; }
@@ -335,7 +406,9 @@ W.canvas.addEventListener('pointermove', e => {
   const S = D.SECTOR[c.t], own = c.owner != null ? `<b style="color:${state.players[c.owner].color}">${esc(state.players[c.owner].name)}</b>` : 'libre';
   const ships = [...new Set(c.ships.map(s => s.pl))].map(pl => `<span style="color:${state.players[pl].color}">${D.SHIP_TYPES.map(t => [t, c.ships.filter(s => s.pl === pl && s.type === t).length]).filter(([, n]) => n).map(([t, n]) => SHIP_EM[t] + n).join(' ')}</span>`).join(' · ');
   const npc = c.npc.length ? `<br><span class="warn">${c.npc.map(n => D.NPC[n.type].name).join(', ')}</span>` : '';
-  tip.innerHTML = `${S.core ? '<b>El Núcleo</b>' : S.home ? '<b>Mundo de origen</b>' : S.guardian ? '<b>Sector Guardián</b>' : `<b>Sector ${S.id}</b> · anillo ${S.ring}`} · ★${S.vp}${S.art ? ' · artefacto (+1 ★)' : ''}<br>${own}<br>${S.sq.map((s, j) => `${EM[s.r] || '⚪'}${s.adv ? '✦' : ''}${c.pop[j] ? '●' : '○'}`).join(' ')}${c.orb ? ' · ⭕ orbital' : ''}${c.mono != null ? ' · 🗿 monolito' : ''}${ships ? '<br>' + ships : ''}${npc}${c.disc != null ? '<br>🎁 descubrimiento' : ''}`;
+  const title = S.core ? '<b>El Núcleo</b>' : S.home ? '<b>Mundo de origen</b>' : S.guardian ? '<b>Sector Guardián</b>' : S.nova ? '<b>Remanente de supernova</b>' : S.ancientWorld ? '<b>Mundo antiguo</b>' : `<b>Sector ${S.id}</b> · anillo ${S.ring}`;
+  const warp = R.isWarp(state, c) ? '<br>⏳ Distorsión temporal: las naves del dueño tienen +2 de iniciativa y repiten los dados que fallan' : '';
+  tip.innerHTML = `${title} · ★${S.vp}${S.art ? ' · artefacto (+1 ★)' : ''}<br>${own}<br>${S.sq.map((s, j) => `${EM[s.r] || '⚪'}${s.adv ? '✦' : ''}${c.pop[j] ? '●' : '○'}`).join(' ')}${c.orb ? ' · ⭕ orbital' : ''}${c.mono != null ? ' · 🗿 monolito' : ''}${ships ? '<br>' + ships : ''}${npc}${c.disc != null ? '<br>🎁 descubrimiento' : ''}${warp}`;
   tip.style.left = Math.min(innerWidth - 270, e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 14) + 'px'; tip.classList.remove('hidden');
 });
 
@@ -344,8 +417,8 @@ function showOver() {
   const res = nebulaGame.result(state);
   modal(`<h2>Resultados</h2>${res.ranking.map((x, k) => `<div class="kv" style="font-size:15px"><span><b style="color:${x.color}">${k + 1}. ${esc(x.name)}</b> <small class="mute">${Object.entries(x.breakdown).filter(([, v]) => v).map(([k2, v]) => `${k2} ${v}`).join(' · ')}</small></span><b>${x.points} ★</b></div>`).join('')}
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button id="again" class="main">Otra partida</button><button data-close>Ver el mapa</button></div>`);
-  $('#modalBox').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'again') { closeModal(); openSetup(); } else closeModal(); };
-  if (!state.statsSaved) { state.statsSaved = true; save(); recordGameEnd(nebulaGame, state, { opts: { short: state.short }, bots: Object.fromEntries(Object.entries(state.botLevels || {}).filter(([, v]) => v)), durationS: state.startedAt ? (Date.now() - state.startedAt) / 1000 : 0 }).catch(() => { }); }
+  $('#modalBox').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'again') { closeModal(); if (net.mode) net.leave(); openSetup(); } else closeModal(); };
+  if (!state.statsSaved && net.mode !== 'client') { state.statsSaved = true; save(); recordGameEnd(nebulaGame, state, { opts: { short: state.short, exp: state.exp }, bots: seatBots.realBots(state.players.length), durationS: state.startedAt ? (Date.now() - state.startedAt) / 1000 : 0 }).catch(() => { }); }
 }
 function toast(t, color = '#7af0ff') { const el = document.createElement('div'); el.className = 'toast'; el.style.setProperty('--pc', color); el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
 
@@ -358,48 +431,139 @@ $('#btnHelp').onclick = () => modal(`<h2>Cómo se juega</h2>
   <p><b>Después de pasar</b> seguís teniendo turno mientras otros juegan: podés <b>reaccionar</b> (construir, mejorar o mover una vez, con un disco) o seguir pasando.</p>
   <p><b>Retirada:</b> antes del combate, cada flota en un sector disputado puede irse a un sector tuyo vecino sin enemigos; recibe un disparo al irse.</p>
   <p><b>🤝 Embajadores</b> (4 o más jugadores): con un vecino sin naves en sectores del otro. Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda; meter naves en sectores del aliado rompe el acuerdo y deja la ficha de Traidor (−2).</p>
+  ${state?.exp?.length ? `<h3>Expansiones de esta partida</h3>${state.exp.map(k => `<p><b>${esc(D.EXPANSIONS[k].name)}:</b> ${esc(D.EXPANSIONS[k].txt)}</p>`).join('')}` : ''}
+  <p><b>Online:</b> el que crea la sala lleva la partida; si se va, otro la toma y se sigue. Con 2 o más personas, los dados salen de lo que revela cada uno (nadie elige el azar) y al final se audita. Para seguir otro día, quien creó la sala vuelve a abrirla con "Seguir la partida online guardada" y cada uno entra con su mismo nombre; mientras falte alguien, juega un bot por él.</p>
   <p class="mute">Mouse: arrastrá para mover, rueda para acercar, botón derecho para girar.</p>
   <div class="row" style="justify-content:flex-end"><button data-close>Cerrar</button></div>`, true);
 $('#modalBox').addEventListener('click', e => { if (e.target.closest('[data-close]') && !e.target.closest('#again')) closeModal(); });
-$('#btnMenu').onclick = () => { if (confirm('¿Volver al inicio? La partida queda guardada.')) openSetup(); };
+$('#btnMenu').onclick = () => {
+  if (net.mode) { if (confirm(net.mode === 'host' ? '¿Salir de la sala? La partida queda guardada para seguirla otro día.' : '¿Salir de la sala?')) { net.leave(); state = null; openSetup(); } return; }
+  if (confirm('¿Volver al inicio? La partida queda guardada.')) openSetup();
+};
 
-// ───────── inicio y guardado ─────────
-function save() { try { localStorage.setItem(SAVE, JSON.stringify(state)); } catch { } }
+// ───────── guardado ─────────
+function save() {
+  if (!state) return;
+  try {
+    if (!net.mode) localStorage.setItem(SAVE, JSON.stringify(state));
+    else if (net.mode === 'host') localStorage.setItem(SAVE_ON, JSON.stringify({ state, code: net.code, seat: net.seat, lobby: net.lobby.map(({ name, color, bot }) => ({ name, color, ...(bot ? { bot } : {}) })) }));
+  } catch { }
+}
+const loadJSON = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+
+// ───────── pantalla de inicio ─────────
 function openSetup() {
   $('#setup').classList.remove('hidden'); for (const s of ['#top', '#me', '#act', '#log']) $(s).classList.add('hidden');
-  let saved = null; try { saved = JSON.parse(localStorage.getItem(SAVE) || 'null'); } catch { }
-  $('#resume').classList.toggle('hidden', !saved || saved.phase === 'over');
   renderSetup();
 }
-const speciesSelect = (i, v) => `<select data-sp="${i}" title="Especie">${['random', ...D.SPECIES_IDS].map(s => `<option value="${s}" ${v === s ? 'selected' : ''}>${s === 'random' ? '🎲 Especie al azar' : D.SPECIES[s].name}</option>`).join('')}</select>`;
+const speciesSelect = (attr, v, exp) => `<select ${attr} title="Especie">${['random', ...D.speciesFor(exp)].map(s => `<option value="${s}" ${v === s ? 'selected' : ''}>${s === 'random' ? '🎲 Especie al azar' : D.SPECIES[s].name}</option>`).join('')}</select>`;
 function renderSetup() {
+  const inRoom = net.inRoom, client = net.mode === 'client', o = client && roomOpts ? roomOpts : { short: setup.short, exp: setup.exp };
+  $('#localBox').classList.toggle('hidden', setupMode !== 'local'); $('#onlineBox').classList.toggle('hidden', setupMode !== 'online');
+  $('#modeTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === setupMode));
   $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button data-n="${n}" class="${n === setup.n ? 'on' : ''}">${n}</button>`).join(' ');
-  $('#plist').innerHTML = setup.players.slice(0, setup.n).map((p, i) => `<div class="prow" style="grid-template-columns:22px 1fr auto auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><input data-name="${i}" value="${esc(p.name)}" maxlength="14">${speciesSelect(i, p.species)}${levelSelect(`data-lvl="${i}"`, p.bot)}</div>`).join('');
-  $('#short').checked = setup.short;
-  $('#exps').innerHTML = Object.entries(D.EXPANSIONS).map(([k, x]) => `<label class="row" title="${esc(x.txt)}"><input type="checkbox" data-exp="${k}" ${setup.exp.includes(k) ? 'checked' : ''}> ${esc(x.name)} <small class="mute">${esc(x.txt)}</small></label>`).join('');
+  $('#plist').innerHTML = setup.players.slice(0, setup.n).map((p, i) => `<div class="prow" style="grid-template-columns:22px 1fr auto auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><input data-name="${i}" value="${esc(p.name)}" maxlength="14">${speciesSelect(`data-sp="${i}"`, p.species, setup.exp)}${levelSelect(`data-lvl="${i}"`, p.bot)}</div>`).join('');
+  $('#short').checked = !!o.short; $('#short').disabled = client;
+  $('#exps').innerHTML = Object.entries(D.EXPANSIONS).map(([k, x]) => `<label class="row" title="${esc(x.txt)}"><input type="checkbox" data-exp="${k}" ${o.exp.includes(k) ? 'checked' : ''} ${client ? 'disabled' : ''}> ${esc(x.name)} <small class="mute">${esc(x.txt)}</small></label>`).join('');
+  $('#expCount').textContent = o.exp.length ? `(${o.exp.length})` : '';
+  const sv = loadJSON(SAVE); $('#resume').classList.toggle('hidden', setupMode !== 'local' || !sv || sv.phase === 'over');
+  // online
+  const svo = loadJSON(SAVE_ON);
+  $('#onJoin').classList.toggle('hidden', inRoom); $('#onRoom').classList.toggle('hidden', !inRoom);
+  $('#resumeOnline').classList.toggle('hidden', !svo || svo.state?.phase === 'over' || !!net.mode);
+  if (inRoom) {
+    $('#roomCode').textContent = net.code;
+    const host = net.mode === 'host' && !net.started;
+    $('#roomPlayers').innerHTML = net.lobby.map((p, i) => `<div class="rp prow" style="grid-template-columns:22px 1fr auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><span class="nm">${esc(p.name)}${i === net.seat ? ' <small class="mute">(vos)</small>' : ''}${i === 0 ? ' <small class="mute">· crea la sala</small>' : ''}</span>${host ? speciesSelect(`data-rsp="${i}"`, roomSpecies[i] || 'random', setup.exp) : `<small class="mute">${roomSpeciesName(i)}</small>`}</div>`).join('');
+    $('#roomWait').classList.toggle('hidden', net.mode !== 'client');
+    decorateRoom($('#roomPlayers'), net);
+  }
+  $('#start').classList.toggle('hidden', setupMode === 'online' && net.mode !== 'host');
+  $('#start').textContent = setupMode === 'online' ? 'Empezar con los de la sala' : 'Empezar';
 }
-$('#exps').onchange = e => { const k = e.target.dataset.exp; if (!k) return; setup.exp = e.target.checked ? [...new Set([...setup.exp, k])] : setup.exp.filter(x => x !== k); };
+const roomSpeciesName = i => { const s = (roomOpts?.species || roomSpecies)[i]; return s && s !== 'random' ? esc(D.SPECIES[s]?.name ?? '') : '🎲 al azar'; };
+function sendOpts() { if (net.mode === 'host' && !net.started) net.broadcast({ t: 'nb-opts', o: { short: setup.short, exp: setup.exp, species: roomSpecies } }); }
+$('#modeTabs').onclick = e => { const m = e.target.dataset.mode; if (!m) return; setupMode = m; if (m === 'local' && net.mode && !net.started) net.leave(); renderSetup(); };
+$('#exps').onchange = e => { const k = e.target.dataset.exp; if (!k) return; setup.exp = e.target.checked ? [...new Set([...setup.exp, k])] : setup.exp.filter(x => x !== k); renderSetup(); sendOpts(); };
 $('#count').onclick = e => { const b = e.target.closest('[data-n]'); if (b) { setup.n = +b.dataset.n; renderSetup(); } };
 $('#plist').oninput = e => { const t = e.target; if (t.dataset.name != null) setup.players[t.dataset.name].name = t.value; if (t.dataset.lvl != null) setup.players[t.dataset.lvl].bot = t.value; if (t.dataset.sp != null) setup.players[t.dataset.sp].species = t.value; };
 $('#plist').onchange = $('#plist').oninput;
-$('#short').onchange = e => { setup.short = e.target.checked; };
+$('#short').onchange = e => { setup.short = e.target.checked; sendOpts(); };
+$('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
+$('#roomPlayers').onchange = e => { if (e.target.dataset.rsp != null) { roomSpecies[+e.target.dataset.rsp] = e.target.value; sendOpts(); return; } bots.onOption(e); };
 $('#start').onclick = () => {
   try { localStorage.setItem('nebula-setup', JSON.stringify(setup)); } catch { }
-  const ps = setup.players.slice(0, setup.n), pool = [...D.SPECIES_IDS].filter(s => !ps.some(p => p.species === s));
-  const species = ps.map(p => (p.species && p.species !== 'random' ? p.species : pool.splice(rng.int(pool.length), 1)[0] || 'humanos'));
+  if (setupMode === 'online') return hostStart();
+  const ps = setup.players.slice(0, setup.n), pool = D.speciesFor(setup.exp).filter(s => !ps.some(p => p.species === s));
+  const species = ps.map(p => (p.species && p.species !== 'random' && D.speciesFor(setup.exp).includes(p.species) ? p.species : pool.splice(rng.int(pool.length), 1)[0] || 'humanos'));
   state = R.newGame({ players: ps.map(p => ({ name: p.name.trim() || 'Jugador', color: p.color })), short: setup.short, species, exp: setup.exp }, rng);
   state.botLevels = Object.fromEntries(ps.map((p, i) => [i, p.bot || null]));
   state.startedAt = Date.now();
   begin();
 };
-$('#resume').onclick = () => { try { state = JSON.parse(localStorage.getItem(SAVE)); } catch { return; } begin(); };
+$('#resume').onclick = () => { const s = loadJSON(SAVE); if (!s) return; state = s; begin(); };
 function begin() {
   $('#setup').classList.add('hidden'); for (const s of ['#top', '#me', '#act', '#log']) $(s).classList.remove('hidden');
-  W.resetMap(); mode = null; rotIx = 0; moveFrom = null; animating = false;
-  const me = viewer(), a = (me / state.players.length) * Math.PI * 2; W.frame(a);
-  bots?.reset(); render(); save();
+  W.resetMap(); mode = null; rotIx = 0; moveFrom = null; animating = false; closeModal();
+  const me = viewer(), a = (me / state.players.length) * Math.PI * 2; W.frame(a, R.maxRing(state));
+  bots?.reset(); render(); save(); bots?.tick();
 }
-bots = startBots({ loadGame: async () => nebulaGame, getState: () => state, levelOf: seat => state?.botLevels?.[seat] || null, submit: (seat, a) => play(seat, a), active: () => !!state && !animating && $('#setup').classList.contains('hidden'), delayMs: 600 });
+
+// ───────── online ─────────
+const netMsg = t => ($('#netMsg').textContent = t || '');
+function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
+net.onStatus = netMsg;
+net.onLobby = () => {
+  if (!state || $('#setup').classList.contains('hidden') === false) renderSetup();
+  if (state) { renderTop(); bots?.tick(); }
+  if (net.mode === 'host') { if (!net.started) sendOpts(); else if (state) { net.pushState(state); save(); } }
+};
+net.getState = () => state;
+net.on('nb-opts', m => { roomOpts = m.o; renderSetup(); });
+// anfitrión: una jugada de un jugador (el asiento lo pone la red, no la jugada)
+net.onAction = (seat, a) => { if (!state || !a || !R.allowed(state, seat, a)) return; const x = { ...a }; delete x.by; submit(seat, x); };
+// cliente: llega el estado de la partida
+net.onState = ({ state: st, fresh }) => {
+  net.started = true;
+  const prev = state; state = st;
+  if (!prev || fresh || $('#setup').classList.contains('hidden') === false) begin(); else show(prev);
+};
+net.onWatcher = name => toast(`${name} está mirando la partida`, '#ffd166');
+net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#ffd166');
+net.onBecameHost = () => { toast('Ahora llevás vos la partida', '#06d6a0'); sec.becameHost(net.hostSeat); save(); bots?.tick(); };
+async function hostStart() {
+  if (net.lobby.length < 2) return netMsg('Hacen falta al menos 2 jugadores en la sala.');
+  net.markStarted();
+  netMsg('Armando la mesa: cada jugador pone su parte del azar…');
+  const all = D.speciesFor(setup.exp), pool = all.filter(s => !roomSpecies.includes(s));
+  const species = net.lobby.map((_, i) => (roomSpecies[i] && roomSpecies[i] !== 'random' && all.includes(roomSpecies[i]) ? roomSpecies[i] : pool.splice(Math.floor(Math.random() * pool.length), 1)[0] || 'humanos'));
+  const players = net.lobby.map(({ name, color }) => ({ name, color })), opts = { short: setup.short, exp: [...setup.exp], species };
+  const st = await sec.hostStart({ opts, players }, (r, extra = {}) => R.newGame({ ...opts, players, ...extra }, r)); // con una sola persona (y bots) usa el azar de siempre
+  st.startedAt = Date.now();
+  netMsg(''); state = st; begin();
+  net.pushState(state, true);
+}
+$('#createRoom').onclick = () => { roomSpecies = []; net.createRoom(myName()); };
+$('#joinRoom').onclick = () => net.joinRoom(myName(), $('#joinCode').value);
+$('#joinCode').onkeydown = e => { if (e.key === 'Enter') net.joinRoom(myName(), $('#joinCode').value); };
+$('#resumeOnline').onclick = () => {
+  const sv = loadJSON(SAVE_ON); if (!sv) return;
+  const name = myName() || sv.lobby[sv.seat]?.name; if (!name) return netMsg('Poné tu nombre primero.');
+  sv.lobby[sv.seat].name = name;
+  net.createRoom(name, { code: sv.code, lobby: sv.lobby, seat: sv.seat });
+  state = sv.state; begin();
+  toast(`Sala abierta de nuevo: código ${net.code}. Cada uno entra con su mismo nombre.`, '#06d6a0');
+  setTimeout(() => toast('Esta parte de la partida sigue con el azar de la compu del anfitrión (sin azar compartido).', '#ffd166'), 2800);
+};
+$('#copyLink').onclick = async () => {
+  const url = `${location.origin}${location.pathname}?sala=${net.code}`;
+  try { await navigator.clipboard.writeText(url); $('#copyLink').textContent = '¡Copiado!'; setTimeout(() => ($('#copyLink').textContent = 'Copiar link'), 1500); } catch { prompt('Copiá este link:', url); }
+};
+try { $('#onName').value = localStorage.getItem('comarca-name') || ''; } catch { }
+{ const sala = new URLSearchParams(location.search).get('sala'); if (sala) { $('#joinCode').value = sala.toUpperCase(); setupMode = 'online'; } }
+
+// ───────── bots ─────────
+bots = startBots({ loadGame: async () => nebulaGame, getState: () => state, levelOf: seat => botLevel(seat), submit: (seat, a) => submit(seat, a), active: () => !!state && !animating && net.mode !== 'client' && $('#setup').classList.contains('hidden'), delayMs: 600 });
 setInterval(() => bots.tick(), 1200);
 
 // ───────── loop ─────────
@@ -411,4 +575,4 @@ W.crew.setPlayers(setup.players.slice(0, setup.n));
 // los modelos de las naves: cuando terminan de cargar, el mapa se vuelve a armar con ellos
 preload(Object.values(MODEL_URLS)).then(() => { if (state && !animating) { W.resetMap(); render(); } });
 
-if (new URLSearchParams(location.search).has('debug')) window.nebula = { R, D, W, get state() { return state; }, set state(s) { state = s; render(); }, act, play, render };
+if (new URLSearchParams(location.search).has('debug')) window.nebula = { R, D, W, net, sec, get state() { return state; }, set state(s) { state = s; render(); }, act, submit, render };

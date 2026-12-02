@@ -86,13 +86,23 @@ Imperios espaciales para 2 a 6 jugadores, inspirado en las mecánicas de los jue
 - **7 especies** con recursos, tecnologías, acciones y reglas propias.
 - **Reacciones, retirada y diplomacia:** después de pasar se sigue teniendo turno para reaccionar (construir, mejorar o mover una vez); antes del combate cada flota puede retirarse a un sector propio vecino recibiendo un disparo al irse (la pantalla muestra la chance de ganar); con 4 o más jugadores, embajadores entre vecinos (1 punto y 2 créditos por ronda cada uno) y ficha de Traidor (−2) para quien meta naves en sectores de un aliado.
 - **Descubrimientos:** recursos, naves colonia, discos, un crucero gratis, una tecnología gratis o una pieza antigua para los planos (o guardarlos por 2 puntos).
-- **Expansiones (menú de inicio):** Tecnologías raras (6 de una sola copia: cañón de axiones, camuflaje, computadora cuántica, red ansible, motor de curvatura, forja orbital) y Portales de salto (sectores conectados entre sí aunque estén lejos).
+- **Expansiones (menú de inicio, todas combinables; diseño nuestro):**
+  - Tecnologías raras (6 de una sola copia) y Portales de salto (sectores conectados aunque estén lejos).
+  - Desarrollos: proyectos que se compran con recursos de varios tipos al investigar (ascensor orbital, astilleros, red de espionaje, museo…).
+  - Evolución: mejoras de especie como alternativa a la tecnología (casco, iniciativa, discos, naves colonia, producción, puntos).
+  - Alianzas (4 o más): dos con embajadores se alían, suman el promedio y ganan juntos; traicionar la rompe.
+  - Mundos antiguos: sectores con una nave madre y escolta, difíciles pero con mucho botín.
+  - Anomalías: una entidad que se mueve sola cada ronda, destruye población y pelea con las naves.
+  - Distorsión temporal: sectores donde las naves del dueño tienen más iniciativa y repiten los dados que fallan.
+  - Supernova: en una ronda al azar explota una estrella y deja un remanente.
+  - Especies extra (Nómadas del Vacío, Gremio Mercader, Exiliados de Kor, Místicos de Vel) y Mapa grande (anillo IV).
+- **Online:** salas con código o link (como La Isla): el que crea la sala lleva la partida y puede sumar bots; con 2 o más personas el azar es compartido (nadie elige los dados) y se audita al final; si se va el anfitrión, otro toma la sala; quien se desconecta vuelve a entrar con su nombre (mientras tanto juega un bot por él), y la partida se puede guardar y volver a abrir otro día con "Seguir la partida online guardada". Como en La Isla, cada compu recibe el estado completo: la pantalla muestra solo lo tuyo (la reputación ajena aparece boca abajo).
 - **Bots:** fácil, medio (usa un simulador de combate para decidir a quién atacar y si retirarse; gana 80 % contra el fácil) y ultra (la búsqueda elige la acción y adentro decide como el medio; gana 75 % contra el medio con 1,5 s por jugada).
 - **Gráficos:** naves, Antiguos, Guardián y tripulación con modelos 3D de Quaternius (CC0, teñidos con el color de cada jugador; la tripulación está animada y festeja o se lamenta según lo que pasa), con la versión de geometría propia de respaldo; planetas con textura, batallas animadas (rayos del color de cada dado, chispas y explosiones) y un entorno con menos neón. Créditos en `assets/nebula/CREDITOS.md`.
 
 **El entorno espacial (`core/env/space.js`):** en lugar de la sala medieval, la cubierta de observación de una nave con una mesa holográfica; afuera, una nebulosa y estrellas hechas con shaders, un gigante gaseoso con anillos y atmósfera, una luna y una estrella lejana; tripulantes con casco alrededor de la mesa. Todo es geometría y shaders propios (no se descarga nada). `core/env/medieval.js` es la puerta de entrada al entorno medieval (core/hall.js) para los juegos nuevos.
 
-**Falta:** online, el resto de las expansiones del plan (desarrollos, alianzas, mundos antiguos, anomalías, distorsión temporal, evolución, supernova, especies extra, mapa grande), tutorial y sonido/música propios.
+**Falta:** tutorial, sonido y música propios, y que las reglas secretas viajen ocultas en el online (mazo oculto para descubrimientos y reputación).
 
 ## Tests
 

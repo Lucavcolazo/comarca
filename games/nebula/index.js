@@ -14,7 +14,8 @@ export default {
   isOver: st => st.phase === 'over',
   view: (st, seat) => R.view(st, seat),
   result(st) {
-    const ranking = st.players.map((p, seat) => ({ seat, name: p.name, color: p.color, points: R.vp(st, seat), breakdown: R.breakdown(st, seat) }))
+    // con alianzas, cada miembro suma el promedio de la alianza (la diferencia se muestra como "Alianza")
+    const ranking = st.players.map((p, seat) => { const b = R.breakdown(st, seat), own = R.vp(st, seat), pts = R.finalScore(st, seat); if (pts !== own) b.Alianza = pts - own; return { seat, name: p.name, color: p.color, points: pts, breakdown: b }; })
       .sort((a, b) => b.points - a.points || a.seat - b.seat);
     return { over: st.phase === 'over', winners: st.phase === 'over' ? [...(st.winners || [])] : [], ranking };
   },

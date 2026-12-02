@@ -44,6 +44,10 @@ button.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 .gamepick span{color:var(--ink);border:1px solid var(--cyan);border-radius:999px;padding:4px 10px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
 .prow{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;margin:6px 0}
+.txt{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+#modeTabs button.on{border-color:var(--cyan);background:rgba(122,240,255,.2)}
+#roomPlayers .rp{background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:10px;padding:5px 8px}
+#roomPlayers .botadd select,#roomPlayers label select{font:inherit}
 .prow input{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%}
 .dot{width:14px;height:14px;border-radius:50%;box-shadow:0 0 10px currentColor}
 select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
@@ -89,12 +93,27 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
     <h1>NÉBULA</h1>
     <div class="gamepick"></div>
     <p class="mute" style="text-align:center;margin-top:-4px">Explorá la galaxia, colonizá planetas y administrá tu influencia: cada acción usa un disco, y cuantos más discos usás, más cuesta mantener tu imperio.</p>
-    <div class="row"><span>Jugadores</span><span id="count"></span></div>
-    <div id="plist"></div>
+    <div id="modeTabs" class="row" style="justify-content:center"><button data-mode="local" class="on">En esta compu</button><button data-mode="online">Online con amigos</button></div>
+    <div id="localBox">
+      <div class="row"><span>Jugadores</span><span id="count"></span></div>
+      <div id="plist"></div>
+    </div>
+    <div id="onlineBox" class="hidden">
+      <div id="onJoin">
+        <div class="row"><input id="onName" class="txt" placeholder="Tu nombre" maxlength="16" style="flex:1"><button id="createRoom" class="main">Crear sala</button></div>
+        <div class="row"><input id="joinCode" class="txt" maxlength="5" placeholder="CÓDIGO" style="flex:1;text-transform:uppercase;letter-spacing:.3em;font-weight:700"><button id="joinRoom">Unirse</button></div>
+        <div class="row"><button id="resumeOnline" class="hidden" title="Vuelve a abrir la sala con los mismos asientos: cada uno entra con su mismo nombre">Seguir la partida online guardada</button></div>
+      </div>
+      <div id="onRoom" class="hidden">
+        <div class="row" style="justify-content:space-between"><span class="mute">Código de sala</span><b id="roomCode" style="font-family:Orbitron,sans-serif;font-size:22px;letter-spacing:.2em;color:var(--cyan)">-----</b><button id="copyLink">Copiar link</button></div>
+        <div id="roomPlayers"></div>
+        <p id="roomWait" class="mute hidden">Esperando que quien creó la sala empiece la partida…</p>
+      </div>
+      <p id="netMsg" class="warn" style="font-size:13px"></p>
+    </div>
     <label class="row"><input type="checkbox" id="short"> Partida corta (6 rondas, mapa más chico)</label>
-    <details style="margin:6px 0"><summary class="mute" style="cursor:pointer">Expansiones</summary><div id="exps"></div></details>
+    <details style="margin:6px 0"><summary class="mute" style="cursor:pointer">Expansiones <span id="expCount"></span></summary><div id="exps"></div></details>
     <div class="row" style="justify-content:center;margin-top:14px"><button id="start" class="main">Empezar</button><button id="resume" class="hidden">Seguir la partida guardada</button></div>
-    <p class="mute" style="font-size:12px;text-align:center">Por ahora en la misma compu (con bots). El modo online llega en una próxima etapa.</p>
   </div>
 </div>
 
@@ -110,6 +129,7 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
 <div id="tip" class="panel hidden"></div>
 
 <script type="module" src="./core/pwa.js"></script>
-<script type="module" src="./games/nebula/main.js?v=1"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="module" src="./games/nebula/main.js?v=2"></script>
 </body>
 </html>
