@@ -2,6 +2,7 @@
 // En la misma compu (personas y bots) u online con salas por código (core/net.js, igual que La Isla): el anfitrión corre las reglas,
 // el azar sale de lo que revela cada persona (core/crypto/room.js) y la partida se puede guardar y volver a abrir con los mismos asientos.
 // El 3D está en world.js y ships3d.js; las reglas, en rules.js.
+import { bootAfterFrames } from '../../core/boot.js'; // primero: deja dibujar la pantalla de carga antes de armar el 3D
 import * as R from './rules.js';
 import * as D from './data.js';
 import * as W from './world.js';
@@ -179,13 +180,20 @@ function render() {
 }
 function renderTop() {
   const nova = state.nova && !state.nova.done ? ' <span title="Supernova: en alguna ronda va a explotar una estrella">☀️</span>' : '';
-  $('#round').innerHTML = state.phase === 'over' ? 'FIN' : `RONDA ${state.round}/${state.rounds}${nova}`;
+  const w = R.actors(state)[0], who = w != null ? state.players[w] : null;
+  const what = state.phase === 'over' ? 'Terminó la partida' : state.phase === 'retreat' ? 'antes del combate' : state.phase === 'bankrupt' ? 'quiebra' : state.proposal ? 'propuesta' : 'turno';
+  $('#round').style.setProperty('--pc', who?.color || 'var(--cyan)');
+  $('#round').innerHTML = state.phase === 'over' ? 'Terminó la partida' : `Ronda <b style="color:var(--ink)">${state.round}/${state.rounds}</b>${nova} · ${what} de <b>${esc(who?.name ?? '')}</b>`;
+  // cada jugador: el mismo formato que La Isla (punto de color, nombre, puntos grandes y abajo los números)
   $('#players').innerHTML = state.players.map((P, i) => {
     const flow = R.production(state, i).creditos - R.upkeep(state, i), ships = Object.values(state.map).reduce((a, c) => a + R.myShips(c, i).length, 0);
     const off = net.mode && net.lobby[i] && net.lobby[i].online === false && !net.lobby[i].bot;
     const al = R.allianceOf(state, i), mate = al && al.find(j => j !== i);
-    return `<div class="pl panel ${R.actors(state).includes(i) ? 'cur' : ''}" style="--pc:${P.color}" title="${esc(D.SPECIES[P.species].name)}: ${esc(D.SPECIES[P.species].txt)}"><div class="nm"><span style="color:${P.color}">●</span> ${esc(P.name)}${net.mode && i === net.seat ? ' <small class="mute">(vos)</small>' : ''}${isBot(i) ? ` <small class="mute">🤖 ${LEVEL_NAME[botLevel(i)]}</small>` : ''}${off ? ' <small class="warn">desconectado</small>' : ''}${P.passed ? ' <small class="mute">· pasó</small>' : ''}</div>
-      <div class="st"><span title="Puntos${net.mode && i !== net.seat ? ' (sin su reputación, que está boca abajo)' : ''}">★ <b>${shownVp(i)}</b></span><span title="Créditos">🪙 <b>${P.res.creditos}</b></span><span title="Créditos por ronda (ingreso − mantenimiento)" class="${flow < 0 ? 'warn' : ''}">${flow >= 0 ? '+' : ''}${flow}</span><span title="Naves">🚀 <b>${ships}</b></span><span title="Discos de influencia libres">◉ <b>${R.discsLeft(state, i)}</b></span>${(state.treaties || []).filter(t => t.includes(i)).map(t => t[0] === i ? t[1] : t[0]).map(j => `<span title="Embajadores con ${esc(state.players[j].name)}" style="color:${state.players[j].color}">🤝</span>`).join('')}${mate != null ? `<span title="Alianza con ${esc(state.players[mate].name)}" style="color:${state.players[mate].color}">🔗</span>` : ''}${state.traitor === i ? '<span title="Traidor: −2 puntos" class="warn">⚠</span>' : ''}</div></div>`;
+    const tags = [...(state.treaties || []).filter(t => t.includes(i)).map(t => t[0] === i ? t[1] : t[0]).map(j => `<span class="rc" title="Embajadores con ${esc(state.players[j].name)}" style="color:${state.players[j].color}">🤝</span>`), mate != null ? `<span class="rc" title="Alianza con ${esc(state.players[mate].name)}" style="color:${state.players[mate].color}">🔗</span>` : '', state.traitor === i ? '<span class="rc warn" title="Traidor: −2 puntos">⚠</span>' : ''].join('');
+    return `<div class="pl panel ${R.actors(state).includes(i) ? 'cur' : ''}" style="--pc:${P.color}" title="${esc(D.SPECIES[P.species].name)}: ${esc(D.SPECIES[P.species].txt)}">
+      <div class="pl-top"><span class="pdot"></span><span class="nm">${esc(P.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}${isBot(i) ? ` <small class="mute">🤖 ${LEVEL_NAME[botLevel(i)]}</small>` : ''}</span><span class="sc" title="Puntos${net.mode && i !== net.seat ? ' (sin su reputación, que está boca abajo)' : ''}">${shownVp(i)}</span></div>
+      <div class="sub2">${esc(D.SPECIES[P.species].name)}${off ? ' · <span class="warn">desconectado</span>' : ''}${P.passed ? ' · pasó' : ''}</div>
+      <div class="stats"><span class="rc" title="Créditos">🪙 ${P.res.creditos}</span><span class="rc ${flow < 0 ? 'warn' : ''}" title="Créditos por ronda (ingreso − mantenimiento)">${flow >= 0 ? '+' : ''}${flow}</span><span class="rc" title="Naves">🚀 ${ships}</span><span class="rc" title="Discos de influencia libres">◉ ${R.discsLeft(state, i)}</span>${tags}</div></div>`;
   }).join('');
 }
 function renderMe() {
@@ -454,18 +462,18 @@ const loadJSON = k => { try { return JSON.parse(localStorage.getItem(k) || 'null
 
 // ───────── pantalla de inicio ─────────
 function openSetup() {
-  $('#setup').classList.remove('hidden'); for (const s of ['#top', '#me', '#act', '#log']) $(s).classList.add('hidden');
+  $('#setup').classList.remove('hidden'); for (const s of ['#top', '#players', '#me', '#act', '#log']) $(s).classList.add('hidden');
   renderSetup();
 }
-const speciesSelect = (attr, v, exp, taken = []) => `<select ${attr} title="Especie">${['random', ...D.speciesFor(exp).filter(s => s === v || !taken.includes(s))].map(s => `<option value="${s}" ${v === s ? 'selected' : ''}>${s === 'random' ? '🎲 Especie al azar' : D.SPECIES[s].name}</option>`).join('')}</select>`;
+const speciesSelect = (attr, v, exp, taken = []) => `<select ${attr} title="Especie">${['random', ...D.speciesFor(exp).filter(s => s === v || !taken.includes(s))].map(s => `<option value="${s}" ${v === s ? 'selected' : ''}>${s === 'random' ? '🎲 Al azar' : D.SPECIES[s].name}</option>`).join('')}</select>`;
 function renderSetup() {
   const inRoom = net.inRoom, client = net.mode === 'client', o = client && roomOpts ? roomOpts : { short: setup.short, exp: setup.exp };
   $('#localBox').classList.toggle('hidden', setupMode !== 'local'); $('#onlineBox').classList.toggle('hidden', setupMode !== 'online');
   $('#modeTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === setupMode));
-  $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button data-n="${n}" class="${n === setup.n ? 'on' : ''}">${n}</button>`).join(' ');
-  $('#plist').innerHTML = setup.players.slice(0, setup.n).map((p, i) => `<div class="prow" style="grid-template-columns:22px 1fr auto auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><input data-name="${i}" value="${esc(p.name)}" maxlength="14">${speciesSelect(`data-sp="${i}"`, p.species, setup.exp)}${levelSelect(`data-lvl="${i}"`, p.bot)}</div>`).join('');
-  $('#short').checked = !!o.short; $('#short').disabled = client;
-  $('#exps').innerHTML = Object.entries(D.EXPANSIONS).map(([k, x]) => `<label class="row" title="${esc(x.txt)}"><input type="checkbox" data-exp="${k}" ${o.exp.includes(k) ? 'checked' : ''} ${client ? 'disabled' : ''}> ${esc(x.name)} <small class="mute">${esc(x.txt)}</small></label>`).join('');
+  $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button data-n="${n}" class="${n === setup.n ? 'on' : ''}">${n}</button>`).join('');
+  $('#plist').innerHTML = setup.players.slice(0, setup.n).map((p, i) => `<div class="prow"><span class="chip num" style="--pc:${p.color}">${i + 1}</span><input data-name="${i}" value="${esc(p.name)}" maxlength="14">${speciesSelect(`data-sp="${i}"`, p.species, setup.exp)}${levelSelect(`data-lvl="${i}"`, p.bot)}</div>`).join('');
+  $('#short').querySelectorAll('button').forEach(b => { b.classList.toggle('on', (b.dataset.short === '1') === !!o.short); b.disabled = client; });
+  $('#exps').innerHTML = Object.entries(D.EXPANSIONS).map(([k, x]) => `<label class="opt"><input type="checkbox" data-exp="${k}" ${o.exp.includes(k) ? 'checked' : ''} ${client ? 'disabled' : ''}><span>${esc(x.name)}<small>${esc(x.txt)}</small></span></label>`).join('');
   $('#expCount').textContent = o.exp.length ? `(${o.exp.length})` : '';
   const sv = loadJSON(SAVE); $('#resume').classList.toggle('hidden', setupMode !== 'local' || !sv || sv.phase === 'over');
   // online
@@ -477,12 +485,13 @@ function renderSetup() {
     const host = net.mode === 'host' && !net.started;
     // cada uno elige su especie (sin repetir); las de los bots las elige quien creó la sala
     const sp = roomSpeciesList(), exp = client && roomOpts ? roomOpts.exp : setup.exp, open = !net.started;
-    $('#roomPlayers').innerHTML = net.lobby.map((p, i) => { const mine = open && (i === net.seat || (host && p.bot)), taken = sp.filter((x, j) => j !== i && x !== 'random'); return `<div class="rp prow" style="grid-template-columns:22px 1fr auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><span class="nm">${esc(p.name)}${i === net.seat ? ' <small class="mute">(vos)</small>' : ''}${i === 0 ? ' <small class="mute">· crea la sala</small>' : ''}</span>${mine ? speciesSelect(`data-rsp="${i}"`, sp[i] || 'random', exp, taken) : `<small class="mute">${roomSpeciesName(i)}</small>`}</div>`; }).join('');
+    $('#roomPlayers').innerHTML = net.lobby.map((p, i) => { const mine = open && (i === net.seat || (host && p.bot)), taken = sp.filter((x, j) => j !== i && x !== 'random'); return `<div class="rp"><span class="chip num" style="--pc:${p.color};height:30px;width:30px">${i + 1}</span><span class="nm">${esc(p.name)}${i === net.seat ? ' <small class="mute">(vos)</small>' : ''}${i === 0 ? ' <small class="mute">· crea la sala</small>' : ''}</span>${mine ? speciesSelect(`data-rsp="${i}"`, sp[i] || 'random', exp, taken) : `<small class="mute">${roomSpeciesName(i)}</small>`}</div>`; }).join('');
     $('#roomWait').classList.toggle('hidden', net.mode !== 'client');
     decorateRoom($('#roomPlayers'), net);
   }
   $('#start').classList.toggle('hidden', setupMode === 'online' && net.mode !== 'host');
-  $('#start').textContent = setupMode === 'online' ? 'Empezar con los de la sala' : 'Empezar';
+  $('#start').textContent = setupMode === 'online' ? 'Empezar con los de la sala' : 'Empezar partida';
+  $('#optsBox').classList.toggle('hidden', setupMode === 'online' && net.mode === 'client' && !roomOpts);
 }
 /** La especie de cada asiento de la sala, en el orden de la sala ('random' si no eligió). */
 const roomSpeciesList = () => (net.mode === 'client' ? roomOpts?.species || [] : net.lobby.map(p => roomSpecies[p.name] || 'random'));
@@ -505,7 +514,7 @@ $('#exps').onchange = e => { const k = e.target.dataset.exp; if (!k) return; set
 $('#count').onclick = e => { const b = e.target.closest('[data-n]'); if (b) { setup.n = +b.dataset.n; renderSetup(); } };
 $('#plist').oninput = e => { const t = e.target; if (t.dataset.name != null) setup.players[t.dataset.name].name = t.value; if (t.dataset.lvl != null) setup.players[t.dataset.lvl].bot = t.value; if (t.dataset.sp != null) setup.players[t.dataset.sp].species = t.value; };
 $('#plist').onchange = $('#plist').oninput;
-$('#short').onchange = e => { setup.short = e.target.checked; sendOpts(); };
+$('#short').onclick = e => { const b = e.target.closest('[data-short]'); if (!b || b.disabled) return; setup.short = b.dataset.short === '1'; renderSetup(); sendOpts(); };
 $('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
 $('#roomPlayers').onchange = e => {
   if (e.target.dataset.rsp != null) { const seat = +e.target.dataset.rsp; if (net.mode === 'host') setRoomSpecies(seat, e.target.value); else net.send({ t: 'nb-sp', s: e.target.value }); return; }
@@ -523,7 +532,7 @@ $('#start').onclick = () => {
 };
 $('#resume').onclick = () => { const s = loadJSON(SAVE); if (!s) return; state = s; begin(); };
 function begin() {
-  $('#setup').classList.add('hidden'); for (const s of ['#top', '#me', '#act', '#log']) $(s).classList.remove('hidden');
+  $('#setup').classList.add('hidden'); for (const s of ['#top', '#players', '#me', '#act', '#log']) $(s).classList.remove('hidden');
   W.resetMap(); mode = null; rotIx = 0; moveFrom = null; animating = false; closeModal();
   const me = viewer(), a = (me / state.players.length) * Math.PI * 2; W.frame(a, R.maxRing(state));
   bots?.reset(); render(); save(); bots?.tick();
@@ -597,3 +606,5 @@ W.crew.setPlayers(setup.players.slice(0, setup.n));
 preload(Object.values(MODEL_URLS)).then(() => { if (state && !animating) { W.resetMap(); render(); } });
 
 if (new URLSearchParams(location.search).has('debug')) window.nebula = { R, D, W, net, sec, get state() { return state; }, set state(s) { state = s; render(); }, act, submit, render };
+
+bootAfterFrames(); // cuando ya dibujó el primer cuadro, se va la pantalla de carga

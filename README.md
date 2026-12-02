@@ -107,6 +107,8 @@ Imperios espaciales para 2 a 6 jugadores, inspirado en las mecánicas de los jue
 
 **Falta:** tutorial guiado y que las reglas secretas viajen ocultas en el online (mazo oculto para descubrimientos y reputación).
 
+**Carga rápida:** cada página pide de entrada todos sus módulos (`<link rel="modulepreload">`, lista que escribe `npm run preload`; un test avisa si quedó vieja) en lugar de descubrirlos de a uno, y muestra una pantalla de carga con el nombre del juego (`core/boot.js`) hasta que el 3D dibujó su primer cuadro. Al cambiar de juego la pantalla se funde a negro.
+
 **Carteles de confirmación:** los tres juegos usan el mismo cartel (`core/dialog.js`) en lugar del del navegador, cada uno con sus colores.
 
 ## Tests

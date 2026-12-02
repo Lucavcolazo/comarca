@@ -1,4 +1,5 @@
 // games/isla/main.js — "La Isla": la partida, el HUD, los clics y el juego online. El 3D está en world.js.
+import { bootAfterFrames } from '../../core/boot.js'; // primero: deja dibujar la pantalla de carga antes de armar el 3D
 import * as R from './rules.js?v=3';
 import * as TB from './table.js?v=3';
 import * as H from './help.js?v=3';
@@ -859,3 +860,5 @@ if (new URLSearchParams(location.search).has('debug')) window.isla = {
   tick(sec = 1, dt = 1 / 30) { let t = clock.elapsedTime; for (let k = 0; k < sec / dt; k++) { t += dt; hands.update(dt); D.update(dt, t); TB.animate(dt, t); stepIntro(dt); W.animWorld(dt, t, hoverId); } const busy = hands.busy() || D.busy(); if (!busy && state) updateOptions(); },
   get intro() { return introRunning; },
   R, W, D, TB, net, sec, get state() { return state; }, set state(s) { state = s; afterState(null, true); }, dispatch, begin };
+
+bootAfterFrames(); // cuando ya dibujó el primer cuadro, se va la pantalla de carga

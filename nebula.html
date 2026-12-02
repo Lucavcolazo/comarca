@@ -36,12 +36,6 @@ button.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 .mute{color:var(--mute)}
 .hidden{display:none!important}
 /* pantalla de inicio */
-#setup{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,rgba(10,30,60,.35),rgba(2,4,9,.88));z-index:20;overflow:auto;padding:18px}
-#setup .box{width:min(560px,100%);padding:22px 24px}
-#setup h1{font-size:34px;text-align:center;color:var(--cyan);text-shadow:0 0 18px rgba(122,240,255,.55)}
-.gamepick{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:0 0 14px;font-size:13px}
-.gamepick a{color:var(--mute);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:4px 10px}
-.gamepick span{color:var(--ink);border:1px solid var(--cyan);border-radius:999px;padding:4px 10px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
 .prow{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;margin:6px 0}
 .txt{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
@@ -51,16 +45,59 @@ button.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 .prow input{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:6px 9px;width:100%}
 .dot{width:14px;height:14px;border-radius:50%;box-shadow:0 0 10px currentColor}
 select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+/* pantalla de inicio: mismo formato y medidas que La Isla y Comarca, con los colores de Nébula */
+#setup{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(8,20,38,.55),rgba(2,5,12,.88));z-index:20;padding:16px}
+#setup .mcard{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:28px;background:linear-gradient(180deg,#0f2034,#091422);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.6);position:relative;font-size:14px;line-height:1.4;scrollbar-width:thin;scrollbar-color:rgba(122,240,255,.45) rgba(0,0,0,.18)}
+#setup h1{font:800 40px Orbitron,sans-serif;letter-spacing:.08em;margin:0;color:var(--cyan);text-align:center;text-shadow:0 0 18px rgba(122,240,255,.35)}
+#setup .sub{text-align:center;color:var(--mute);margin:4px 0 18px}
+#setup .lbl{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 0 8px;font-weight:600}
+#setup .seg{display:flex;gap:4px;width:100%;background:rgba(0,0,0,.3);border-radius:12px;padding:3px}
+#setup .seg button{flex:1;border:0;background:transparent;padding:7px 6px;font-size:13px;border-radius:10px}
+#setup .seg button.on{background:var(--cyan);color:#04121c;font-weight:700;box-shadow:none}
+#setup .prow{display:flex;gap:8px;margin-bottom:8px;align-items:stretch}
+#setup .chip{width:40px;flex:none;border-radius:10px;border:2px solid var(--pc,rgba(255,255,255,.25));display:grid;place-items:center;font-weight:800;color:var(--ink);background:rgba(0,0,0,.3)}
+#setup .prow input{flex:1;min-width:0;font:inherit;color:var(--ink);background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:10px;padding:9px 12px;outline:none}
+#setup .prow input:focus{border-color:var(--cyan)}
+#setup .prow select{border-radius:10px;padding:0 8px;background:rgba(0,0,0,.3);max-width:150px}
+#setup .opt{display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer}
+#setup .opt input{margin-top:3px;accent-color:var(--cyan);width:16px;height:16px;flex:none}
+#setup .opt small{display:block;color:var(--mute)}
+#setup .big{width:100%;margin-top:22px;padding:13px;font-weight:700;font-size:15px;background:var(--cyan);color:#04121c;border-color:transparent;border-radius:10px}
+#setup .big:hover{background:#a5f6ff}
+#setup .ghostbtn{width:100%;margin-top:8px}
+#setup .icon{width:34px;height:34px;padding:0;display:grid;place-items:center;font-weight:700;border-radius:10px}
+#setup .sndSetup{position:absolute;top:14px;left:14px}
+#setup .helpSetup{position:absolute;top:14px;left:54px}
+.gamepick{display:flex;gap:8px;margin:26px 0 16px}
+.gamepick a,.gamepick span{flex:1;text-align:center;padding:8px 4px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:700;font-size:12.5px;white-space:nowrap;letter-spacing:-.01em}
+.gamepick span{background:var(--cyan);color:#04121c;border-color:transparent}
+.gamepick a:hover{background:rgba(255,255,255,.08)}
+#setup .roomcode{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(122,240,255,.08);border:1px solid rgba(122,240,255,.35);margin-top:14px}
+#setup .roomcode small{color:var(--mute);font-size:12px}
+#setup .roomcode b{font:700 26px Orbitron,sans-serif;letter-spacing:.18em;color:var(--cyan);flex:1}
+#setup .rp{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.04);margin-bottom:6px}
+#setup .rp .nm{flex:1;min-width:0}
+#setup .netmsg{color:#ffb08f;font-size:13px;min-height:1em;margin:8px 0 0}
+#pwaBar{color:var(--mute)!important}
 /* HUD */
-#top{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:10px;align-items:flex-start;pointer-events:none;z-index:5}
-#top>*{pointer-events:auto}
-#round{padding:8px 14px;font-family:Orbitron,sans-serif;font-size:13px;white-space:nowrap}
-#players{display:flex;gap:8px;flex-wrap:wrap;flex:1}
-.pl{padding:7px 11px;min-width:150px;border-left:3px solid var(--pc)}
-.pl.cur{box-shadow:0 0 0 1px var(--pc),0 0 18px color-mix(in srgb,var(--pc) 45%,transparent)}
-.pl .nm{font-weight:700}.pl .st{display:flex;gap:10px;font-size:13px;color:var(--mute);margin-top:2px}
-.pl .st b{color:var(--ink)}
-#menuBtns{display:flex;gap:6px}
+/* barra superior y jugadores: el mismo formato que La Isla */
+#top{position:fixed;top:12px;left:12px;right:12px;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 16px;z-index:6}
+.brand{font:800 18px Orbitron,sans-serif;letter-spacing:.08em;color:var(--cyan);white-space:nowrap}
+#round{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+#round b{color:var(--pc,var(--cyan))}
+#menuBtns{display:flex;gap:6px;align-items:center}
+#menuBtns button{width:34px;height:34px;padding:0;display:grid;place-items:center;font-weight:700;border-radius:10px}
+#players{position:fixed;top:72px;left:12px;width:228px;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 380px);overflow-y:auto;overflow-x:hidden;padding-right:6px;z-index:5;scrollbar-width:thin}
+.pl{padding:8px 10px;border-radius:12px;position:relative}
+.pl.cur{border-color:var(--pc);box-shadow:0 0 0 1px var(--pc),0 8px 24px rgba(0,0,0,.35)}
+.pl-top{display:flex;align-items:center;gap:8px}
+.pl .pdot{width:12px;height:12px;border-radius:50%;background:var(--pc);box-shadow:0 0 0 2px rgba(255,255,255,.15);flex:none}
+.pl .nm{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl .sc{font:700 18px Orbitron,sans-serif;color:var(--cyan);font-variant-numeric:tabular-nums}
+.pl .stats{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.pl .rc{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.3);font-size:11.5px;font-variant-numeric:tabular-nums}
+.pl .sub2{font-size:11.5px;color:var(--mute);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.youtag{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:var(--pc);color:#04121c;border-radius:5px;padding:1px 5px}
 #me{position:fixed;left:10px;bottom:10px;width:330px;padding:12px 14px;z-index:5}
 #me h3{font-size:13px;margin:0 0 8px;color:var(--pc,var(--cyan))}
 .res{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
@@ -93,8 +130,6 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
 .sp-row{display:flex;flex-direction:column;gap:4px}.sp-row label{display:flex;align-items:center;gap:6px;font-weight:600}.sp-row input[type=range]{width:100%;accent-color:var(--cyan)}
 #sNow{color:var(--mute);font-size:12px}
 .row2{display:flex;gap:8px}.row2 button{flex:1;padding:7px 8px;font-size:13px}
-#setup .box{position:relative}
-.setupIcons{position:absolute;top:12px;left:12px;display:flex;gap:6px}.setupIcons button{padding:6px 9px}
 /* ayuda */
 #help{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgba(1,3,8,.6);backdrop-filter:blur(3px)}
 #help .hbox{position:relative;width:min(880px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;padding:18px 20px 6px}
@@ -129,13 +164,14 @@ img.hi.wide{width:360px}img.hi.full{width:100%}img.hi.sec{width:100%;max-width:2
 #me.mini h3::after{content:' ▸'}
 #me.mini .kv,#me.mini .row{display:none}
 @media (max-width:700px){
-  #top{top:6px;left:6px;right:6px;gap:6px}
-  #round{padding:6px 8px;font-size:11px}
-  #players{flex-wrap:nowrap;overflow-x:auto;gap:5px;scrollbar-width:none}
-  .pl{min-width:0;flex:0 0 auto;padding:4px 7px;font-size:12px}
-  .pl .st{gap:6px;font-size:11px}
-  #menuBtns button{padding:6px 9px}
-  #me{left:6px!important;right:6px!important;top:auto!important;bottom:auto;width:auto!important;top:64px!important;padding:8px 10px}
+  #top{top:6px;left:6px;right:6px;gap:8px;padding:6px 6px 6px 10px}
+  .brand{font-size:14px}
+  #round{font-size:12px}
+  #menuBtns{gap:4px}#menuBtns button{width:30px;height:30px}
+  #players{left:6px;right:6px;top:56px}
+  .pl{padding:5px 8px;font-size:12px}
+  .pl .stats{margin-top:3px}
+  #me{left:6px!important;right:6px!important;bottom:auto;width:auto!important;top:122px!important;padding:8px 10px}
   #me h3{margin:0 0 4px}
   #me.mini .res b{font-size:15px}
   #me.mini .res div{padding:3px 4px}
@@ -144,55 +180,140 @@ img.hi.wide{width:360px}img.hi.full{width:100%}img.hi.sec{width:100%;max-width:2
   #act button{padding:6px 9px;font-size:13px}
   #act .hint small{display:none}
   #setup{padding:8px}
-  #setup .box{padding:14px 12px}
-  #plist .prow{grid-template-columns:18px 1fr 1fr!important;row-gap:4px}
-  #plist .prow input{grid-column:2 / span 2}
-  #plist .prow select[data-sp]{grid-column:2;min-width:0}
-  #plist .prow select[data-lvl]{grid-column:3;min-width:0}
-  #roomPlayers .rp{grid-template-columns:18px 1fr!important}
-  #roomPlayers .rp select{grid-column:2}
+  #setup .mcard{padding:22px 16px}
+  #setup h1{font-size:32px}
+  #plist .prow{flex-wrap:wrap}
+  #plist .prow input{flex-basis:calc(100% - 48px)}
+  #plist .prow select{flex:1;max-width:none;margin-left:48px;padding:8px}
+  #plist .prow select + select{margin-left:0}
 }
-@media (max-width:1100px){#act{left:10px;right:10px;transform:none;max-width:none;min-width:0;bottom:auto;top:auto}#log{display:none}#me{width:auto;right:10px;bottom:auto;top:96px}#act{bottom:10px}}
+@media (max-width:1100px){
+  #act{left:10px;right:10px;transform:none;max-width:none;min-width:0;bottom:10px;top:auto}#log{display:none}
+  /* pantallas angostas: los jugadores en una tira arriba (como La Isla en el celular) */
+  #players{flex-direction:row;width:auto;right:12px;max-height:none;overflow-x:auto;overflow-y:hidden;padding:0 0 4px;scrollbar-width:none}
+  .pl{flex:0 0 auto;min-width:150px}
+  .pl .sub2{display:none}
+  #me{width:auto;right:10px;bottom:auto;top:150px}
+}
+</style>
+<!-- preload: lo escribe scripts/preload.js (npm run preload) -->
+<link rel="modulepreload" href="./core/boot.js">
+<link rel="modulepreload" href="./games/nebula/rules.js">
+<link rel="modulepreload" href="./games/nebula/data.js">
+<link rel="modulepreload" href="./games/nebula/world.js">
+<link rel="modulepreload" href="./core/picker.js?v=1">
+<link rel="modulepreload" href="./core/statsui.js?v=2">
+<link rel="modulepreload" href="./core/ai/ui.js?v=2">
+<link rel="modulepreload" href="./core/rng.js">
+<link rel="modulepreload" href="./core/ai/bot.js?v=2">
+<link rel="modulepreload" href="./core/net.js?v=2">
+<link rel="modulepreload" href="./core/crypto/room.js?v=1">
+<link rel="modulepreload" href="./core/crypto/roomui.js?v=1">
+<link rel="modulepreload" href="./games/nebula/index.js">
+<link rel="modulepreload" href="./core/env/models.js">
+<link rel="modulepreload" href="./games/nebula/ships3d.js">
+<link rel="modulepreload" href="./games/nebula/bots.js">
+<link rel="modulepreload" href="./core/dialog.js">
+<link rel="modulepreload" href="./core/audio.js?v=2">
+<link rel="modulepreload" href="./games/nebula/music.js">
+<link rel="modulepreload" href="./games/nebula/help.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/EffectComposer.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/RenderPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/UnrealBloomPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/OutputPass.js" crossorigin>
+<link rel="modulepreload" href="./core/env/space.js">
+<link rel="modulepreload" href="./games/catalog.js">
+<link rel="modulepreload" href="./core/storage.js?v=2">
+<link rel="modulepreload" href="./core/ai/driver.js?v=2">
+<link rel="modulepreload" href="./core/ai/mcts.js?v=2">
+<link rel="modulepreload" href="./core/crypto/chain.js">
+<link rel="modulepreload" href="./core/crypto/channel.js">
+<link rel="modulepreload" href="./core/crypto/shamir.js">
+<link rel="modulepreload" href="./core/crypto/audit.js">
+<link rel="modulepreload" href="./core/crypto/hiddendeck.js">
+<link rel="modulepreload" href="./core/hash.js">
+<link rel="modulepreload" href="./core/replay.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/SkeletonUtils.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/CopyShader.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/ShaderPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/MaskPass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/Pass.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/LuminosityHighPassShader.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/OutputShader.js" crossorigin>
+<link rel="modulepreload" href="./core/crypto/commit.js">
+<link rel="modulepreload" href="./core/crypto/sra.js">
+<link rel="modulepreload" href="./core/session.js">
+<link rel="modulepreload" href="./core/crypto/mental.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js" crossorigin>
+<!-- /preload -->
+<style id="bootCss">
+#boot{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,#0c1f36,#020409 70%);color:#7af0ff;transition:opacity .45s ease}
+#boot.out{opacity:0;pointer-events:none}
+#boot .bn{font:700 clamp(30px,7vw,52px) Orbitron,sans-serif;letter-spacing:.1em;text-shadow:0 0 24px #7af0ff55;animation:bootIn .5s ease-out}
+#boot .bl{width:140px;height:3px;margin:18px auto 0;border-radius:3px;background:#7af0ff22;overflow:hidden}
+#boot .bl i{display:block;width:40%;height:100%;border-radius:3px;background:#7af0ff;animation:bootBar 1.1s ease-in-out infinite}
+@keyframes bootBar{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+@keyframes bootIn{from{opacity:0;transform:translateY(6px)}}
+body.leaving::after{content:'';position:fixed;inset:0;z-index:9999;background:#000;animation:bootLeave .22s ease-out forwards}
+@keyframes bootLeave{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#boot .bl i,#boot .bn{animation:none}}
 </style>
 </head>
 <body>
+<div id="boot" aria-label="Cargando Nébula"><div><div class="bn">Nébula</div><div class="bl"><i></i></div></div></div>
 <canvas id="c"></canvas>
 
 <div id="setup">
-  <div class="box panel">
-    <div class="setupIcons"><button id="btnSoundSetup" title="Música y sonido"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button><button id="helpSetup" title="Cómo se juega">?</button></div>
-    <h1>NÉBULA</h1>
+  <div class="mcard">
+    <button id="btnSoundSetup" class="icon sndSetup" title="Música y sonido"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button>
+    <button id="helpSetup" class="icon helpSetup" title="Cómo se juega">?</button>
     <div class="gamepick"></div>
-    <p class="mute" style="text-align:center;margin-top:-4px">Explorá la galaxia, colonizá planetas y administrá tu influencia: cada acción usa un disco, y cuantos más discos usás, más cuesta mantener tu imperio.</p>
-    <div id="modeTabs" class="row" style="justify-content:center"><button data-mode="local" class="on">En esta compu</button><button data-mode="online">Online con amigos</button></div>
+    <h1>Nébula</h1>
+    <p class="sub">Explorá la galaxia, colonizá planetas y administrá tu influencia: cada acción usa un disco, y cuantos más discos usás, más cuesta mantener tu imperio.</p>
+    <div id="modeTabs" class="seg"><button data-mode="local" class="on">En esta compu</button><button data-mode="online">Online con amigos</button></div>
     <div id="localBox">
-      <div class="row"><span>Jugadores</span><span id="count"></span></div>
+      <div class="lbl">Jugadores</div>
+      <div id="count" class="seg"></div>
+      <div class="lbl">Nombres, especies y bots</div>
       <div id="plist"></div>
     </div>
     <div id="onlineBox" class="hidden">
       <div id="onJoin">
-        <div class="row"><input id="onName" class="txt" placeholder="Tu nombre" maxlength="16" style="flex:1"><button id="createRoom" class="main">Crear sala</button></div>
-        <div class="row"><input id="joinCode" class="txt" maxlength="5" placeholder="CÓDIGO" style="flex:1;text-transform:uppercase;letter-spacing:.3em;font-weight:700"><button id="joinRoom">Unirse</button></div>
-        <div class="row"><button id="resumeOnline" class="hidden" title="Vuelve a abrir la sala con los mismos asientos: cada uno entra con su mismo nombre">Seguir la partida online guardada</button></div>
+        <div class="lbl">Tu nombre</div>
+        <div class="prow"><input id="onName" maxlength="16" placeholder="Tu nombre"></div>
+        <button id="createRoom" class="big" style="margin-top:6px">Crear sala</button>
+        <div class="lbl">O unite con un código</div>
+        <div class="prow"><input id="joinCode" maxlength="5" placeholder="CÓDIGO" style="text-transform:uppercase;letter-spacing:.3em;font-weight:700"><button id="joinRoom">Unirse</button></div>
+        <button id="resumeOnline" class="ghostbtn hidden" title="Vuelve a abrir la sala con los mismos asientos: cada uno entra con su mismo nombre">Seguir la partida online guardada</button>
       </div>
       <div id="onRoom" class="hidden">
-        <div class="row" style="justify-content:space-between"><span class="mute">Código de sala</span><b id="roomCode" style="font-family:Orbitron,sans-serif;font-size:22px;letter-spacing:.2em;color:var(--cyan)">-----</b><button id="copyLink">Copiar link</button></div>
+        <div class="roomcode"><small>Código de sala</small><b id="roomCode">-----</b><button id="copyLink">Copiar link</button></div>
+        <div class="lbl">En la sala</div>
         <div id="roomPlayers"></div>
-        <p id="roomWait" class="mute hidden">Esperando que quien creó la sala empiece la partida…</p>
+        <p id="roomWait" class="sub hidden">Esperando que quien creó la sala empiece la partida…</p>
       </div>
-      <p id="netMsg" class="warn" style="font-size:13px"></p>
+      <p id="netMsg" class="netmsg"></p>
     </div>
-    <label class="row"><input type="checkbox" id="short"> Partida corta (6 rondas, mapa más chico)</label>
-    <details style="margin:6px 0"><summary class="mute" style="cursor:pointer">Expansiones <span id="expCount"></span></summary><div id="exps"></div></details>
-    <div class="row" style="justify-content:center;margin-top:14px"><button id="start" class="main">Empezar</button><button id="resume" class="hidden">Seguir la partida guardada</button></div>
+    <div id="optsBox">
+      <div class="lbl">Duración</div>
+      <div id="short" class="seg"><button data-short="0">8 rondas · normal</button><button data-short="1">6 rondas · corta</button></div>
+      <div class="lbl">Expansiones <span id="expCount"></span></div>
+      <div id="exps"></div>
+    </div>
+    <button id="start" class="big">Empezar partida</button>
+    <button id="resume" class="ghostbtn hidden">Continuar partida guardada</button>
   </div>
 </div>
 
-<div id="top" class="hidden">
-  <div id="round" class="panel"></div>
-  <div id="players"></div>
+<header id="top" class="panel hidden">
+  <div class="brand">Nébula</div>
+  <div id="round"></div>
   <div id="menuBtns"><button id="btnSound" title="Sonido y música"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button><button id="btnHelp" title="Cómo se juega">?</button><button id="btnMenu" title="Volver al inicio">☰</button></div>
-</div>
+</header>
+<aside id="players" class="hidden"></aside>
 <div id="me" class="panel hidden"></div>
 <div id="act" class="panel hidden"></div>
 <div id="log" class="panel hidden"></div>

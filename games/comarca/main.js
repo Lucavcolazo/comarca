@@ -1,3 +1,4 @@
+import { bootAfterFrames } from '../../core/boot.js'; // primero: deja dibujar la pantalla de carga antes de armar el 3D
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as R from './rules.js?v=13';
@@ -3142,3 +3143,5 @@ renderer.setAnimationLoop(() => {
   renderer.info.reset();
   composer.render(dt);
 });
+
+bootAfterFrames(); // cuando ya dibujó el primer cuadro, se va la pantalla de carga
