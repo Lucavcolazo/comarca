@@ -2,6 +2,7 @@
 // Motor puro (sin DOM): el estado es JSON y cada jugada pasa por applyAction, igual que rules.js.
 
 import { createRng, defaultRng, shuffle, draw, randomSeed } from '../../core/rng.js';
+import { sha256Hex } from '../../core/hash.js';
 
 export const RES = ['madera', 'ladrillo', 'lana', 'trigo', 'piedra'];
 export const RES_NAME = { madera: 'Madera', ladrillo: 'Ladrillo', lana: 'Lana', trigo: 'Trigo', piedra: 'Piedra' };
@@ -145,7 +146,40 @@ const setupSeat = st => { const i = st.setup.i, N = n(st); return st.turnOrder[i
 export const pairOf = (st, k = st.k) => st.turnOrder[(k + 3) % n(st)];
 
 // ---------- consultas ----------
-export const handSize = p => (p.res ? RES.reduce((s, r) => s + p.res[r], 0) : p.n ?? 0); // en una vista ajena solo se sabe cuántas
+export const handSize = p => (p.res ? RES.reduce((s, r) => s + p.res[r], 0) + (p.tok?.length || 0) : p.n ?? 0); // en una vista ajena solo se sabe cuántas
+
+// ───────── cartas tapadas (modo oculto: salas online con 2 o más personas) ─────────
+// Cuando el bandido le roba a alguien, nadie más que el ladrón y la víctima tiene que saber qué carta fue. Para eso la víctima
+// "tapa" toda su mano: cada carta pasa a ser un compromiso c = H(id, recurso, nonce) que solo ella sabe abrir (`tok`), y el ladrón
+// se lleva una al azar (el azar compartido elige cuál, después de que la víctima se comprometió). La víctima le pasa en privado
+// cómo abrirla. Una carta tapada se destapa (se muestra) cuando su dueño la usa: la jugada trae `reveal: [{id, r, n}]`.
+// El nonce sale del secreto de quien tapó la carta (`mk`): al terminar, con los secretos de todos, se audita cada carta tapada.
+export const tokCommit = (id, r, n) => sha256Hex(`isla/carta|${id}|${r}|${n}`);
+const tokOk = (t, o) => !!o && RES.includes(o.r) && typeof o.n === 'string' && tokCommit(t.id, o.r, o.n) === t.c;
+/** Destapa las cartas de `by` que trae la jugada (pasan a su mano a la vista). false si alguna no es suya o no abre. */
+function applyReveals(st, by, list) {
+  if (list == null) return true;
+  if (!st.mental || !Array.isArray(list)) return false;
+  const p = st.players[by];
+  for (const o of list) {
+    const i = (p.tok || []).findIndex(t => t.id === o?.id);
+    if (i < 0 || !tokOk(p.tok[i], o)) return false;
+    p.tok.splice(i, 1); p.res[o.r]++;
+  }
+  if (list.length) ev(st, { kind: 'reveal', pl: by, n: list.length });
+  return true;
+}
+/** Robo en modo oculto: se espera a que la víctima tape su mano. */
+function startStealWait(st, from) {
+  st.wait = { kind: 'steal', from, to: st.cur, back: st.afterRobber || 'main' };
+  st.afterRobber = null; st.phase = 'stealWait';
+  return st;
+}
+function doMonopoly(st, r) {
+  const P = st.players[st.cur]; let tot = 0;
+  st.players.forEach((p, i) => { if (i !== st.cur && p.res[r]) { tot += p.res[r]; ev(st, { kind: 'move', from: i, to: st.cur, r, k: p.res[r] }); P.res[r] += p.res[r]; p.res[r] = 0; } });
+  log(st, `y se queda con ${tot} de ${RES_NAME[r].toLowerCase()}`);
+}
 export const canPay = (p, cost) => Object.entries(cost).every(([r, k]) => p.res[r] >= k);
 export function vp(st, i, hidden = true) {
   let s = 0;
@@ -174,6 +208,12 @@ export function unmental(st0, known, rng) {
   shuffle(rng, pool);
   for (const d of all) { if (d.k == null) d.k = pool.pop() ?? 'knight'; delete d.j; delete d.shown; }
   st.devDeck = pool.slice(0, st.devDeck.length);
+  // cartas tapadas: las que se saben se destapan; las otras se sortean entre los recursos que faltan
+  const TOT = LAYOUTS[st.layout].bank, rest = [];
+  for (const r of RES) { let k = TOT - st.bank[r]; for (const p of st.players) k -= p.res[r]; for (const p of st.players) for (const t of p.tok || []) if (known?.tok?.[t.id] === r) k--; for (let i = 0; i < k; i++) rest.push(r); }
+  shuffle(rng, rest);
+  for (const p of st.players) { for (const t of p.tok || []) p.res[known?.tok?.[t.id] ?? rest.pop() ?? 'madera']++; delete p.tok; }
+  if (st.phase === 'stealWait' || st.phase === 'monoWait') { st.phase = st.wait.back; st.wait = null; }
   delete st.mental;
   return st;
 }
@@ -243,6 +283,8 @@ export const offerResponder = st => (st.offer ? (st.offer.by === st.cur ? st.off
 /** Quién puede hacer algo ahora. */
 export function allowed(st, seat, a) {
   if (st.phase === 'over') return false;
+  if (st.phase === 'stealWait') return a.type === 'handCommit' && seat === st.wait?.from;
+  if (st.phase === 'monoWait') return a.type === 'monoReveal' && !!st.wait?.left.includes(seat);
   if (st.phase === 'discard') return a.type === 'discard' && st.discard?.[seat] > 0;
   if (['accept', 'counter'].includes(a.type)) return !!st.offer && seat === offerResponder(st);
   if (a.type === 'reject') return !!st.offer && (seat === st.cur || seat === st.offer.to);
@@ -250,6 +292,8 @@ export function allowed(st, seat, a) {
 }
 export function actors(st) {
   if (st.phase === 'discard') return Object.keys(st.discard || {}).filter(k => st.discard[k] > 0).map(Number);
+  if (st.phase === 'stealWait') return [st.wait.from];
+  if (st.phase === 'monoWait') return [...st.wait.left];
   return [st.cur];
 }
 
@@ -398,6 +442,33 @@ function applyAction0(st0, a) {
   const fail = () => st0; // jugada inválida: no cambia nada
   if (!Number.isInteger(by) || by < 0 || by >= st.players.length) return fail(); // quién la hace tiene que ser un asiento de verdad
   if (st.phase === 'over') return fail();
+  // cartas tapadas que la jugada destapa (las usa: paga, ofrece, descarta…)
+  if (!applyReveals(st, by, a.reveal)) return fail();
+
+  // ----- modo oculto: la víctima del bandido tapa su mano y el ladrón se lleva una al azar -----
+  if (st.phase === 'stealWait') {
+    const w = st.wait, V = st.players[w.from], T2 = st.players[w.to];
+    const n0 = RES.reduce((x, r) => x + V.res[r], 0);
+    if (a.type !== 'handCommit' || by !== w.from || !Array.isArray(a.commits) || a.commits.length !== n0 || !a.commits.every(c => typeof c === 'string' && /^[0-9a-f]{64}$/.test(c))) return fail();
+    const mk = Number.isInteger(a.mk) && a.mk >= 0 && a.mk < st.players.length ? a.mk : by;
+    V.tok ||= []; T2.tok ||= [];
+    for (const c of a.commits) V.tok.push({ id: (st.tokSeq = (st.tokSeq || 0) + 1), c, mk });
+    for (const r of RES) V.res[r] = 0;
+    V.tok.sort((x, y) => x.id - y.id);
+    if (V.tok.length) { const t = V.tok.splice(RNG.int(V.tok.length), 1)[0]; T2.tok.push(t); }
+    log(st, `${T2.name} le roba una carta a ${V.name}`);
+    ev(st, { kind: 'steal', from: w.from, to: w.to, hidden: true });
+    st.phase = w.back; st.wait = null;
+    return st;
+  }
+  if (st.phase === 'monoWait') {
+    const w = st.wait;
+    if (a.type !== 'monoReveal' || !w.left.includes(by)) return fail();
+    if ((a.reveal || []).some(o => o.r !== w.r)) return fail(); // solo se muestran las de ese recurso
+    w.left = w.left.filter(x => x !== by);
+    if (!w.left.length) { doMonopoly(st, w.r); st.phase = w.back; st.wait = null; checkWin(st); }
+    return st;
+  }
 
   // ----- quién empieza: cada uno tira los dos dados; orden de mayor a menor -----
   if (st.phase === 'order') {
@@ -489,12 +560,14 @@ function applyAction0(st0, a) {
       ev(st, { kind: 'robber', h: a.h, pl: st.cur });
       const tg = stealTargets(st);
       if (tg.length > 1) { st.phase = 'steal'; return st; } // elige a quién robarle
+      if (tg.length === 1 && st.mental) return startStealWait(st, tg[0]);
       if (tg.length === 1) steal(st, tg[0]);
       st.phase = st.afterRobber || 'main'; st.afterRobber = null;
       return st;
     }
     case 'steal': {
       if (st.phase !== 'steal' || !stealTargets(st).includes(a.pl)) return fail();
+      if (st.mental) return startStealWait(st, a.pl);
       steal(st, a.pl);
       st.phase = st.afterRobber || 'main'; st.afterRobber = null;
       return st;
@@ -554,9 +627,10 @@ function applyAction0(st0, a) {
       else if (a.k === 'road') { st.freeRoads = Math.min(2, P.left.road); st.afterRoads = back; st.phase = st.freeRoads && roadSpots(st).length ? 'roads' : back; }
       else if (a.k === 'plenty') { const res = {}; for (const r of a.res) { give(st, st.cur, r, 1); res[r] = (res[r] || 0) + 1; } ev(st, { kind: 'gain', pl: st.cur, res }); log(st, `y toma ${a.res.map(r => RES_NAME[r].toLowerCase()).join(' y ')} de la reserva`); }
       else if (a.k === 'monopoly') {
-        let tot = 0;
-        st.players.forEach((p, i) => { if (i !== st.cur && p.res[a.r]) { tot += p.res[a.r]; ev(st, { kind: 'move', from: i, to: st.cur, r: a.r, k: p.res[a.r] }); P.res[a.r] += p.res[a.r]; p.res[a.r] = 0; } });
-        log(st, `y se queda con ${tot} de ${RES_NAME[a.r].toLowerCase()}`);
+        // modo oculto: los que tienen cartas tapadas muestran las de ese recurso antes de entregar todo
+        const left = st.mental ? st.players.map((p, i) => i).filter(i => i !== st.cur && st.players[i].tok?.length) : [];
+        if (left.length) { st.wait = { kind: 'mono', r: a.r, left, back }; st.phase = 'monoWait'; return st; }
+        doMonopoly(st, a.r);
       }
       checkWin(st);
       return st;

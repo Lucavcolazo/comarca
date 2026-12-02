@@ -12,7 +12,7 @@ export default {
   // quien tiene el turno (o descarta); con un trato pendiente, primero el que tiene que responderlo
   actors: st => (st.phase === 'over' ? [] : [...new Set([...(st.offer && st.phase === 'main' ? [R.offerResponder(st)] : []), ...R.actors(st)])]),
   // con un trato pendiente, el del turno podría seguir jugando, pero si es un bot espera la respuesta
-  waits: (st, seat) => !!(st.offer && st.phase === 'main' && seat !== R.offerResponder(st)),
+  waits: (st, seat) => !!(st.offer && st.phase === 'main' && seat !== R.offerResponder(st)) || st.phase === 'stealWait' || st.phase === 'monoWait', // (tapar y mostrar cartas lo hace la sala, no el bot)
   canAct: (st, seat, a) => R.allowed(st, seat, a),
   isOver: st => st.phase === 'over',
   view: (st, seat) => R.view(st, seat),
@@ -37,6 +37,24 @@ export default {
     reveal: a => (a?.type === 'playDev' && a.j != null ? { j: a.j, k: a.k } : a?.type === 'showVp' && a.j != null ? { j: a.j, k: 'vp' } : null),
     // de las posiciones mías con esa carta, una que se pueda jugar ahora (no comprada en este turno)
     pick: (st, seat, js) => js.find(j => { const d = st.players[seat].dev.find(x => x.j === j); return d && d.k == null && d.t < st.turn; }) ?? null,
+    // cartas de recurso tapadas (después de un robo del bandido): ver R.tokCommit
+    tokens: st => (st?.mental ? st.players.flatMap((p, owner) => (p.tok || []).map(t => ({ ...t, owner }))) : []),
+    tokCommit: R.tokCommit,
+    kinds: R.RES,
+    /** Qué cartas tiene que poner a la vista `seat` para hacer la jugada `a` (lo que paga). */
+    costOf(st, seat, a) {
+      const o = st.offer;
+      switch (a.type) {
+        case 'build': return st.phase === 'roads' ? null : R.COST[a.what]; // (los caminos gratis no se pagan)
+        case 'buyDev': return R.COST.dev;
+        case 'bank': return { [a.give]: R.ratios(st, seat)[a.give] };
+        case 'offer': return a.give;
+        case 'counter': return seat === st.cur ? a.give : a.get;
+        case 'accept': return o ? (seat === st.cur ? o.give : o.get) : null;
+        case 'discard': return a.res;
+        default: return null;
+      }
+    },
   },
   scene: () => import('./main.js'),   // La Isla tiene su propia página (isla.html)
   bots: () => import('./bots.js'),

@@ -35,6 +35,7 @@ export function determinize(view, seat, rng) {
   shuffle(rng, pool);
   for (const i of others) for (const d of st.players[i].dev) if (!d.k) d.k = pool.length ? pool.pop() : 'knight';
   st.devDeck = []; for (let k = 0; k < (st.devDeckCount ?? 0); k++) st.devDeck.push(pool.length ? pool.pop() : 'knight');
+  for (const p of st.players) delete p.tok; // las tapadas ya cuentan en las cartas de cada uno (las mías que sé, ya están a la vista)
   st.log = []; st.events = []; // para pensar no hace falta el historial (y copiar el estado sale más barato)
   delete st.devDeckCount; delete st.seat; delete st.mental; // para pensar alcanza con el mazo de siempre (con cartas posibles)
   if (st.offer?.hidden) st.offer = null;

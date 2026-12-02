@@ -22,7 +22,7 @@ function mesh(n, { bots = 0, tamper = null } = {}) {
     const conn = { peer: 'p' + i, open: true, send: m => { if (dead.has(i)) return; const mm = tamper ? tamper(m, i) : m; setTimeout(() => !dead.has(i) && c.clientOnData(clone(mm)), 1); } };
     host.conns.set('p' + i, conn); c.host = { open: true, send: m => { if (dead.has(i)) return; setTimeout(() => !dead.has(i) && host.hostOnData(conn, clone(m)), 1); } };
   }
-  nets.forEach((net, i) => rooms.push(new SecureRoom({ net, game: isla, getState: () => state, say: e => events[i].push(e), askMs: 400, setupMs: 4000 })));
+  nets.forEach((net, i) => rooms.push(new SecureRoom({ net, game: isla, getState: () => state, say: e => events[i].push(e), askMs: 400, setupMs: 4000, regroupMs: 1500 })));
   const kill = i => { dead.add(i); lobby[i].online = false; };
   return { host, nets, rooms, events, lobby, kill, setState: s => { state = s; }, getState: () => state };
 }

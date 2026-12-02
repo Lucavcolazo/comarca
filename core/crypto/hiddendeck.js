@@ -11,15 +11,22 @@
 //     comprueba que su propia llave es la verdadera.
 //   · Al terminar, cada persona muestra su secreto y cualquiera repite las dos pasadas (auditDeck).
 // El juego dice (plugin): types(logOpts) → qué carta es cada número; owners(estado) → Map posición → asiento; reveal(jugada) → {j,k}.
+//
+// Cartas tapadas (opcional: plugin.tokens): cartas de la mano que solo su dueño sabe qué son (en La Isla, después de un robo del
+// bandido). Cada una es un compromiso que publica quien la tapó; el nonce sale de su secreto, así que quien la tapó (o quien recupere
+// su secreto por Shamir) sabe abrirla. Quien la tapó se la abre en privado a quien la tenga ahora (o al anfitrión, si es un bot o
+// alguien que se fue). El dueño la destapa al usarla. Al terminar, con los secretos de todos, se audita cada carta tapada.
+//   plugin.tokens(estado) → [{ id, c, mk, owner }] · plugin.tokCommit(id, r, n) → compromiso · plugin.kinds → los valores posibles
 import { initialDeck, pass1, pass2, lockOpener, openCard, validDeck, auditDeck } from './mental.js';
-import { toHex } from '../hash.js';
+import { toHex, sha256Hex } from '../hash.js';
+import { replayer } from '../rng.js';
 
 export class HiddenDeck {
   constructor(room, plugin) {
     this.room = room; this.plugin = plugin; this.reset();
   }
   reset() {
-    Object.assign(this, { active: false, n: 0, deck: null, passes: null, types: null, known: {}, keys: {}, given: new Set(), mine: { 1: null, 2: null }, replies: new Map(), dealing: new Set(), seeds: {}, unmasked: new Map(), audited: false });
+    Object.assign(this, { active: false, n: 0, deck: null, passes: null, types: null, known: {}, keys: {}, given: new Set(), mine: { 1: null, 2: null }, replies: new Map(), dealing: new Set(), seeds: {}, unmasked: new Map(), audited: false, tok: {}, tokSent: new Set() });
   }
   get net() { return this.room.net; }
   get me() { return this.room.mySeat; }
@@ -182,15 +189,100 @@ export class HiddenDeck {
     const ask = this.order.filter(s => s !== this.me && this.net.lobby[s]?.online !== false);
     this.net.sendToSeats({ t: 'md-unmask' }, ask);
     await this.room.until(() => ask.every(s => this.unmasked.has(s)), 2500);
-    const known = { ...this.known }; for (const v of this.unmasked.values()) Object.assign(known, v);
+    const known = { ...this.known, tok: Object.fromEntries(Object.entries(this.tok).map(([id, o]) => [id, o.r])) };
+    for (const v of this.unmasked.values()) { const { tok, ...cards } = v; Object.assign(known, cards); Object.assign(known.tok, tok || {}); }
     this.room.onDeckFallback?.(known);
   }
   async on_unmask(m, seat) {
     if (this.isHost) { if (this.order.includes(seat)) { this.unmasked.set(seat, m.cards || {}); this.room.poke(); } return; }
     this.active = false;
     const st = this.room.getState(), mineJ = st ? [...this.plugin.owners(st)].filter(([, s]) => s === this.me).map(([j]) => j) : [];
-    this.room.toHost({ t: 'md-unmask', cards: Object.fromEntries(mineJ.filter(j => this.known[j]).map(j => [j, this.known[j]])) });
+    const tok = {}; if (st && this.plugin.tokens) for (const t of this.plugin.tokens(st)) if (t.owner === this.me && this.tok[t.id]) tok[t.id] = this.tok[t.id].r;
+    this.room.toHost({ t: 'md-unmask', cards: { ...Object.fromEntries(mineJ.filter(j => this.known[j]).map(j => [j, this.known[j]])), tok } });
   }
+
+  // ───────────── cartas tapadas ─────────────
+  nonce(seat, id) { const seed = this.seedOf(seat); return seed ? sha256Hex(`comarca/tapada|${seed}|${id}`) : null; }
+  /** Abre una carta tapada que hizo `t.mk`, si tengo su secreto (el mío, o el de alguien recuperado). */
+  deriveTok(t) {
+    const n = this.nonce(t.mk, t.id); if (!n) return null;
+    const r = this.plugin.kinds.find(k => this.plugin.tokCommit(t.id, k, n) === t.c);
+    return r ? { r, n } : null;
+  }
+  /** ¿Puedo abrir las cartas que tapó este asiento? (las mías; el anfitrión, también las de los recuperados) */
+  canMake(seat) { return seat === this.me ? !!this.room.chain : this.isHost && this.room.recovered.has(seat); }
+  /**
+   * Tapa la mano de `seat` (la víctima del bandido): `cards` son sus cartas a la vista. Devuelve { commits, mk } para la jugada.
+   * El orden lo elige la víctima al azar (con el azar de su compu); los ids son los que les va a dar el estado.
+   * Para un bot (o alguien que se fue) tapa el anfitrión, con su secreto o con el recuperado de esa persona.
+   */
+  cover(state, seat, cards) {
+    const mk = this.isHost && seat !== this.me && this.room.recovered.has(seat) ? seat : this.me;
+    const list = cards.slice(); for (let i = list.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [list[i], list[j]] = [list[j], list[i]]; }
+    const base = state.tokSeq || 0;
+    const commits = list.map((r, i) => { const id = base + 1 + i, n = this.nonce(mk, id); this.tok[id] = { r, n }; return this.plugin.tokCommit(id, r, n); });
+    return { commits, mk };
+  }
+  /** Después de cada estado: las cartas que tapé (o que puedo abrir) se las abro en privado a quien las tiene ahora. */
+  syncTokens(state) {
+    if (!this.active || !this.plugin.tokens || !state?.mental) return;
+    for (const t of this.plugin.tokens(state)) {
+      if (this.tok[t.id] && this.plugin.tokCommit(t.id, this.tok[t.id].r, this.tok[t.id].n) !== t.c) delete this.tok[t.id];
+      if (!this.canMake(t.mk)) continue;
+      const rcpt = this.managed(t.owner) ? (this.isHost ? this.me : this.net.hostSeat) : t.owner;
+      if (rcpt === this.me) { if (!this.tok[t.id]) { const o = this.deriveTok(t); if (o) { this.tok[t.id] = o; this.room.onDeckChange?.(); } } continue; }
+      const mark = t.id + '>' + rcpt; if (this.tokSent.has(mark)) continue;
+      const o = this.tok[t.id] || this.deriveTok(t); if (!o) continue;
+      this.tokSent.add(mark);
+      (async () => { const box = await (await this.room.channel(rcpt)).seal({ id: t.id, ...o }); const m = { t: 'md-tok', id: t.id, rcpt, from: this.me, box }; if (this.isHost) this.net.sendToSeats(m, [rcpt]); else this.room.toHost(m); })()
+        .catch(() => this.tokSent.delete(mark));
+    }
+  }
+  async on_tok(m, seat) {
+    if (this.isHost && seat !== this.me) { if (m.from !== seat) return; if (m.rcpt !== this.me) return this.net.sendToSeats(m, [m.rcpt]); }
+    else if (m.rcpt !== this.me) return;
+    const o = await (await this.room.channel(m.from)).open(m.box);
+    const st = this.room.getState(), t = st && this.plugin.tokens(st).find(x => x.id === m.id);
+    if (!t) return;
+    if (o.id !== m.id || this.plugin.tokCommit(t.id, o.r, o.n) !== t.c) return this.say({ k: 'bad', why: 'me pasaron una carta robada que no coincide con la que estaba tapada' });
+    this.tok[t.id] = { r: o.r, n: o.n }; this.room.onDeckChange?.();
+  }
+  /** Las cartas tapadas de `seat` que hay que destapar para pagar `cost` ({recurso: cantidad}), o null si no las sé. */
+  revealFor(state, seat, cost) {
+    const p = state.players[seat], mine = (this.plugin.tokens?.(state) || []).filter(t => t.owner === seat), out = [];
+    for (const [r, k] of Object.entries(cost || {})) {
+      let need = k - (p.res[r] || 0);
+      for (const t of mine) { if (need <= 0) break; if (this.tok[t.id]?.r === r && !out.some(o => o.id === t.id)) { out.push({ id: t.id, ...this.tok[t.id] }); need--; } }
+      if (need > 0) return null;
+    }
+    return out;
+  }
+  /** Cuántas cartas de cada recurso tiene `seat` de verdad (a la vista + tapadas que sé abrir) y cuántas tapadas no sé. */
+  handOf(state, seat) {
+    const res = { ...state.players[seat].res }; let unknown = 0;
+    for (const t of this.plugin.tokens?.(state) || []) if (t.owner === seat) { if (this.tok[t.id]) res[this.tok[t.id].r]++; else unknown++; }
+    return { res, unknown };
+  }
+  /** Al terminar: con los secretos de todos, cada mano tapada era la que había y cada monopolio mostró todo. Devuelve el problema o null. */
+  auditTokens() {
+    const log = this.room.log; if (!this.plugin.tokens || !log?.opts?.opts?.mental) return null;
+    const seeds = this.seeds, game = this.room.game;
+    const open = t => { const seed = seeds[t.mk]; if (!seed) return null; const n = sha256Hex(`comarca/tapada|${seed}|${t.id}`); return this.plugin.kinds.find(k => this.plugin.tokCommit(t.id, k, n) === t.c) ?? null; };
+    try {
+      let st = game.newGame(log.opts.opts, log.opts.players, replayer(log.setup));
+      for (const mv of log.moves) {
+        const before = st; st = game.applyAction(st, mv.a, replayer(mv.r));
+        if (mv.a.type === 'handCommit') {
+          const v = before.players[mv.a.by], want = this.plugin.kinds.flatMap(k => Array(v.res[k] || 0).fill(k)).sort().join();
+          const old = new Set(this.plugin.tokens(before).map(t => t.id)), got = this.plugin.tokens(st).filter(t => !old.has(t.id)).map(open);
+          if (got.some(x => x == null) || got.sort().join() !== want) return `${this.room.nameOf(mv.a.by)} tapó una mano que no era la suya`;
+        }
+        if (mv.a.type === 'monoReveal' && this.plugin.tokens(st).some(t => t.owner === mv.a.by && open(t) === before.wait.r)) return `${this.room.nameOf(mv.a.by)} escondió cartas en un monopolio`;
+      }
+    } catch (e) { return 'no se pudo repetir la partida para auditar las cartas tapadas: ' + (e.message || e); }
+    return null;
+  }
+
 
   // ───────────── al terminar: todos muestran su secreto y se repiten las mezclas ─────────────
   shareSeed() {
@@ -214,6 +306,7 @@ export class HiddenDeck {
     let why = r.ok ? null : r.why + (r.culprit != null ? ` (${this.room.nameOf(r.culprit)})` : '');
     // cada carta que se mostró en la partida es la que de verdad había en esa posición
     if (r.ok) for (const mv of this.room.log?.moves || []) { const x = this.plugin.reveal(mv.a); if (x && this.types?.[r.cards[x.j]] !== x.k) { why = 'se jugó una carta que no era la de esa posición'; break; } }
+    if (!why) why = this.auditTokens();
     this.say({ k: 'deckaudit', ok: !why, why });
   }
 }

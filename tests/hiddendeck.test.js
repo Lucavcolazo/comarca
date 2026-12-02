@@ -24,15 +24,21 @@ function mesh(n, { bots = 0, tamper = null } = {}) {
     const conn = { peer: 'p' + i, open: true, send: m => { if (dead.has(i)) return; const mm = tamper ? tamper(m, i) : m; setTimeout(() => !dead.has(i) && c.clientOnData(clone(mm)), 1); } };
     host.conns.set('p' + i, conn); c.host = { open: true, send: m => { if (dead.has(i)) return; setTimeout(() => !dead.has(i) && host.hostOnData(conn, clone(m)), 1); } };
   }
-  nets.forEach((net, i) => rooms.push(new SecureRoom({ net, game: isla, getState: () => state, say: e => events[i].push(e), askMs: 500, setupMs: 6000, deck: isla.hiddenDeck })));
+  nets.forEach((net, i) => rooms.push(new SecureRoom({ net, game: isla, getState: () => state, say: e => events[i].push(e), askMs: 500, setupMs: 6000, regroupMs: 1500, deck: isla.hiddenDeck })));
   const kill = i => { dead.add(i); lobby[i].online = false; };
   return { host, nets, rooms, events, lobby, kill, dead, setState: s => { state = s; }, getState: () => state };
 }
-/** El estado como lo ve el asiento `seat` con lo que sabe su compu (sus cartas de desarrollo abiertas). */
-const seen = (st, seat, room) => (!st.mental ? st : { ...st, players: st.players.map((p, i) => (i !== seat ? p : { ...p, dev: p.dev.map(d => (d.k == null && room.hd.known[d.j] != null ? { ...d, k: room.hd.known[d.j] } : d)) })) });
+/** El estado como lo ve el asiento `seat` con lo que sabe su compu (sus cartas de desarrollo abiertas y sus cartas tapadas a la vista). */
+const seen = (st, seat, room) => (!st.mental ? st : { ...st, players: st.players.map((p, i) => (i !== seat ? p : { ...p, res: room.hd.handOf(st, seat).res, tok: (p.tok || []).filter(t => !room.hd.tok[t.id]), dev: p.dev.map(d => (d.k == null && room.hd.known[d.j] != null ? { ...d, k: room.hd.known[d.j] } : d)) })) });
+/** Lo que hace la pantalla sola en el modo oculto: tapar la mano si me roban y mostrar lo que pide un monopolio. */
+function autoMove(st, seat, room, lie = null) {
+  if (st.phase === 'stealWait') { const p = st.players[seat], cards = R.RES.flatMap(r => Array(p.res[r]).fill(r)); if (lie?.seat === seat && !lie.done && cards.length) { cards[0] = cards[0] === 'piedra' ? 'madera' : 'piedra'; lie.done = true; } return { type: 'handCommit', ...room.hd.cover(st, seat, cards) }; }
+  if (st.phase === 'monoWait') { const mine = isla.hiddenDeck.tokens(st).filter(t => t.owner === seat); if (mine.some(t => !room.hd.tok[t.id])) return null; return { type: 'monoReveal', reveal: mine.filter(t => room.hd.tok[t.id].r === st.wait.r).map(t => ({ id: t.id, ...room.hd.tok[t.id] })) }; }
+  return null;
+}
 
 /** Juega con jugadas al azar, prefiriendo comprar y jugar cartas de desarrollo (para que el mazo se use mucho). */
-async function play(m, n, { onTurn = () => { }, seed = 3, maxSteps = 3000, nTotal = n } = {}) {
+async function play(m, n, { onTurn = () => { }, seed = 3, maxSteps = 3000, nTotal = n, lie = null } = {}) {
   const host = m.rooms[0], opts = isla.testOpts, ps = players(nTotal), r = createRng(seed);
   let state = await host.hostStart({ opts, players: ps }, (rng, extra = {}) => isla.newGame({ ...opts, ...extra }, ps, rng)); m.setState(state);
   const stats = { buys: 0, plays: 0, rejected: 0 };
@@ -40,9 +46,19 @@ async function play(m, n, { onTurn = () => { }, seed = 3, maxSteps = 3000, nTota
     await onTurn(i, stats); state = m.getState(); // (onTurn puede cambiar el estado: por ejemplo, dejar el mazo oculto)
     if (process.env.DEBUG_HD && i % 50 === 0) console.log(i, state.phase, stats, [...isla.hiddenDeck.owners(state)].map(([j, s]) => j + '@' + s + (m.rooms[s]?.hd.known[j] ?? '?')).join(' '));
     const seat = isla.actors(state)[0], mine = seat < n && !m.dead.has(seat) ? m.rooms[seat] : host; // los bots (y los que se fueron) los maneja el anfitrión
-    const L = isla.legalActions(seen(state, seat, mine), seat).filter(a => !NOT_TRADE.includes(a.type));
-    let a = L.find(x => x.type === 'playDev' && x.k !== 'vp' && r.int(2)) || L.find(x => x.type === 'buyDev') || pick(r, L);
-    if (a.type === 'playDev' && state.mental) { const x = mine.hd.attach(seat, a, state); if (!x) { a = L.find(y => y.type === 'end') || pick(r, L.filter(y => y.type !== 'playDev')); } else a = x; }
+    for (const rm of m.rooms) if (!m.dead.has(m.rooms.indexOf(rm))) rm.hd.syncTokens(state);
+    let a;
+    if (state.mental && (state.phase === 'stealWait' || state.phase === 'monoWait')) {
+      a = autoMove(state, seat, mine, lie); if (!a) { await settle(30); continue; }
+      if (a.type === 'handCommit') stats.covers = (stats.covers || 0) + 1; else stats.monos = (stats.monos || 0) + 1;
+    } else {
+      const S = seen(state, seat, mine), L = isla.legalActions(S, seat).filter(x => !NOT_TRADE.includes(x.type));
+      a = L.find(x => x.type === 'playDev' && x.k !== 'vp' && r.int(2)) || L.find(x => x.type === 'buyDev') || L.find(x => x.type === 'robber' && r.int(3)) || pick(r, L);
+      if (a.type === 'playDev' && state.mental) { const x = mine.hd.attach(seat, a, state); if (!x) { a = L.find(y => y.type === 'end') || pick(r, L.filter(y => y.type !== 'playDev')); } else a = x; }
+      // si paga con cartas tapadas, las destapa
+      const cost = state.mental && isla.hiddenDeck.costOf(state, seat, a);
+      if (cost) { const rv = mine.hd.revealFor(state, seat, cost); if (rv == null) { await settle(30); continue; } if (rv.length) { a = { ...a, reveal: rv }; stats.reveals = (stats.reveals || 0) + rv.length; } }
+    }
     a = { ...a, by: seat };
     const prev = state;
     state = await host.apply(prev, a, rng => isla.applyAction(prev, a, rng)); m.setState(state);
@@ -59,7 +75,7 @@ test('mazo oculto: 3 personas y un bot; cada carta la ve solo su dueño (el anfi
   let m, state, stats;
   for (let seed = 11; seed < 40; seed++) { // el azar sale de las cadenas (distinto cada vez): se juega hasta que se usen bastante cartas
     m = mesh(3, { bots: 1 }); ({ state, stats } = await play(m, 3, { nTotal: 4, seed }));
-    if (stats.buys >= 5 && stats.plays >= 1) break;
+    if (stats.buys >= 5 && stats.plays >= 1 && stats.covers >= 2 && isla.hiddenDeck.tokens(state).some(t => t.owner > 0 && t.owner < 3 && t.mk !== 0)) break;
   }
   assert.ok(isla.isOver(state), 'la partida terminó');
   assert.ok(state.mental, 'la partida usó el mazo oculto');
@@ -78,6 +94,14 @@ test('mazo oculto: 3 personas y un bot; cada carta la ve solo su dueño (el anfi
     }
   }
   assert.equal(state.players.flatMap(p => p.dev).filter(d => !d.shown && d.k != null).length, 0, 'el estado público no tiene ninguna carta en mano');
+  // robos con cartas tapadas: el anfitrión no sabe qué cartas tapadas tienen las otras personas (salvo las que tapó él o tiene un bot)
+  if (process.env.DEBUG_HD) console.log(stats, isla.hiddenDeck.tokens(state).map(t => t.id + '@' + t.owner + '/mk' + t.mk + (m.rooms[0].hd.tok[t.id] ? '=host-sabe' : '')).join(' '));
+  assert.ok(stats.covers >= 1, `hubo ${stats.covers} robos con la mano tapada`);
+  for (const t of isla.hiddenDeck.tokens(state)) {
+    if (t.owner === 0 || t.owner === 3 || t.mk === 0) continue;
+    assert.equal(m.rooms[0].hd.tok[t.id], undefined, `el anfitrión no sabe la carta tapada ${t.id} de ${t.owner}`);
+    assert.ok(m.rooms[t.owner].hd.tok[t.id], `su dueño (${t.owner}) sabe la carta tapada ${t.id}`);
+  }
   m.rooms[0].finish(); await settle(2500);
   for (const i of [0, 1, 2]) {
     const a = m.events[i].filter(e => e.k === 'deckaudit').at(-1);
@@ -134,4 +158,17 @@ test('mazo oculto con 2 personas: si una se va no hay respaldo y la partida sigu
   assert.ok(!state.mental, 'sigue con el mazo de siempre');
   assert.ok(state.players.flatMap(p => p.dev).every(d => d.k != null), 'todas las cartas tienen nombre');
   assert.ok(isla.isOver(state));
+});
+
+test('cartas tapadas: si alguien tapa una mano que no es la suya (para que le roben otra cosa), la auditoría lo descubre', { timeout: 200000 }, async () => {
+  let m, lie;
+  for (let seed = 50; seed < 90; seed++) {
+    m = mesh(3); lie = { seat: 2 };
+    await play(m, 3, { seed, lie });
+    if (lie.done) break;
+  }
+  assert.ok(lie.done, 'el asiento 2 tapó una mano falsa');
+  m.rooms[0].finish(); await settle(2500);
+  const a = m.events[0].filter(e => e.k === 'deckaudit').at(-1);
+  assert.equal(a?.ok, false); assert.match(a.why, /tapó una mano que no era la suya/);
 });

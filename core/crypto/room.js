@@ -33,15 +33,15 @@ export class SecureRoom {
    * @param getState () → el estado actual de esta compu (para comparar el resultado final con el del registro)
    * @param say      (evento) → avisos para la pantalla: { k:'ready'|'degraded'|'recovered'|'bad'|'audit', ... }
    */
-  constructor({ net, game, getState = () => null, say = () => { }, len = 2048, askMs = 6000, setupMs = 8000, deck = null }) {
-    Object.assign(this, { net, game, getState, say, len, askMs, setupMs });
+  constructor({ net, game, getState = () => null, say = () => { }, len = 2048, askMs = 6000, setupMs = 8000, deck = null, regroupMs = 20000 }) {
+    Object.assign(this, { net, game, getState, say, len, askMs, setupMs, regroupMs }); // regroupMs: cuánto más se espera a que vuelvan los que tienen partes
     this.q = Promise.resolve();
     this.hd = deck ? new HiddenDeck(this, deck) : null;
     this.reset();
     const queue = fn => (m, seat) => { this.q = this.q.then(() => fn(m, seat)).catch(e => this.say({ k: 'bad', why: String(e.message || e) })); };
     for (const t of ['init', 'hello', 'keys', 'deal', 'ready', 'go', 'ask', 'rev', 'move', 'needshare', 'share', 'recovered', 'end', 'degraded'])
       net.on('sr-' + t, queue((m, seat) => this['on_' + t](m, seat)));
-    if (this.hd) for (const t of ['p', 'pr', 'deck', 'need', 'key', 'priv', 'unmask', 'seed']) net.on('md-' + t, queue((m, seat) => this.hd['on_' + t](m, seat)));
+    if (this.hd) for (const t of ['p', 'pr', 'deck', 'need', 'key', 'priv', 'unmask', 'seed', 'tok']) net.on('md-' + t, queue((m, seat) => this.hd['on_' + t](m, seat)));
   }
   /** ¿La partida usa el mazo oculto? */
   get mental() { return !!this.hd?.active; }
@@ -246,8 +246,13 @@ export class SecureRoom {
       if (!this.recovery) { this.degrade(`${this.nameOf(seat)} ${why} y no hay respaldo para seguir con el azar compartido`); throw new Error('sin respaldo'); }
       const holders = this.order.filter(s => s !== seat), mine = this.held.get(seat), shares = [];
       const ask = holders.filter(s => s !== this.mySeat);
-      this.net.sendToSeats({ t: 'sr-needshare', for: seat }, ask);
-      await this.until(() => ask.every(s => this.shareBox.has(seat + ':' + s)), this.askMs);
+      // se pide a cada uno y se vuelve a pedir mientras falte: justo después de una migración los demás todavía se están
+      // reconectando al anfitrión nuevo y el primer pedido se puede perder
+      const has = () => ask.every(s => this.shareBox.has(seat + ':' + s)), t0 = Date.now(), limit = this.askMs + this.regroupMs;
+      while (!has() && Date.now() - t0 < limit) {
+        this.net.sendToSeats({ t: 'sr-needshare', for: seat }, ask.filter(s => !this.shareBox.has(seat + ':' + s)));
+        await this.until(has, Math.min(1500, this.askMs));
+      }
       for (const h of holders) {
         const sh = h === this.mySeat ? mine?.share : this.shareBox.get(seat + ':' + h), c = this.commits[seat]?.[h];
         if (sh && c && commitShare(seat, h, sh) === c) shares.push(sh);

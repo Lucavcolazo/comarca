@@ -39,7 +39,32 @@ const mental = () => !!state?.mental && sec.mental;
 function seen(seat = viewer()) {
   if (!state?.mental || seat < 0) return state;
   const known = sec.hd.known;
-  return { ...state, players: state.players.map((p, i) => (i !== seat ? p : { ...p, dev: p.dev.map(d => (d.k == null && known[d.j] != null ? { ...d, k: known[d.j] } : d)) })) };
+  return { ...state, players: state.players.map((p, i) => (i !== seat ? p : { ...p, res: sec.hd.handOf(state, seat).res, tok: (p.tok || []).filter(t => !sec.hd.tok[t.id]), dev: p.dev.map(d => (d.k == null && known[d.j] != null ? { ...d, k: known[d.j] } : d)) })) };
+}
+/** Mi mano como la veo yo (en el modo oculto, con mis cartas tapadas a la vista). */
+const handP = seat => (seat >= 0 ? seen(seat).players[seat] : null);
+/** Si la jugada paga con cartas tapadas, las destapa (las suma a la jugada). null si todavía no sé abrir alguna. */
+function withReveals(a, seat) {
+  const cost = mental() && islaGame.hiddenDeck.costOf(state, seat, a); if (!cost) return a;
+  const rv = sec.hd.revealFor(state, seat, cost); if (rv == null) return null;
+  return rv.length ? { ...a, reveal: rv } : a;
+}
+// tapar la mano si me roba el bandido y mostrar lo que pide un monopolio: lo hace la compu sola
+let hiddenSent = '';
+function autoHidden() {
+  if (!mental() || !['stealWait', 'monoWait'].includes(state.phase)) return;
+  for (const s of R.actors(state)) {
+    if (!iPlay(s)) continue;
+    const key = state.phase + ':' + (state.tokSeq || 0) + ':' + s + ':' + state.turn; if (hiddenSent === key) continue;
+    let a;
+    if (state.phase === 'stealWait') { const p = state.players[s]; a = { type: 'handCommit', ...sec.hd.cover(state, s, R.RES.flatMap(r => Array(p.res[r]).fill(r))) }; }
+    else {
+      const mine = islaGame.hiddenDeck.tokens(state).filter(t => t.owner === s); if (mine.some(t => !sec.hd.tok[t.id])) continue; // todavía no me llegó cómo abrir alguna
+      a = { type: 'monoReveal', reveal: mine.filter(t => sec.hd.tok[t.id].r === state.wait.r).map(t => ({ id: t.id, ...sec.hd.tok[t.id] })) };
+    }
+    hiddenSent = key;
+    if (net.mode === 'client') net.sendAction(a); else applyHere({ ...a, by: s });
+  }
 }
 /** ¿Esta compu juega por ese asiento? (el mío; el anfitrión, también los bots y los que se fueron) */
 const iPlay = seat => (net.mode === 'client' ? seat === net.seat : net.mode === 'host' ? seat === net.seat || sec.hd.managed(seat) : true);
@@ -52,7 +77,7 @@ function autoShowVp() {
   const j = hidden[0].j, key = state.turn + ':' + j; if (vpShown === key) return; vpShown = key;
   if (net.mode === 'client') dispatch({ type: 'showVp', j }); else applyHere({ type: 'showVp', j, by: s });
 }
-sec.onDeckChange = () => { if (state) { renderHUD(); autoShowVp(); } };
+sec.onDeckChange = () => { if (state) { renderHUD(); autoShowVp(); autoHidden(); } };
 const secSay = createSecureUI({ toast: (t, c) => toast(t, c), mount: () => document.querySelector('#hud .top .right') });
 
 // ¿De quién es la mano que se ve? Online: la tuya. En la misma compu: la de quien tiene que jugar.
@@ -108,6 +133,7 @@ function dispatch(a) {
     const x = sec.hd.attach(net.seat, a, state); if (!x && !sec.hd.managed(net.seat)) { toast('Esa carta todavía no te llegó: esperá un momento', '#c9a227'); return; }
     a = x || a; // si la maneja el anfitrión (volviste sin tu secreto), él pone las llaves
   }
+  if (mental() && net.mode === 'client') { const x = withReveals(a, net.seat); if (!x) { toast('Todavía no te llegó cómo abrir una carta robada: esperá un momento', '#c9a227'); return; } a = x; }
   if (net.mode === 'client') return net.sendAction(a);
   const by = net.mode === 'host' ? net.seat : a.by ?? viewer();
   if (!net.mode && localBots?.[by]) return; // en la compu, el turno de un bot no se juega a mano
@@ -116,6 +142,7 @@ function dispatch(a) {
 }
 function applyHere(a) {
   if (mental() && (a.type === 'playDev' || a.type === 'showVp') && !a.keys && iPlay(a.by)) { a = sec.hd.attach(a.by, a, state); if (!a) { sfx.bad(); return false; } }
+  if (mental() && !a.reveal && net.mode === 'host' && iPlay(a.by)) { a = withReveals(a, a.by); if (!a) { sfx.bad(); return false; } }
   if (net.mode === 'host' && sec.on) return secureApply(a); // sala con azar compartido: los dados salen de lo que revela cada persona
   const prev = state;
   commit(prev, R.applyAction(state, a), a);
@@ -124,10 +151,10 @@ function commit(prev, next, a) {
   if (next === prev) { sfx.bad(); return false; }
   state = next;
   if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
-  afterState(prev);
+  try { afterState(prev); } catch (e) { console.warn('pantalla', e); } // (un error al dibujar no puede cortar el reparto del estado)
   if (net.mode !== 'client') bots.observe(a); // los bots ultra siguen por la rama de esta jugada
-  setTimeout(autoShowVp, 0);
-  if (net.mode === 'host') { net.pushState(state); sec.hd?.sync(state); if (state.phase === 'over') sec.finish(); }
+  setTimeout(() => { autoShowVp(); autoHidden(); }, 0);
+  if (net.mode === 'host') { net.pushState(state); sec.hd?.sync(state); sec.hd?.syncTokens(state); if (state.phase === 'over') sec.finish(); }
   return true;
 }
 // Con azar compartido las jugadas pasan de a una (puede haber que pedir las revelaciones por la red). Devuelve si la jugada se aplicó.
@@ -152,7 +179,7 @@ function afterState(prev, fresh = false) {
   if (!prev || prev.turn !== state.turn || prev.phase !== state.phase) mode = null;
   // después de construir, el modo sigue solo si alcanza para otra pieza igual
   if (mode && (state.events || []).some(e => e.kind === 'build')) {
-    const p = state.players[state.cur], spots = mode === 'road' ? R.roadSpots(state) : mode === 'settlement' ? R.settlementSpots(state) : R.citySpots(state);
+    const p = handP(state.cur), spots = mode === 'road' ? R.roadSpots(state) : mode === 'settlement' ? R.settlementSpots(state) : R.citySpots(state);
     if (!R.canPay(p, R.COST[mode]) || !spots.length) mode = null;
   }
   W.buildIsland(state);
@@ -172,6 +199,10 @@ function afterState(prev, fresh = false) {
     else if (ev.kind === 'gain') { for (const [r, k] of Object.entries(ev.res)) TB.fly(state, 'bank:' + r, 'seat:' + ev.pl, TB.resFace(r), k, 0.35); }
     else if (ev.kind === 'move') TB.fly(state, 'seat:' + ev.from, 'seat:' + ev.to, TB.resFace(ev.r), ev.k);
     else if (ev.kind === 'dev') TB.fly(state, 'deck', 'seat:' + ev.pl, TB.devBack, 1, 0.3, true);
+    else if (ev.kind === 'steal' && ev.hidden) { // modo oculto: ni el estado dice qué carta fue (al ladrón se la abre la víctima en privado)
+      TB.fly(state, 'seat:' + ev.from, 'seat:' + ev.to, TB.resFace('madera'), 1, 0, true);
+      toast(me === ev.to ? `Le robaste una carta a ${nm(ev.from)} (en un momento ves cuál)` : me === ev.from ? `${nm(ev.to)} te robó una carta` : `${nm(ev.to)} le robó una carta a ${nm(ev.from)}`, col(ev.to)); seats.react(ev.from, 'sad');
+    }
     else if (ev.kind === 'steal') {
       TB.fly(state, 'seat:' + ev.from, 'seat:' + ev.to, TB.resFace(ev.r), 1, 0, !sees(ev.from, ev.to));
       toast(me === ev.to ? `Le robaste ${EM[ev.r]} a ${nm(ev.from)}` : me === ev.from ? `${nm(ev.to)} te robó ${EM[ev.r]}` : `${nm(ev.to)} le robó una carta a ${nm(ev.from)}`, col(ev.to)); seats.react(ev.from, 'sad');
@@ -279,7 +310,7 @@ W.canvas.addEventListener('contextmenu', e => e.preventDefault());
 const PHASE_TXT = {
   setup: s => `funda ${s.setup.need === 'settlement' ? (s.setup.i >= s.players.length ? 'su segundo pueblo' : 'un pueblo') : 'su camino'}`,
   order: () => 'tira los dados para ver el orden de juego', roll: () => 'tira los dados', paired: () => 'juega su turno en pareja (sin tirar)', discard: () => 'hay que descartar la mitad', robber: () => 'mueve al bandido', steal: () => 'elige a quién robarle',
-  main: () => 'construye y comercia', roads: s => `pone ${s.freeRoads} camino${s.freeRoads > 1 ? 's' : ''} gratis`, over: () => 'fin de la partida',
+  main: () => 'construye y comercia', stealWait: s => `le roba una carta a ${esc(s.players[s.wait.from].name)}`, monoWait: () => 'juega Monopolio: se muestran las cartas tapadas', roads: s => `pone ${s.freeRoads} camino${s.freeRoads > 1 ? 's' : ''} gratis`, over: () => 'fin de la partida',
 };
 function renderHUD(withHand = true) {
   if (!state) return;
@@ -326,7 +357,8 @@ function renderHand() {
     return `<button class="dev ${play ? 'play' : ''} ${d.t >= state.turn && d.k !== 'vp' ? 'new' : ''}" data-dev="${d.k}" ${play ? '' : 'disabled'} title="${esc(R.DEV_NAME[d.k] + ': ' + R.DEV_TEXT[d.k] + (d.t >= state.turn && d.k !== 'vp' ? ' (la compraste este turno: se juega desde el próximo)' : ''))}"><span class="em">${DEV_EM[d.k]}</span>${R.DEV_NAME[d.k]}</button>`;
   }).join('');
   el.style.setProperty('--pc', p.color);
-  el.innerHTML = `<span class="who" style="color:${p.color}">${esc(p.name)}</span>${cards}${devs ? `<div class="devs">${devs}</div>` : ''}`;
+  const unk = mental() ? sec.hd.handOf(state, me).unknown : 0;
+  el.innerHTML = `<span class="who" style="color:${p.color}">${esc(p.name)}</span>${cards}${unk ? `<div class="card zero" title="Cartas robadas que todavía no te llegaron (la víctima te las abre en privado)"><span class="em">🂠</span>Llegando<span class="n">${unk}</span></div>` : ''}${devs ? `<div class="devs">${devs}</div>` : ''}`;
   lastHand = { me, res: { ...p.res } };
 }
 $('#hand').onclick = e => {
@@ -361,7 +393,7 @@ function renderAct() {
   }
   if (state.phase === 'roads') { el.innerHTML = `${help('cartas')}<div class="hint">🛤️ Poné ${state.freeRoads} camino${state.freeRoads > 1 ? 's' : ''} gratis</div>`; return; }
   // turno: construir, comerciar, terminar (en el turno en pareja, sin comerciar con jugadores)
-  const p = state.players[me], paired = state.phase === 'paired';
+  const p = handP(me), paired = state.phase === 'paired';
   const spots = k => (k === 'road' ? R.roadSpots(state) : k === 'settlement' ? R.settlementSpots(state) : R.citySpots(state));
   const pieceLeft = { road: p.left.road, settlement: p.left.settlement, city: p.left.city };
   const can = {
@@ -406,7 +438,7 @@ function renderOffer() {
   // solo lo ven los dos involucrados (en la misma compu se ve siempre)
   if (!o || state.phase !== 'main' || (net.mode && net.seat !== state.cur && net.seat !== o.to)) { el.hidden = true; return; }
   el.hidden = false;
-  const A = state.players[state.cur], B = state.players[o.to], resp = R.offerResponder(state), RP = state.players[resp];
+  const A = handP(state.cur), B = handP(o.to), resp = R.offerResponder(state), RP = state.players[resp];
   const proposer = state.players[o.by];
   let btns;
   const mine = net.mode ? net.seat === resp : !localBots?.[resp]; // si responde un bot, se espera su respuesta
@@ -451,7 +483,7 @@ function renderTrade() {
   $('#tradeTabs').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.tt === tradeMode); b.disabled = state.phase === 'paired' && b.dataset.tt === 'players'; });
   const body = $('#tradeBody');
   if (tradeMode === 'bank') {
-    const p = state.players[state.cur], rt = R.ratios(state, state.cur);
+    const p = handP(state.cur), rt = R.ratios(state, state.cur);
     body.innerHTML = `
       <div class="lbl">Das (tocá uno)</div>
       <div class="tradeGrid">${R.RES.map(r => `<div class="tcell ${bankGive === r ? 'sel' : ''}"><button class="cardbtn" data-give="${r}" ${p.res[r] >= rt[r] ? '' : 'disabled'}>${cardHTML(r, p.res[r])}</button><span class="ratio ${rt[r] < 4 ? 'port' : ''}">${rt[r]} : 1${rt[r] < 4 ? ' ⚓' : ''}</span></div>`).join('')}</div>
@@ -464,7 +496,7 @@ function renderTrade() {
   const counter = tradeMode === 'counter', o = state.offer;
   const me = counter ? R.offerResponder(state) : state.cur;
   const other = counter ? (me === state.cur ? o.to : state.cur) : tradeTo;
-  const p = state.players[me], q = state.players[other];
+  const p = handP(me), q = state.players[other];
   const step = (obj, r, max) => `<div class="step"><button data-dec="${r}" data-o="${obj}">−</button><b>${(obj === 'g' ? offerGive : offerGet)[r] || 0}</b><button data-inc="${r}" data-o="${obj}" data-max="${max}">+</button></div>`;
   const ok = Object.values(offerGive).some(Boolean) && Object.values(offerGet).some(Boolean);
   body.innerHTML = `
@@ -481,7 +513,7 @@ $('#tradeBody').onclick = e => {
   if (b.dataset.give) { bankGive = b.dataset.give; if (bankGet === bankGive) bankGet = null; }
   else if (b.dataset.get) bankGet = b.dataset.get;
   else if (b.dataset.to != null) tradeTo = +b.dataset.to;
-  else if (b.id === 'doBank') { dispatch({ type: 'bank', give: bankGive, get: bankGet }); const p = state.players[state.cur]; if (p.res[bankGive] < R.ratios(state, state.cur)[bankGive]) bankGive = null; }
+  else if (b.id === 'doBank') { dispatch({ type: 'bank', give: bankGive, get: bankGet }); const p = handP(state.cur); if (p.res[bankGive] < R.ratios(state, state.cur)[bankGive]) bankGive = null; }
   else if (b.dataset.inc || b.dataset.dec) {
     const r = b.dataset.inc || b.dataset.dec, o = b.dataset.o === 'g' ? offerGive : offerGet, other = b.dataset.o === 'g' ? offerGet : offerGive;
     if (b.dataset.inc) { if ((o[r] || 0) < +b.dataset.max) { o[r] = (o[r] || 0) + 1; other[r] = 0; } } else o[r] = Math.max(0, (o[r] || 0) - 1);
@@ -506,7 +538,7 @@ function openDiscard(seat) {
 }
 function openPick(k) { chooseFor = k; chooseSeat = state.cur; chosen = {}; $('#choose').hidden = false; renderChoose(); }
 function renderChoose() {
-  const p = state.players[chooseSeat], tot = Object.values(chosen).reduce((a, b) => a + b, 0), el = $('#chooseBody');
+  const p = handP(chooseSeat), tot = Object.values(chosen).reduce((a, b) => a + b, 0), el = $('#chooseBody');
   if (chooseFor === 'discard') {
     const need = state.discard?.[chooseSeat] || 0;
     el.innerHTML = `<h2 style="color:${p.color}">${esc(p.name)}: descartá ${need} cartas</h2><p class="sub">Salió 7 y tenés más de 7 cartas. Elegí ${need}: van al banco.</p>
@@ -618,8 +650,8 @@ let diceHidden = false, settleUntil = 0;
 let localBots = null; try { localBots = JSON.parse(localStorage.getItem('isla-localbots') || 'null'); } catch { }
 const seatBots = createSeatBots({ net, getLocal: () => localBots });
 function botSubmit(seat, a) { if (!state || state.phase === 'over' || !R.allowed(state, seat, a)) return false; const prev = state, r = applyHere({ ...a, by: seat }); return r instanceof Promise ? r : state !== prev; }
-const bots = startBots({ view: (st, seat) => { const v = islaGame.view(st, seat); if (!st?.mental) return v; v.players[seat].dev = v.players[seat].dev.map(d => (d.k == null && sec.hd.known[d.j] != null ? { ...d, k: sec.hd.known[d.j] } : d)); return v; }, loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && !introRunning && !diceHidden && Date.now() >= settleUntil && !W.hands.busy() && !D.busy(), delayMs: 1300 });
-setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, cuando se cumple la espera para reemplazar a quien se fue
+const bots = startBots({ view: (st, seat) => { const v = islaGame.view(st, seat); if (!st?.mental) return v; v.players[seat].dev = v.players[seat].dev.map(d => (d.k == null && sec.hd.known[d.j] != null ? { ...d, k: sec.hd.known[d.j] } : d)); v.players[seat].res = sec.hd.handOf(st, seat).res; v.players[seat].tok = (v.players[seat].tok || []).filter(t => !sec.hd.tok[t.id]); return v; }, loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && !introRunning && !diceHidden && Date.now() >= settleUntil && !W.hands.busy() && !D.busy(), delayMs: 1300 });
+setInterval(() => { bots.tick(); if (state) autoHidden(); }, 2500); // también cuando nadie toca nada: por ejemplo, cuando se cumple la espera para reemplazar a quien se fue
 
 // ============ guardado ============
 function save() { if (net.mode || !state) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { } }
@@ -736,7 +768,7 @@ const netMsg = t => ($('#netMsg').textContent = t || '');
 function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
 const leaveNet = () => net.leave();
 net.onStatus = netMsg;
-net.onLobby = () => { renderSetup(); if (state) renderHUD(); bots?.tick(); if (net.mode === 'host' && state?.mental) sec.hd?.sync(state); };
+net.onLobby = () => { renderSetup(); if (state) renderHUD(); bots?.tick(); if (state?.mental) { if (net.mode === 'host') sec.hd?.sync(state); sec.hd?.syncTokens(state); autoHidden(); } };
 $('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
 $('#roomPlayers').onchange = e => { bots.onOption(e); };
 net.getState = () => state;
@@ -749,8 +781,8 @@ net.onAction = (seat, a) => {
 // cliente: llega el estado de la partida
 net.onState = ({ state: st, fresh }) => {
   if (!state || fresh) begin(st);
-  else { const prev = state; state = st; afterState(prev); }
-  autoShowVp();
+  else { const prev = state; state = st; try { afterState(prev); } catch (e) { console.warn('pantalla', e); } }
+  sec.hd?.syncTokens(state); autoShowVp(); autoHidden();
 };
 net.onWatcher = name => toast(`${name} está mirando la partida`, '#c9a227');
 net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#c9a227');
