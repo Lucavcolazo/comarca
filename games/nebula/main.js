@@ -292,7 +292,8 @@ $('#act').onclick = e => {
   if (b.id === 'aAlly') return pickPartner('🔗 Alianza', 'Al final cada uno suma el promedio de los dos y, si la alianza tiene más puntos que nadie, ganan los dos. Si uno mete naves en sectores del otro, se rompe.', R.allianceTargets(state, viewer()), 'alliance');
   if (b.dataset.a) { mode = null; return act({ type: b.dataset.a }); }
 };
-$('#me').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'seeBp') openDesigner(true); if (b.id === 'seeTech') openResearch(true); };
+if (innerWidth < 700) $('#me').classList.add('mini'); // en el celular, el panel propio empieza achicado (se abre tocando el título)
+$('#me').onclick = e => { if (e.target.closest('h3')) { $('#me').classList.toggle('mini'); return; } const b = e.target.closest('button'); if (!b) return; if (b.id === 'seeBp') openDesigner(true); if (b.id === 'seeTech') openResearch(true); };
 function openTrade() {
   const P = state.players[viewer()], rate = D.SPECIES[P.species].trade;
   modal(`<h2>Cambiar recursos</h2><p class="mute">${rate} de un recurso por 1 de otro, todas las veces que quieras en tu turno.</p>

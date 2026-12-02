@@ -12,7 +12,7 @@ const IDLE = { ancient: 'Flying_Idle', guardian: 'Idle', ancientHome: 'Flying_Id
 const NPC_TINT = { ancient: '#b8323f', ancientHome: '#c9a227' };
 function fromModel(kind, color) {
   const m = loaded(MODEL_URLS[kind]); if (!m) return null;
-  const g = instance(m, { size: SIZE[kind], color, mix: color ? 0.42 : 0, center: true }), w = new THREE.Group(); w.add(g);
+  const g = instance(m, { size: SIZE[kind], color, mix: color ? 0.62 : 0, center: true }), w = new THREE.Group(); w.add(g);
   if (m.animations.length) { const an = animate(g, m); an.play(IDLE[kind] || 'Idle'); w.userData.anim = an; }
   return w;
 }

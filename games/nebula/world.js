@@ -37,7 +37,7 @@ const SCALE = 3.15; board.scale.setScalar(SCALE);
 export const hexPos = (q, r) => new THREE.Vector3(S3 * (q + r / 2), 0, 1.5 * r);
 const toWorld = v => v.clone().multiplyScalar(SCALE).add(board.position);
 const COL = { metal: '#b98a5e', ciencia: '#5fd3ff', creditos: '#ffd166', gris: '#d6d9e6' };
-const NEUTRAL = new THREE.Color('#3fb7ff');
+const NEUTRAL = new THREE.Color('#5d7a92'); // gris azulado: no se confunde con ningún color de jugador
 const glow = (c, k = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), toneMapped: false });
 
 // geometrías y materiales compartidos
@@ -67,6 +67,10 @@ const ANCIENT = new THREE.OctahedronGeometry(0.2, 0);
 const GUARD = new THREE.IcosahedronGeometry(0.28, 0);
 const DISC = new THREE.OctahedronGeometry(0.1, 0);
 const FLAG = new THREE.CylinderGeometry(0.07, 0.07, 0.025, 20);
+// borde grueso de los sectores con dueño (las líneas de WebGL miden 1 píxel) y la base de color debajo de cada grupo de naves
+const OWN_RING = (() => { const outer = hexShape(0.95), inner = hexShape(0.86); outer.holes.push(inner); const g = new THREE.ShapeGeometry(outer); g.rotateX(Math.PI / 2); g.translate(0, 0.075, 0); return g; })();
+const SHIP_BASE = new THREE.RingGeometry(0.15, 0.24, 32); SHIP_BASE.rotateX(-Math.PI / 2);
+const ownMats = {}, ownMat = c => (ownMats[c] ||= new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(0.9), side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
 const STATION = (() => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 16), new THREE.MeshStandardMaterial({ color: '#b9c2d0', metalness: 0.8, roughness: 0.3 }))); const t = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 8, 48), new THREE.MeshStandardMaterial({ color: '#c9d1dc', metalness: 0.9, roughness: 0.3, emissive: '#7a1f2f', emissiveIntensity: 0.5 })); t.rotation.x = Math.PI / 2; g.add(t); return g; })();
 
 let cells = new Map(); // clave → { group, key, edge, cubes }
@@ -79,6 +83,7 @@ function planetSlots(n) { const out = []; for (let i = 0; i < n; i++) { const a 
 function sectorMesh(cell, colors, key) {
   const S = D.SECTOR[cell.t], g = new THREE.Group();
   const glass = new THREE.Mesh(HEX, glassMat(S.ring)); g.add(glass);
+  if (cell.owner != null) { g.add(new THREE.Mesh(OWN_RING, ownMat(colors[cell.owner]))); glass.material = glass.material.clone(); glass.material.emissive = new THREE.Color(colors[cell.owner]); glass.material.emissiveIntensity = 0.12; }
   const edgeCol = cell.owner != null ? new THREE.Color(colors[cell.owner]) : NEUTRAL;
   const edge = new THREE.Line(HEX_EDGE, new THREE.LineBasicMaterial({ color: edgeCol.clone().multiplyScalar(cell.owner != null ? 1.0 : 0.55), transparent: true, opacity: cell.owner != null ? 1 : 0.8 })); g.add(edge);
   // agujeros de gusano en los lados abiertos (según cómo está girado)
@@ -129,6 +134,7 @@ function placeShips(g, cell, colors) {
       m.userData.unit = { side: gr.pl, type: gr.type, id: sh.id }; m.userData.float = gi * 1.3 + k;
       g.add(m);
     });
+    const base = new THREE.Mesh(SHIP_BASE, ownMat(colors[gr.pl])); base.position.set(cx, 0.36, cz); base.scale.setScalar(1 + Math.min(3, gr.list.length - 1) * 0.35); g.add(base);
     if (gr.list.length > 4) { const sp = countSprite(gr.list.length); sp.position.set(cx, 0.85, cz); g.add(sp); }
   });
 }
@@ -183,7 +189,9 @@ export function pick(x, y) {
 }
 /** Centra la cámara en el mapa (y en el lado de quien mira). */
 export function frame(seatAngle = 0, rings = 3) {
-  const d = rings > 3 ? 52 : 40; camera.position.set(Math.sin(seatAngle) * d * 0.62, d * 0.9, Math.cos(seatAngle) * d * 0.62); controls.target.set(0, 0, 0); controls.update();
+  // el centro de la vista va un poco hacia quien mira: así el mapa queda más arriba y los paneles de abajo no lo tapan
+  const d = rings > 3 ? 52 : 40, k = d * 0.13, sx = Math.sin(seatAngle), cz = Math.cos(seatAngle);
+  controls.target.set(sx * k, 0, cz * k); camera.position.set(sx * (d * 0.62 + k), d * 0.9, cz * (d * 0.62 + k)); controls.update();
 }
 
 // ───────── render ─────────
@@ -195,7 +203,7 @@ let dpr = Math.min(devicePixelRatio, 2); const DPR_MAX = dpr, perf = { t: 0, n: 
 export function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr); renderer.setSize(w, h, false); composer.setSize(w, h);
-  bloom.resolution.set(w * dpr / 2, h * dpr / 2); camera.aspect = w / h; camera.updateProjectionMatrix();
+  bloom.resolution.set(w * dpr / 2, h * dpr / 2); camera.aspect = w / h; camera.fov = w / h < 0.8 ? 64 : 42; camera.updateProjectionMatrix(); // celular parado: más ángulo para que entre el mapa
 }
 addEventListener('resize', resize); resize();
 export function animate(dt, t, cur) {

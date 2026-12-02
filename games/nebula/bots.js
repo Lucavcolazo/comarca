@@ -236,6 +236,7 @@ function medio(st, seat, L, rng) {
   if (col.length) return col.reduce((b, a) => (score(a) > score(b) ? a : b));
   if (p) {
     const done = { type: 'done' };
+    if (!(p.left > 0)) return done; // ya no quedan activaciones en esta acción
     switch (p.kind) {
       case 'explore': return healthy(st, seat) && by('explore').length ? by('explore')[0] : done;
       case 'influence': { const c = by('claim').sort((a, b) => cellValue(st.map[D.key(b.q, b.r)]) - cellValue(st.map[D.key(a.q, a.r)])); return c.length && healthy(st, seat) ? c[0] : done; }
@@ -307,3 +308,18 @@ export function fixed(st, seat, rng) {
 export const rolloutDepth = st => 3 * st.players.length;
 export const rolloutPolicy = (st, seat, rng) => quickMove(st, seat, rng);
 export const reuse = 0.3;
+
+// ───────── primera opinión para la búsqueda del ultra ─────────
+// La jugada que elegiría el medio arranca con ventaja y las demás según cómo queda la evaluación después de hacerlas.
+// Con eso la búsqueda gasta el tiempo mirando adelante las jugadas buenas (como en Comarca y La Isla) y, aunque tenga poco
+// tiempo para pensar, no juega peor que el medio.
+let priorCache = { st: null, key: null };
+const actKey = a => { const { by, ...r } = a; return JSON.stringify(r); };
+export function prior(st, a, seat, rng) {
+  if (priorCache.st !== st) { const m = medio(st, seat, legal(st, seat), rng); priorCache = { st, key: m ? actKey(m) : null }; }
+  if (actKey(a) === priorCache.key) return 0.97;
+  const next = R.applyAction(st, { ...a, by: seat }, rng);
+  return !next || next === st ? 0 : 0.85 * evaluate(next, seat);
+}
+export const priorVisits = 10;
+export const rootWidth = 8;
