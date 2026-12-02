@@ -17,7 +17,8 @@ function withSector(st, { owner = 0, npc = [], ships = [], t = 999 } = {}) {
   st.map[D.key(q, r)] = { t, rot: 0, owner, pop: [null], disc: 0, def: npc.length ? 'ancient' : null, npc, ships, orb: null, mono: null };
   return { st, q, r };
 }
-const passAll = st => { for (let k = 0; k < st.players.length * 2 && st.phase === 'actions'; k++) st = act(st, { type: 'pass', by: st.cur }); return st; };
+/** Todos pasan (y nadie se retira) hasta que termina la fase de acciones. */
+const passAll = (st, rng = createRng(1)) => { for (let k = 0; k < 60 && (st.phase === 'actions' || st.phase === 'retreat'); k++) st = act(st, st.phase === 'retreat' ? { type: 'stay', by: st.retreatQ[0].pl } : { type: 'pass', by: st.cur }, rng); return st; };
 
 test('cada uno empieza con su nave en el mundo de origen; las especies cambian recursos, tecnologías y naves', () => {
   const st = R.newGame({ players: players(3), species: ['humanos', 'onix', 'hydria'] }, createRng(3));
@@ -87,7 +88,7 @@ test('combate: un 6 siempre pega, un 1 siempre falla, y el daño destruye cuando
   for (const k of Object.keys(st.map)) if (D.key(q, r) !== k) st.map[k].npc = [];
   // misiles: no hay; ronda 1: iniciativa igual (2+1): defiende 1 → tira primero. Valores: 1 falla; 0 tira 6 → pega (1 de daño > casco 0)
   const rng = scripted([0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  for (let k = 0; k < 4 && st.phase === 'actions'; k++) st = act(st, { type: 'pass', by: st.cur }, rng);
+  st = passAll(st, rng);
   const ships = st.map[D.key(q, r)].ships;
   assert.deepEqual(ships.map(s => s.pl), [0], 'la nave de 1 fue destruida y la de 0 quedó');
 });

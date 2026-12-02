@@ -179,6 +179,9 @@ export function quickMove(st, seat, rng) {
   const L = legal(st, seat); if (!L.length) return null;
   const by = t => L.filter(a => a.type === t), rnd = l => l[rng.int(l.length)];
   if (st.phase === 'bankrupt') return by('trade')[0] || by('abandon')[0] || L[0];
+  if (st.phase === 'retreat') return by('stay')[0] || L[0];
+  if (st.proposal) return { type: rng.int(2) ? 'treatyYes' : 'treatyNo' };
+  if (st.players[seat].passed && !st.pending) return by('pass')[0] || L[0];
   const p = st.pending;
   if (p?.kind === 'explore' && p.t != null) { const pl = by('place'); const inf = pl.filter(a => a.inf); return inf.length && healthy(st, seat) ? rnd(inf) : pl.length ? rnd(pl) : L[0]; }
   if (p?.kind === 'discovery') return { type: 'discovery', use: st.round <= st.rounds - 3 };
@@ -188,7 +191,7 @@ export function quickMove(st, seat, rng) {
     if (p.kind === 'influence') { const c = by('claim'); return c.length && healthy(st, seat) ? rnd(c) : by('done')[0]; }
     return sub.length && rng.int(4) ? rnd(sub) : by('done')[0];
   }
-  const acts = L.filter(a => a.type !== 'pass' && a.type !== 'colonize');
+  const acts = L.filter(a => a.type !== 'pass' && a.type !== 'colonize' && a.type !== 'treaty');
   if (acts.length && healthy(st, seat) && rng.int(4)) return rnd(acts);
   return by('pass')[0] || rnd(L);
 }
@@ -202,6 +205,17 @@ export function policy(st, seat, level, rng) {
 function medio(st, seat, L, rng) {
   const by = t => L.filter(a => a.type === t), P = st.players[seat], p = st.pending;
   if (st.phase === 'bankrupt') return by('trade')[0] || by('abandon').sort((a, b) => cellValue(st.map[D.key(a.q, a.r)]) - cellValue(st.map[D.key(b.q, b.r)]))[0] || L[0];
+  if (st.phase === 'retreat') {
+    // retirarse si quedarse da poca chance de ganar
+    const it = st.retreatQ[0], c = st.map[it.k], enemies = [...(c.npc.length ? groups(st, c, 'N') : []), ...[...new Set(c.ships.filter(s => s.pl !== seat && !R.allied(st, s.pl, seat)).map(s => s.pl))].flatMap(pl => groups(st, c, pl))];
+    const pWin = winChance(groups(st, c, seat), enemies, rng, 40);
+    return pWin < 0.35 && by('retreat').length ? by('retreat')[0] : { type: 'stay' };
+  }
+  if (st.proposal) {
+    // aceptar embajadores de quien no va ganando
+    const from = st.proposal.from, best = Math.max(...st.players.map((_, i) => R.vp(st, i)));
+    return { type: R.vp(st, from) < best || R.vp(st, from) <= R.vp(st, seat) ? 'treatyYes' : 'treatyNo' };
+  }
   if (p?.kind === 'discovery') return { type: 'discovery', use: st.round <= st.rounds - 2 };
   if (p?.kind === 'explore' && p.t != null) return bestByEval(st, seat, L, rng);
   const col = by('colonize');
@@ -222,9 +236,19 @@ function medio(st, seat, L, rng) {
     }
     return done;
   }
+  // proponer embajadores (gratis) a un vecino que no va ganando
+  const tr = by('treaty').filter(a => R.vp(st, a.to) <= R.vp(st, seat) + 2);
+  if (tr.length) return tr[0];
+  const plans = attackPlans(st, seat, rng);
+  // ya pasó: reaccionar solo si hay un ataque bueno o una amenaza
+  if (P.passed) {
+    const rx = w => by('react').find(a => a.what === w);
+    if (plans.some(x => x.p >= 0.75) && rx('move')) return rx('move');
+    if (threat(st, seat) && rx('build') && bestBuild(st, seat, rng)) return rx('build');
+    return by('pass')[0] || L[0];
+  }
   // acción principal: puntuar cada opción
   const opts = [];
-  const plans = attackPlans(st, seat, rng);
   const good = plans.find(x => x.p >= 0.7);
   if (good && by('action').some(a => a.what === 'move')) opts.push([3 + good.value * good.p, { type: 'action', what: 'move' }]);
   if (healthy(st, seat)) {
@@ -255,7 +279,7 @@ function bestByEval(st, seat, L, rng) {
 }
 /** El ultra no busca dentro de una acción ya elegida: ahí decide como el medio. */
 export function fixed(st, seat, rng) {
-  if (st.phase === 'bankrupt' || (st.pending && !(st.pending.kind === 'explore' && st.pending.t != null))) return medio(st, seat, legal(st, seat), rng);
+  if (st.phase === 'bankrupt' || st.phase === 'retreat' || st.proposal || (st.pending && !(st.pending.kind === 'explore' && st.pending.t != null))) return medio(st, seat, legal(st, seat), rng);
   return null;
 }
 

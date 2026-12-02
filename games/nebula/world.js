@@ -26,7 +26,9 @@ controls.screenSpacePanning = false;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 export const env = buildDeck(scene);
-export const crew = new Crew(scene);
+// tripulación según la especie (modelos animados de Quaternius, CC0)
+const CREW = { humanos: 'astronaut', aureo: 'astronaut-0d54w8yfra', hydria: 'astronaut-ogesh89nmx', flora: 'enemy_small', draco: 'enemy_flying', forja: 'mech', onix: 'enemy_large' };
+export const crew = new Crew(scene, { modelFor: (p, i) => `./assets/nebula/models/${CREW[p.species] || ['astronaut', 'astronaut-0d54w8yfra', 'astronaut-ogesh89nmx'][i % 3]}.glb`, height: 28 });
 
 // ───────── el holograma ─────────
 const S3 = Math.sqrt(3);
@@ -71,7 +73,7 @@ let cells = new Map(); // clave → { group, key, edge, cubes }
 const mapGroup = new THREE.Group(); board.add(mapGroup);
 const marks = new THREE.Group(); board.add(marks);
 export const pickables = [];
-let spin = [], floaters = [];
+let spin = [], floaters = [], mixers = [];
 
 function planetSlots(n) { const out = []; for (let i = 0; i < n; i++) { const a = (i / Math.max(1, n)) * Math.PI * 2 + 0.4; const rr = n === 1 ? 0 : 0.42; out.push(new THREE.Vector3(Math.cos(a) * rr, 0.25, Math.sin(a) * rr)); } return out; }
 function sectorMesh(cell, colors, key) {
@@ -142,7 +144,7 @@ export function renderMap(st, colors) {
     mapGroup.add(g); cells.set(k, { group: g, sig });
   }
   for (const [k, v] of cells) if (!seen.has(k)) { mapGroup.remove(v.group); cells.delete(k); }
-  spin = []; floaters = []; mapGroup.traverse(o => { if (o.geometry === WORM || o.geometry === PLANET || o.geometry === DISC) spin.push(o); if (o.userData?.unit) floaters.push(o); });
+  spin = []; floaters = []; mixers = []; mapGroup.traverse(o => { if (o.geometry === WORM || o.geometry === PLANET || o.geometry === DISC) spin.push(o); if (o.userData?.unit) floaters.push(o); if (o.userData?.anim) mixers.push(o.userData.anim.mixer); });
 }
 export function resetMap() { for (const v of cells.values()) mapGroup.remove(v.group); cells = new Map(); }
 
@@ -194,7 +196,7 @@ export function animate(dt, t, cur) {
   env.update(dt, t); crew.update(dt, t, cur);
   for (const o of spin) { if (o.geometry === WORM) o.rotation.x = t * 1.5; else o.rotation.y = t * 0.6; }
   for (const o of floaters) { const f = o.userData.float || 0; if (o.userData.base == null) o.userData.base = o.position.y; o.position.y = o.userData.base + Math.sin(t * 1.3 + f) * 0.025; if (o.userData.spin) o.rotation.y = t * 0.4 + f; }
-  stepFx(dt);
+  stepFx(dt); for (const m of mixers) m.update(dt);
   mapGroup.children.forEach(g => { if (g.userData.born != null) { g.userData.born = Math.min(1, g.userData.born + dt * 1.6); const k = g.userData.born, e = 1 - Math.pow(1 - k, 3); g.scale.setScalar(Math.max(0.01, e)); g.position.y = (1 - e) * 1.5; if (k >= 1) delete g.userData.born; } });
   if (ghost) ghost.position.y = 0.9 + Math.sin(t * 2.4) * 0.08;
   marks.children.forEach((m, i) => { if (m.material?.visible !== false && m.material?.opacity != null) m.material.opacity = 0.35 + Math.sin(t * 3 + i) * 0.2; });

@@ -2,6 +2,19 @@
 // jugador y toberas que brillan apenas. También los neutrales: los Antiguos (cristales orgánicos), el Guardián y la defensa del Núcleo.
 // Medidas en unidades del tablero (un hexágono mide ~1,9 de ancho). La nariz de cada nave apunta a +z.
 import * as THREE from 'three';
+import { loaded, instance, animate } from '../../core/env/models.js';
+
+// Modelos descargados (Quaternius, Ultimate Space Kit, CC0). Si todavía no cargaron (o fallaron), se usa la versión de geometría.
+const M = n => `./assets/nebula/models/${n}.glb`;
+export const MODEL_URLS = { interceptor: M('spaceship'), cruiser: M('spaceship-jqfed124pq'), dreadnought: M('spaceship-u105myhlhu'), ancient: M('enemy_flying'), guardian: M('enemy_large') };
+const SIZE = { interceptor: 0.36, cruiser: 0.5, dreadnought: 0.6, ancient: 0.36, guardian: 0.55 };
+const IDLE = { ancient: 'Flying_Idle', guardian: 'Idle' };
+function fromModel(kind, color) {
+  const m = loaded(MODEL_URLS[kind]); if (!m) return null;
+  const g = instance(m, { size: SIZE[kind], color, mix: color ? 0.42 : 0, center: true }), w = new THREE.Group(); w.add(g);
+  if (m.animations.length) { const an = animate(g, m); an.play(IDLE[kind] || 'Idle'); w.userData.anim = an; }
+  return w;
+}
 
 const cache = new Map();
 const mat = (k, f) => (cache.has(k) ? cache.get(k) : (cache.set(k, f()), cache.get(k)));
@@ -91,11 +104,13 @@ const npcBuilders = {
 const protos = new Map();
 /** Una nave nueva (clonada de un prototipo por tipo y color: las geometrías se comparten). */
 export function makeShip(type, color) {
+  const mdl = fromModel(type, color); if (mdl) return mdl;
   const k = type + color;
   if (!protos.has(k)) protos.set(k, builders[type](color));
   const g = protos.get(k).clone(); g.userData = { ...protos.get(k).userData }; return g;
 }
 export function makeNpc(type) {
+  const mdl = MODEL_URLS[type] && fromModel(type, type === 'ancient' ? '#b8323f' : null); if (mdl) { mdl.userData.spin = false; return mdl; }
   if (!protos.has('npc' + type)) protos.set('npc' + type, npcBuilders[type]());
   const g = protos.get('npc' + type).clone(); g.userData = { ...protos.get('npc' + type).userData }; return g;
 }

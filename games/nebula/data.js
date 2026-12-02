@@ -39,6 +39,11 @@ export const DISCOVERIES = [
   { k: 'mixto', n: 2, txt: '+3 de cada recurso', fx: { metal: 3, ciencia: 3, creditos: 3 } },
   { k: 'colonia', n: 2, txt: '+1 nave colonia (para siempre)', fx: { colony: 1 } },
   { k: 'disco', n: 2, txt: '+1 disco de influencia', fx: { discs: 1 } },
+  { k: 'nave', n: 2, txt: 'Un crucero gratis en ese sector', fx: { ship: 'cruiser' } },
+  { k: 'tecno', n: 2, txt: 'La tecnología del mercado más barata para vos, gratis', fx: { tech: true } },
+  { k: 'ancgun', n: 1, txt: 'Pieza antigua: Cañón antiguo (2 dados naranja)', fx: { part: 'ancgun' } },
+  { k: 'ancshield', n: 1, txt: 'Pieza antigua: Escudo antiguo (−2, sin energía)', fx: { part: 'ancshield' } },
+  { k: 'anchull', n: 1, txt: 'Pieza antigua: Casco antiguo (+3)', fx: { part: 'anchull' } },
 ];
 export const DISC_VP = 2;
 
@@ -67,13 +72,17 @@ function makeSectors() {
   for (let i = 0; i < 4; i++) out.push({ id: 271 + i, ring: 2, vp: 3, sq: squares(3, 40), wh: [true, true, true, true, true, true], art: true, disc: true, def: 'guardian', guardian: true });
   // mundos de origen (uno por jugador)
   for (let i = 0; i < 6; i++) out.push({ id: 221 + i, ring: 2, vp: 3, home: true, sq: [{ r: 'creditos', adv: false }, { r: 'ciencia', adv: false }, { r: 'metal', adv: false }, { r: 'gris', adv: true }], wh: [true, true, true, true, true, true], art: false, disc: false, def: null });
+  // portales de salto (expansión): con portal, conectados con todos los demás portales
+  out.push({ id: 281, ring: 2, vp: 2, sq: [{ r: 'ciencia', adv: false }, { r: 'gris', adv: false }], wh: [true, false, true, true, false, true], art: false, disc: true, def: null, portal: true });
+  out.push({ id: 381, ring: 3, vp: 1, sq: [{ r: 'metal', adv: false }], wh: [true, true, false, true, false, false], art: false, disc: false, def: null, portal: true });
+  out.push({ id: 382, ring: 3, vp: 1, sq: [{ r: 'creditos', adv: false }], wh: [false, true, true, false, true, false], art: false, disc: true, def: null, portal: true });
   // el Núcleo
   out.push({ id: 1, ring: 0, vp: 4, core: true, sq: [{ r: 'gris', adv: true }, { r: 'ciencia', adv: true }, { r: 'metal', adv: true }], wh: [true, true, true, true, true, true], art: true, disc: true, def: 'core' });
   return out;
 }
 export const SECTORS = makeSectors();
 export const SECTOR = Object.fromEntries(SECTORS.map(s => [s.id, s]));
-export const sectorsOfRing = ring => SECTORS.filter(s => s.ring === ring && !s.home && !s.guardian && !s.core);
+export const sectorsOfRing = (ring, portals = false) => SECTORS.filter(s => s.ring === ring && !s.home && !s.guardian && !s.core && (portals || !s.portal));
 
 // ═════════════ etapa 2: naves, piezas y combate ═════════════
 /** Dados de cañón: daño por impacto. Un 6 siempre pega y un 1 siempre falla; si no, pega con dado + computadoras − escudos ≥ 6. */
@@ -101,6 +110,14 @@ export const PARTS = {
   nsource: { name: 'Fuente nuclear', e: 3 },
   fsource: { name: 'Fuente de fusión', e: 6, tech: 'fsource' },
   zsource: { name: 'Fuente de punto cero', e: 9, tech: 'zsource' },
+  // piezas antiguas (de descubrimientos): solo las tiene quien las encontró
+  ancgun: { name: 'Cañón antiguo', guns: ['o', 'o'], e: -2, extra: true },
+  ancshield: { name: 'Escudo antiguo', shield: 2, e: 0, extra: true },
+  anchull: { name: 'Casco antiguo', hull: 3, e: 0, extra: true },
+  // piezas de tecnologías raras (expansión)
+  axion: { name: 'Cañón de axiones', guns: ['r', 'y'], e: -3, tech: 'axion' },
+  qcomp: { name: 'Computadora cuántica', comp: 3, init: 1, e: -1, tech: 'qcomp' },
+  warpd: { name: 'Motor de curvatura', move: 4, init: 1, e: -2, tech: 'warp' },
 };
 /** Tipos de nave: ranuras, iniciativa base, energía base, costo en metal, cuántas como mucho y el plano de arranque. */
 export const SHIPS = {
@@ -154,8 +171,23 @@ export const TECHS = {
   metasyn: { b: 'nano', name: 'Metasíntesis', cost: 8, min: 5, txt: 'Los planetas avanzados grises aceptan cualquier población' },
   nanobots: { b: 'nano', name: 'Nanorrobots', cost: 4, min: 2, txt: '+1 construcción por acción de Construir' },
   tdrive: { b: 'nano', name: 'Motor taquiónico', cost: 10, min: 6, txt: 'Pieza: movimiento +3, iniciativa +3' },
+  // tecnologías raras (expansión "Tecnologías raras"): una sola copia de cada una, siempre en el mercado
+  axion: { b: 'militar', rare: true, name: 'Cañón de axiones', cost: 12, min: 8, txt: 'Pieza: un dado rojo y uno amarillo' },
+  cloak: { b: 'militar', rare: true, name: 'Camuflaje', cost: 7, min: 5, txt: 'Tus naves nunca quedan trabadas' },
+  qcomp: { b: 'red', rare: true, name: 'Computadora cuántica', cost: 10, min: 7, txt: 'Pieza: +3 para pegar con poca energía' },
+  ansible: { b: 'red', rare: true, name: 'Red ansible', cost: 9, min: 6, txt: '+1 disco y +1 movimiento de influencia' },
+  warp: { b: 'nano', rare: true, name: 'Motor de curvatura', cost: 9, min: 6, txt: 'Pieza: movimiento +4' },
+  forge: { b: 'nano', rare: true, name: 'Forja orbital', cost: 8, min: 5, txt: 'Construir cuesta 1 menos' },
 };
-export const TECH_IDS = Object.keys(TECHS);
+export const TECH_IDS = Object.keys(TECHS).filter(t => !TECHS[t].rare);
+export const RARE_IDS = Object.keys(TECHS).filter(t => TECHS[t].rare);
+/** Expansiones del menú (interruptores de la pantalla de inicio). */
+export const EXPANSIONS = {
+  raras: { name: 'Tecnologías raras', txt: '6 tecnologías de una sola copia, siempre en el mercado: cañón de axiones, camuflaje, computadora cuántica, red ansible, motor de curvatura y forja orbital.' },
+  portales: { name: 'Portales de salto', txt: '3 sectores con portal entre las pilas: todos los sectores con portal están conectados entre sí, aunque estén lejos.' },
+};
+// diplomacia (4 o más jugadores): embajadores
+export const AMB_VP = 1, AMB_INCOME = 2, MAX_TREATIES = 3, TRAITOR_VP = -2;
 export const TECH_COPIES = 2;
 /** Cuántas tecnologías salen al mercado al empezar y en cada limpieza, según jugadores. */
 export const MARKET_DRAW = { 1: 4, 2: 5, 3: 6, 4: 7, 5: 8, 6: 9 };

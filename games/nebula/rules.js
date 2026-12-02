@@ -18,12 +18,12 @@ const clone = x => JSON.parse(JSON.stringify(x));
 
 // ───────── partida nueva ─────────
 export function newGame(opts, rng = createRng(opts.seed ?? randomSeed())) { return withRng(rng, () => newGame0(opts)); }
-function newGame0({ players, short = false, rounds, species = [] }) {
+function newGame0({ players, short = false, rounds, species = [], exp = [] }) {
   const N = players.length;
-  const st = { v: 3, game: 'nebula', short, rounds: rounds ?? (short ? 6 : 8), round: 1, phase: 'actions', map: {}, piles: {}, discs: [], discarded: [], bag: [], market: [], repBag: [...D.REP_BAG], players: [], cur: 0, start: 0, firstPass: null, pending: null, broke: [], log: [], events: [], winner: null, shipSeq: 0 };
+  const st = { v: 3, game: 'nebula', short, exp: [...exp], treaties: [], traitor: null, proposal: null, retreatQ: [], rounds: rounds ?? (short ? 6 : 8), round: 1, phase: 'actions', map: {}, piles: {}, discs: [], discarded: [], bag: [], market: [], repBag: [...D.REP_BAG], players: [], cur: 0, start: 0, firstPass: null, pending: null, broke: [], log: [], events: [], winner: null, shipSeq: 0 };
   st.players = players.map((p, i) => {
     const spId = D.SPECIES[species[i] ?? p.species] ? (species[i] ?? p.species) : 'humanos', S = D.SPECIES[spId];
-    const P = { name: p.name, color: p.color, species: spId, res: { ...S.res }, k: { metal: 0, ciencia: 0, creditos: 0 }, discs: S.discs, onActions: 0, colony: S.colony, colonyUsed: 0, passed: false, kept: [], used: [], home: null, techs: { militar: [], red: [], nano: [] }, bp: {}, rep: [], queue: [] };
+    const P = { name: p.name, color: p.color, species: spId, extra: [], asked: [], res: { ...S.res }, k: { metal: 0, ciencia: 0, creditos: 0 }, discs: S.discs, onActions: 0, colony: S.colony, colonyUsed: 0, passed: false, kept: [], used: [], home: null, techs: { militar: [], red: [], nano: [] }, bp: {}, rep: [], queue: [] };
     for (const t of D.SHIP_TYPES) P.bp[t] = [...D.SHIPS[t].bp];
     for (const t of S.techs) gainTech(P, t);
     return P;
@@ -42,11 +42,12 @@ function newGame0({ players, short = false, rounds, species = [] }) {
   });
   // pilas de cada anillo, descubrimientos, tecnologías y reputación
   const n = D.PILES[Math.min(6, N)];
-  for (const ring of [1, 2, 3]) st.piles[ring] = shuffle(RNG, D.sectorsOfRing(ring).map(s => s.id)).slice(0, short && ring === 3 ? Math.ceil(n[ring] / 2) : n[ring]).sort((a, b) => a - b);
+  for (const ring of [1, 2, 3]) st.piles[ring] = shuffle(RNG, D.sectorsOfRing(ring, exp.includes('portales')).map(s => s.id)).slice(0, short && ring === 3 ? Math.ceil(n[ring] / 2) : n[ring]).sort((a, b) => a - b);
   st.discs = D.DISCOVERIES.flatMap((d, i) => Array(d.n).fill(i));
   for (const c of Object.values(st.map)) if (D.SECTOR[c.t].disc) c.disc = drawDisc(st);
   st.bag = D.TECH_IDS.flatMap(t => Array(D.TECH_COPIES).fill(t));
   drawMarket(st, Math.ceil(D.MARKET_DRAW[Math.min(6, N)] * 1.5));
+  if (exp.includes('raras')) { st.market.push(...D.RARE_IDS); st.market.sort(); }
   st.players.forEach(P => { for (let k = 0; k < (D.SPECIES[P.species].rep || 0); k++) keepRep(P, drawRep(st, 1)[0] ?? 1); });
   log(st, `Empieza la partida: ${st.rounds} rondas`);
   return st;
@@ -64,7 +65,7 @@ function keepRep(P, v) { if (P.rep.length < D.REP_SLOTS) P.rep.push(v); else { c
 function gainTech(P, t) {
   P.techs[D.TECHS[t].b].push(t);
   if (t === 'qgrid') P.discs += 2;
-  if (t === 'robotics') P.discs += 1;
+  if (t === 'robotics' || t === 'ansible') P.discs += 1;
 }
 function log(st, t) { st.log.push(t); if (st.log.length > 80) st.log.shift(); }
 function ev(st, e) { st.events.push(e); }
@@ -83,6 +84,15 @@ export function connected(st, q, r, d, pl = null) {
   const oa = open(a, d), ob = open(b, (d + 3) % 6);
   return pl != null && hasTech(st.players[pl], 'wormgen') ? oa || ob : oa && ob;
 }
+export const allied = (st, a, b) => a !== b && Number.isInteger(a) && Number.isInteger(b) && (st.treaties || []).some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+/** Celdas a las que se llega desde (q, r) en un paso: vecinas conectadas por agujeros de gusano y, con portales, todos los demás portales. */
+export function links(st, q, r, pl = null) {
+  const out = [];
+  for (let d = 0; d < 6; d++) if (connected(st, q, r, d, pl)) out.push(neighbor(q, r, d));
+  const c = st.map[key(q, r)];
+  if (c && sector(c).portal) for (const [k, o] of Object.entries(st.map)) if (o !== c && sector(o).portal) out.push(unkey(k));
+  return out;
+}
 export const owned = (st, i) => Object.entries(st.map).filter(([, c]) => c.owner === i).map(([k]) => k);
 export const discsOut = (st, i) => owned(st, i).length + st.players[i].onActions;
 export const discsLeft = (st, i) => st.players[i].discs - discsOut(st, i);
@@ -93,7 +103,7 @@ export const myShips = (c, i) => c.ships.filter(s => s.pl === i);
 /** ¿En la celda hay alguien hostil para `i`? (otros jugadores o neutrales; los Vigías de Draco conviven con los Antiguos) */
 export function hostiles(st, c, i) {
   const ally = flags(st.players[i]).ancientFriends;
-  return c.ships.filter(s => s.pl !== i).length + c.npc.filter(n => !(ally && n.type === 'ancient')).length;
+  return c.ships.filter(s => s.pl !== i && !allied(st, s.pl, i)).length + c.npc.filter(n => !(ally && n.type === 'ancient')).length;
 }
 /** Celdas donde `i` tiene presencia: las que controla y las que tienen naves suyas. */
 const presence = (st, i) => Object.entries(st.map).filter(([, c]) => c.owner === i || c.ships.some(s => s.pl === i)).map(([k]) => k);
@@ -112,9 +122,9 @@ export function validBlueprint(P, type, bp = P.bp[type]) {
   const tmp = { ...P, bp: { ...P.bp, [type]: bp } }, b = blueprint(tmp, type);
   return b.energy >= 0 && (D.SHIPS[type].static || b.move > 0) && bp.length === D.SHIPS[type].slots;
 }
-export const partsAvailable = P => Object.keys(D.PARTS).filter(p => !D.PARTS[p].tech || hasTech(P, D.PARTS[p].tech));
+export const partsAvailable = P => Object.keys(D.PARTS).filter(p => (D.PARTS[p].extra ? (P.extra || []).includes(p) : !D.PARTS[p].tech || hasTech(P, D.PARTS[p].tech)));
 export const shipCount = (st, i, type) => Object.values(st.map).reduce((a, c) => a + c.ships.filter(s => s.pl === i && s.type === type).length, 0);
-export function buildCost(P, what) { const base = D.SHIPS[what]?.cost ?? D.STRUCTS[what].cost; return Math.max(1, base - (flags(P).cheapBuild || 0)); }
+export function buildCost(P, what) { const base = D.SHIPS[what]?.cost ?? D.STRUCTS[what].cost; return Math.max(1, base - (flags(P).cheapBuild || 0) - (hasTech(P, 'forge') ? 1 : 0)); }
 export function techCost(P, t) { const T = D.TECHS[t]; return Math.max(T.min, T.cost - P.techs[T.b].length); }
 
 /** Lugares vacíos para explorar: vecinos de una celda con presencia de `i`, por un lado con agujero, con sectores en la pila de ese anillo. */
@@ -154,8 +164,7 @@ export function claimTargets(st, i) {
     if (c.npc.length && !(ally && c.npc.every(n => n.type === 'ancient'))) continue;
     if (c.ships.some(s => s.pl !== i)) continue;
     const [q, r] = unkey(k);
-    let ok = myShips(c, i).length > 0;
-    for (let d = 0; d < 6 && !ok; d++) { const [q2, r2] = neighbor(q, r, d), b = st.map[key(q2, r2)]; if (b && b.owner === i && connected(st, q, r, d, i)) ok = true; }
+    const ok = myShips(c, i).length > 0 || links(st, q, r, i).some(([q2, r2]) => st.map[key(q2, r2)]?.owner === i);
     if (ok) out.push([q, r]);
   }
   return out;
@@ -182,6 +191,8 @@ export function vp(st, i) { return Object.values(breakdown(st, i)).reduce((a, b)
 export function breakdown(st, i) {
   const P = st.players[i], cells = Object.values(st.map).filter(c => c.owner === i), fl = flags(P);
   const out = { Sectores: cells.reduce((a, c) => a + sector(c).vp, 0), Artefactos: cells.filter(c => sector(c).art).length, Descubrimientos: D.DISC_VP * P.kept.length, Reputación: P.rep.reduce((a, b) => a + b, 0), Monolitos: Object.values(st.map).filter(c => c.mono === i).length * D.STRUCTS.monolith.vp, Tecnología: D.BRANCHES.reduce((a, b) => a + D.BRANCH_VP[Math.min(7, P.techs[b].length)], 0) };
+  const amb = (st.treaties || []).filter(t => t.includes(i)).length; if (amb) out.Embajadores = amb * D.AMB_VP;
+  if (st.traitor === i) out.Traidor = D.TRAITOR_VP;
   if (fl.sectorVp) out.Especie = cells.length * fl.sectorVp;
   if (fl.ancientFriends) out.Especie = Object.values(st.map).reduce((a, c) => a + c.npc.filter(n => n.type === 'ancient').length, 0);
   return out;
@@ -191,11 +202,15 @@ export function breakdown(st, i) {
 export function actors(st) {
   if (st.phase === 'over') return [];
   if (st.phase === 'bankrupt') return [...st.broke];
+  if (st.phase === 'retreat') return [st.retreatQ[0].pl];
+  if (st.proposal) return [st.proposal.to];
   return [st.cur];
 }
 export function allowed(st, seat, a) {
   if (st.phase === 'over') return false;
   if (st.phase === 'bankrupt') return st.broke.includes(seat);
+  if (st.phase === 'retreat') return seat === st.retreatQ[0]?.pl;
+  if (st.proposal) return seat === st.proposal.to;
   return seat === st.cur;
 }
 
@@ -230,7 +245,7 @@ export function upgradeOptions(st, i) {
   return out;
 }
 /** ¿Las naves de `i` pueden salir de esta celda? Si hay enemigos, tienen que quedar trabadas tantas como enemigos. */
-function canLeave(st, c, i) { const h = hostiles(st, c, i); return h === 0 || myShips(c, i).length > h; }
+function canLeave(st, c, i) { const h = hostiles(st, c, i); return h === 0 || hasTech(st.players[i], 'cloak') || myShips(c, i).length > h; }
 /** Destinos de una nave de tipo `type` de `i` que está en (q, r): por agujeros de gusano, hasta su movimiento, frenando donde hay enemigos. */
 export function moveTargets(st, i, q, r, type) {
   const P = st.players[i], mv = blueprint(P, type).move, out = [];
@@ -239,9 +254,8 @@ export function moveTargets(st, i, q, r, type) {
   const seen = new Set([key(q, r)]); let frontier = [[q, r]];
   for (let step = 0; step < mv; step++) {
     const next = [];
-    for (const [a, b] of frontier) for (let d = 0; d < 6; d++) {
-      if (!connected(st, a, b, d, i)) continue;
-      const [q2, r2] = neighbor(a, b, d), k = key(q2, r2); if (seen.has(k)) continue; seen.add(k);
+    for (const [a, b] of frontier) for (const [q2, r2] of links(st, a, b, i)) {
+      const k = key(q2, r2); if (seen.has(k)) continue; seen.add(k);
       out.push([q2, r2]);
       if (!hostiles(st, st.map[k], i)) next.push([q2, r2]); // donde hay enemigos se frena
     }
@@ -269,6 +283,11 @@ export function legalActions(st, seat) {
     if (!out.length) out.push({ type: 'settle' });
     return out;
   }
+  if (st.phase === 'retreat') {
+    const it = st.retreatQ[0], [q, r] = unkey(it.k);
+    return [...retreatTargets(st, seat, q, r).map(to => ({ type: 'retreat', to })), { type: 'stay' }];
+  }
+  if (st.proposal) return [{ type: 'treatyYes' }, { type: 'treatyNo' }];
   const pend = st.pending;
   if (pend?.kind === 'discovery') return [{ type: 'discovery', use: true }, { type: 'discovery', use: false }];
   if (pend?.kind === 'explore' && pend.t != null) {
@@ -292,6 +311,12 @@ export function legalActions(st, seat) {
       if (pend.kind === 'move') for (const m of moveOptions(st, seat)) out.push({ type: 'move', ...m });
     }
     out.push({ type: 'done' });
+    return out;
+  }
+  for (const to of treatyTargets(st, seat)) out.push({ type: 'treaty', to });
+  if (P.passed) { // ya pasó: puede reaccionar (construir, mejorar o mover una vez) o seguir pasando
+    if (canAfford(st, seat)) for (const [w, f] of [['upgrade', upgradeOptions], ['build', buildOptions], ['move', moveOptions]]) if (f(st, seat).length) out.push({ type: 'react', what: w });
+    out.push({ type: 'pass' });
     return out;
   }
   if (canAfford(st, seat)) {
@@ -337,6 +362,43 @@ function applyAction0(st0, a) {
     return fail();
   }
 
+  // ----- retirada antes del combate: la flota sale a un sector propio vecino, pero recibe una andanada al irse -----
+  if (st.phase === 'retreat') {
+    const it = st.retreatQ[0], [q, r] = unkey(it.k), c = st.map[it.k];
+    if (a.type === 'retreat') {
+      if (!Array.isArray(a.to) || !retreatTargets(st, by, q, r).some(([x, y]) => x === a.to[0] && y === a.to[1])) return fail();
+      const shots = [];
+      const mine = groupsOf(st, c, by);
+      for (const side of factionsIn(st, c).filter(s => s !== by && isHostile(st, s, by))) for (const g of groupsOf(st, c, side)) { const dice = alive(g).flatMap(() => g.guns); if (dice.length) fire(g, mine, dice, shots); }
+      const lost = { [by]: [] };
+      for (const g of mine) for (const u of g.units) if (u.dmg > g.hull) lost[by].push(g.type);
+      const leaving = c.ships.filter(s => s.pl === by && s.dmg <= blueprint(P, s.type).hull);
+      c.ships = c.ships.filter(s => s.pl !== by);
+      for (const s of leaving) s.dmg = 0;
+      st.map[key(a.to[0], a.to[1])].ships.push(...leaving);
+      log(st, `${P.name} retira su flota antes del combate${lost[by].length ? ` (pierde ${lost[by].length} nave${lost[by].length > 1 ? 's' : ''})` : ''}`);
+      ev(st, { kind: 'battle', q, r, att: by, def: 'retirada', shots, lost, retreat: true, to: a.to });
+    } else if (a.type !== 'stay') return fail();
+    st.retreatQ.shift();
+    while (st.retreatQ.length && !retreatTargets(st, st.retreatQ[0].pl, ...unkey(st.retreatQ[0].k)).length) st.retreatQ.shift();
+    if (!st.retreatQ.length) { st.phase = 'actions'; return combatPhase(st); }
+    return st;
+  }
+  // ----- diplomacia: responder una propuesta de embajadores -----
+  if (st.proposal) {
+    const pr = st.proposal;
+    if (a.type === 'treatyYes') { st.treaties.push([pr.from, pr.to]); log(st, `${st.players[pr.from].name} y ${P.name} intercambian embajadores`); ev(st, { kind: 'treaty', a: pr.from, b: pr.to }); }
+    else if (a.type === 'treatyNo') { log(st, `${P.name} rechaza los embajadores de ${st.players[pr.from].name}`); ev(st, { kind: 'treatyNo', a: pr.from, b: pr.to }); }
+    else return fail();
+    st.proposal = null; return st;
+  }
+  if (a.type === 'treaty') {
+    if (!treatyTargets(st, by).includes(a.to)) return fail();
+    P.asked.push(a.to); st.proposal = { from: by, to: a.to };
+    log(st, `${P.name} le propone embajadores a ${st.players[a.to].name}`); ev(st, { kind: 'treatyAsk', a: by, b: a.to });
+    return st;
+  }
+
   // ----- descubrimiento: usarlo o guardarlo (2 puntos) -----
   if (pend?.kind === 'discovery') {
     if (a.type !== 'discovery') return fail();
@@ -346,6 +408,9 @@ function applyAction0(st0, a) {
         const fx = D.DISCOVERIES[d].fx;
         for (const r of RES) P.res[r] += fx[r] || 0;
         P.colony += fx.colony || 0; P.discs += fx.discs || 0; P.used.push(d);
+        if (fx.ship && shipCount(st, by, fx.ship) < D.SHIPS[fx.ship].max) c.ships.push(newShip(st, by, fx.ship));
+        if (fx.part) (P.extra ||= []).push(fx.part);
+        if (fx.tech) { const t = [...new Set(st.market)].filter(x => !hasTech(P, x) && P.techs[D.TECHS[x].b].length < D.MAX_PER_BRANCH).sort((x, y) => techCost(P, x) - techCost(P, y))[0]; if (t) { st.market.splice(st.market.indexOf(t), 1); gainTech(P, t); log(st, `y aprende ${D.TECHS[t].name}`); } }
         log(st, `${P.name} usa un descubrimiento: ${D.DISCOVERIES[d].txt}`);
       } else { P.kept.push(d); log(st, `${P.name} se guarda un descubrimiento (${D.DISC_VP} puntos)`); }
       ev(st, { kind: 'discovery', pl: by, use: !!a.use, d: a.use ? d : null });
@@ -439,6 +504,16 @@ function applyAction0(st0, a) {
     return fail();
   }
 
+  // ----- ya pasó: reaccionar (una construcción, mejora o movimiento) o seguir pasando -----
+  if (P.passed) {
+    if (a.type === 'pass') { ev(st, { kind: 'pass', pl: by, again: true }); return nextTurn(st); }
+    if (a.type !== 'react') return fail();
+    const opts = { upgrade: upgradeOptions, build: buildOptions, move: moveOptions }[a.what];
+    if (!opts || !canAfford(st, by) || !opts(st, by).length) return fail();
+    P.onActions++; st.pending = { kind: a.what, left: 1, react: true };
+    log(st, `${P.name} reacciona`); ev(st, { kind: 'action', pl: by, what: a.what, react: true });
+    return st;
+  }
   // ----- empezar una acción (usa un disco) -----
   switch (a.type) {
     case 'explore': {
@@ -449,7 +524,7 @@ function applyAction0(st0, a) {
     case 'influence': {
       if (!canAfford(st, by)) return fail();
       P.onActions++; P.colonyUsed = Math.max(0, P.colonyUsed - 2);
-      st.pending = { kind: 'influence', left: species(P).acts.influence };
+      st.pending = { kind: 'influence', left: species(P).acts.influence + (hasTech(P, 'ansible') ? 1 : 0) };
       ev(st, { kind: 'influence', pl: by });
       return st;
     }
@@ -462,7 +537,6 @@ function applyAction0(st0, a) {
       return st;
     }
     case 'pass': {
-      if (P.passed) return fail();
       P.passed = true;
       if (st.firstPass == null) { st.firstPass = by; P.res.creditos += D.PASS_BONUS; log(st, `${P.name} pasa primero (+${D.PASS_BONUS} créditos y empieza la próxima ronda)`); }
       else log(st, `${P.name} pasa`);
@@ -489,7 +563,10 @@ function moveShip(st, by, q, r, type, to, used) {
   const c = st.map[key(q, r)]; if (!c || !D.SHIPS[type]) return null;
   if (!moveTargets(st, by, q, r, type).some(([a, b]) => a === to[0] && b === to[1])) return null;
   const j = c.ships.findIndex(s => s.pl === by && s.type === type); if (j < 0) return null;
-  const [s] = c.ships.splice(j, 1); st.map[key(to[0], to[1])].ships.push(s); used();
+  const dest = st.map[key(to[0], to[1])];
+  const betrayed = [...new Set([dest.owner, ...dest.ships.map(x => x.pl)])].filter(x => allied(st, by, x));
+  for (const b of betrayed) { st.treaties = st.treaties.filter(t => !(t.includes(by) && t.includes(b))); st.traitor = by; log(st, `¡${st.players[by].name} traiciona a ${st.players[b].name}! (rompe los embajadores: −2 puntos)`); ev(st, { kind: 'traitor', pl: by, b }); }
+  const [s] = c.ships.splice(j, 1); dest.ships.push(s); used();
   log(st, `${st.players[by].name} mueve un ${D.SHIPS[type].name.toLowerCase()}`);
   ev(st, { kind: 'move', pl: by, from: [q, r], to, ship: type, id: s.id });
   return st;
@@ -504,11 +581,42 @@ function release(st, c) {
 // ───────── turnos y rondas ─────────
 function nextTurn(st) {
   const N = st.players.length;
+  if (st.players.every(P => P.passed)) return retreatPhase(st); // pasaron todos
   for (let k = 1; k <= N; k++) {
-    const i = (st.cur + k) % N;
-    if (!st.players[i].passed) { st.cur = i; offerQueued(st); return st; }
+    const i = (st.cur + k) % N, P = st.players[i];
+    // a quien ya pasó le toca solo si puede reaccionar (le queda un disco y tiene algo para construir, mejorar o mover)
+    if (!P.passed || (discsLeft(st, i) > 0 && (buildOptions(st, i).length || moveOptions(st, i).length))) { st.cur = i; offerQueued(st); return st; }
   }
-  return combatPhase(st); // pasaron todos
+  return retreatPhase(st);
+}
+/** Sectores propios, vecinos y sin enemigos adonde puede retirarse la flota de `pl` que está en (q, r). */
+export function retreatTargets(st, pl, q, r) {
+  const c = st.map[key(q, r)]; if (!c || !hostiles(st, c, pl) || !myShips(c, pl).some(s => !D.SHIPS[s.type].static)) return [];
+  return links(st, q, r, pl).filter(([x, y]) => { const o = st.map[key(x, y)]; return o && o.owner === pl && !hostiles(st, o, pl); });
+}
+/** Antes del combate: cada flota en un sector disputado puede retirarse (empezando por quien empieza la ronda). */
+function retreatPhase(st) {
+  const N = st.players.length, order = Array.from({ length: N }, (_, k) => (st.start + k) % N);
+  st.retreatQ = [];
+  for (const pl of order) for (const [k, c] of Object.entries(st.map)) if (myShips(c, pl).length && retreatTargets(st, pl, ...unkey(k)).length) st.retreatQ.push({ pl, k });
+  if (!st.retreatQ.length) return combatPhase(st);
+  st.phase = 'retreat';
+  return st;
+}
+/** Quiénes con quién puede intercambiar embajadores (4 o más jugadores): vecinos (sectores conectados), sin naves en sectores del otro. */
+export function treatyTargets(st, i) {
+  const N = st.players.length, P = st.players[i];
+  if (N < 4 || st.phase !== 'actions' || st.pending || st.proposal || st.cur !== i) return [];
+  const mine = (st.treaties || []).filter(t => t.includes(i)).length; if (mine >= D.MAX_TREATIES) return [];
+  const out = [];
+  for (let j = 0; j < N; j++) {
+    if (j === i || allied(st, i, j) || (P.asked || []).includes(j) || (st.treaties || []).filter(t => t.includes(j)).length >= D.MAX_TREATIES) continue;
+    const hostileIn = (a, b) => owned(st, b).some(k => st.map[k].ships.some(s => s.pl === a));
+    if (hostileIn(i, j) || hostileIn(j, i)) continue;
+    const near = owned(st, i).some(k => links(st, ...unkey(k), i).some(([x, y]) => st.map[key(x, y)]?.owner === j));
+    if (near) out.push(j);
+  }
+  return out;
 }
 /** Si al jugador le quedó un descubrimiento por elegir (de una batalla), se le ofrece al empezar su turno. */
 function offerQueued(st) {
@@ -524,8 +632,10 @@ function groupsOf(st, c, side) {
   return [...new Set(myShips(c, side).map(s => s.type))].map(t => ({ side, type: t, ...blueprint(P, t), units: myShips(c, side).filter(s => s.type === t) }));
 }
 const alive = g => g.units.filter(u => u.dmg <= g.hull);
+function factionsIn(st, c) { const out = []; if (c.npc.length) out.push('N'); for (const s of c.ships) if (!out.includes(s.pl)) out.push(s.pl); return out; }
 const isHostile = (st, a, b) => {
   if (a === b) return false;
+  if (allied(st, a, b)) return false;
   const ally = s => s !== 'N' && flags(st.players[s]).ancientFriends;
   if (a === 'N' && ally(b)) return false; if (b === 'N' && ally(a)) return false;
   return true;
@@ -631,7 +741,7 @@ function combatPhase(st) {
 function upkeepPhase(st) {
   st.broke = [];
   st.players.forEach((P, i) => {
-    const inc = production(st, i).creditos, cost = upkeep(st, i);
+    const inc = production(st, i).creditos + D.AMB_INCOME * (st.treaties || []).filter(t => t.includes(i)).length, cost = upkeep(st, i);
     P.res.creditos += inc - cost;
     ev(st, { kind: 'upkeep', pl: i, income: inc, cost });
     if (P.res.creditos < 0) st.broke.push(i);
@@ -645,7 +755,7 @@ function settleCheck(st, i) {
 }
 function production2(st) {
   st.players.forEach((P, i) => { const p = production(st, i); P.res.ciencia += p.ciencia; P.res.metal += p.metal; });
-  for (const P of st.players) { P.onActions = 0; P.colonyUsed = 0; P.passed = false; }
+  for (const P of st.players) { P.onActions = 0; P.colonyUsed = 0; P.passed = false; P.asked = []; }
   st.start = st.firstPass ?? st.start; st.firstPass = null; st.cur = st.start; st.phase = 'actions';
   st.round++;
   ev(st, { kind: 'round', round: st.round });

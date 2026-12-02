@@ -9,6 +9,9 @@ import { levelSelect, startBots } from '../../core/ai/ui.js?v=2';
 import { createRng } from '../../core/rng.js';
 import { LEVEL_NAME } from '../../core/ai/bot.js?v=2';
 import nebulaGame from './index.js';
+import { preload } from '../../core/env/models.js';
+import { MODEL_URLS } from './ships3d.js';
+import { winChance } from './bots.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -22,7 +25,7 @@ const rng = createRng();
 renderPicker('nebula'); mountStatsButton('nebula');
 
 let state = null, bots = null, mode = null, rotIx = 0, moveFrom = null, animating = false, designShip = 'interceptor', designSlot = null;
-let setup = { n: 4, short: false, players: NAMES.map((name, i) => ({ name, color: PALETTE[i], bot: i === 0 ? '' : 'medio', species: 'random' })) };
+let setup = { n: 4, short: false, exp: [], players: NAMES.map((name, i) => ({ name, color: PALETTE[i], bot: i === 0 ? '' : 'medio', species: 'random' })) };
 try { const s = JSON.parse(localStorage.getItem('nebula-setup') || 'null'); if (s) setup = { ...setup, ...s, players: setup.players.map((p, i) => ({ ...p, ...(s.players?.[i] || {}) })) }; } catch { }
 
 // ───────── sonido (sintetizado, sin archivos) ─────────
@@ -64,7 +67,11 @@ function play(seat, a) {
     // las batallas se ven sobre el mapa de antes: después se muestra el resultado
     animating = true; W.renderMap(prev, prev.players.map(p => p.color)); W.setMarks([]); W.setGhost(null); renderAct();
     toast(`⚔️ ${battles.length === 1 ? 'Hay una batalla' : `Hay ${battles.length} batallas`}`, '#ff7b54');
-    W.playBattles(state.events, allBots() ? 2.5 : 1).finally(() => { animating = false; afterRound(prev); render(); });
+    W.playBattles(state.events, allBots() ? 2.5 : 1).finally(() => {
+      animating = false;
+      for (const b of battles) for (const [side, list] of Object.entries(b.lost)) if (side !== 'N') W.crew.react(+side, list.length ? 'sad' : 'cheer');
+      afterRound(prev); render();
+    });
     return true;
   }
   afterRound(prev); render();
@@ -72,7 +79,7 @@ function play(seat, a) {
 }
 function afterRound(prev) {
   if (prev.round !== state.round || state.phase === 'over') { sfx.round(); toast(state.phase === 'over' ? 'Fin de la partida' : `Ronda ${state.round}`); }
-  if (state.phase === 'over') setTimeout(showOver, 900);
+  if (state.phase === 'over') { for (const w of state.winners || []) W.crew.react(w, 'cheer'); setTimeout(showOver, 900); }
 }
 const act = a => play(viewer(), a);
 function onEvents(evs) {
@@ -83,6 +90,8 @@ function onEvents(evs) {
     else if (e.kind === 'build') sfx.build();
     else if (e.kind === 'research') sfx.research();
     else if (e.kind === 'battle') { e.shots.forEach((s, k) => setTimeout(() => (s.kill ? sfx.boom() : sfx.laser()), 700 + k * 150)); }
+    else if (e.kind === 'research' || e.kind === 'build') W.crew.react(e.pl, 'cheer');
+    else if (e.kind === 'pass' && state.firstPass === e.pl) W.crew.react(e.pl, 'hello');
   }
 }
 
@@ -104,6 +113,7 @@ function render() {
     if (p?.kind === 'build' && p.left > 0) marks = mk([...new Set(R.buildOptions(state, me).map(b => D.key(b.q, b.r)))].map(D.unkey), 'build', '#ffd166');
     if (p?.kind === 'move' && p.left > 0) marks = moveFrom ? mk(R.moveTargets(state, me, moveFrom.q, moveFrom.r, moveFrom.ship), 'moveTo', '#ff7b54') : mk([...new Set(R.moveOptions(state, me).map(m => D.key(m.q, m.r)))].map(D.unkey), 'moveFrom', '#7af0ff');
   }
+  if (state.phase === 'retreat' && myTurn()) marks = R.legalActions(state, me).filter(a => a.type === 'retreat').map(a => ({ q: a.to[0], r: a.to[1], kind: 'retreat', color: '#06d6a0' }));
   if (state.phase === 'bankrupt' && R.actors(state).includes(me) && !isBot(me)) marks = R.owned(state, me).map(k => { const [q, r] = D.unkey(k); return { q, r, kind: 'abandon', color: '#ff7b54' }; });
   W.setMarks(marks);
   renderTop(); renderMe(); renderAct(); renderLog();
@@ -115,7 +125,7 @@ function renderTop() {
   $('#players').innerHTML = state.players.map((P, i) => {
     const flow = R.production(state, i).creditos - R.upkeep(state, i), ships = Object.values(state.map).reduce((a, c) => a + R.myShips(c, i).length, 0);
     return `<div class="pl panel ${R.actors(state).includes(i) ? 'cur' : ''}" style="--pc:${P.color}" title="${esc(D.SPECIES[P.species].name)}: ${esc(D.SPECIES[P.species].txt)}"><div class="nm"><span style="color:${P.color}">●</span> ${esc(P.name)}${isBot(i) ? ` <small class="mute">🤖 ${LEVEL_NAME[state.botLevels[i]]}</small>` : ''}${P.passed ? ' <small class="mute">· pasó</small>' : ''}</div>
-      <div class="st"><span title="Puntos">★ <b>${R.vp(state, i)}</b></span><span title="Créditos">🪙 <b>${P.res.creditos}</b></span><span title="Créditos por ronda (ingreso − mantenimiento)" class="${flow < 0 ? 'warn' : ''}">${flow >= 0 ? '+' : ''}${flow}</span><span title="Naves">🚀 <b>${ships}</b></span><span title="Discos de influencia libres">◉ <b>${R.discsLeft(state, i)}</b></span></div></div>`;
+      <div class="st"><span title="Puntos">★ <b>${R.vp(state, i)}</b></span><span title="Créditos">🪙 <b>${P.res.creditos}</b></span><span title="Créditos por ronda (ingreso − mantenimiento)" class="${flow < 0 ? 'warn' : ''}">${flow >= 0 ? '+' : ''}${flow}</span><span title="Naves">🚀 <b>${ships}</b></span><span title="Discos de influencia libres">◉ <b>${R.discsLeft(state, i)}</b></span>${(state.treaties || []).filter(t => t.includes(i)).map(t => t[0] === i ? t[1] : t[0]).map(j => `<span title="Embajadores con ${esc(state.players[j].name)}" style="color:${state.players[j].color}">🤝</span>`).join('')}${state.traitor === i ? '<span title="Traidor: −2 puntos" class="warn">⚠</span>' : ''}</div></div>`;
   }).join('');
 }
 function renderMe() {
@@ -142,7 +152,26 @@ function renderAct() {
     el.innerHTML = `<div class="hint"><b class="warn">¡No te alcanzan los créditos!</b> Te faltan ${-P.res.creditos} 🪙<small>Cambiá recursos por créditos o tocá un sector tuyo (naranja) para abandonarlo.</small></div><div class="btns">${L.filter(a => a.type === 'trade').map(a => `<button data-trade="${a.give}">${rate} ${EM[a.give]} → 1 🪙</button>`).join('')}${L.some(a => a.type === 'settle') ? '<button data-a="settle">Quedarse en cero</button>' : ''}</div>`;
     return;
   }
-  if (!myTurn()) { const who = state.players[state.cur]; el.innerHTML = `<div class="hint">Turno de <b style="color:${who.color}">${esc(who.name)}</b>${isBot(state.cur) ? ' 🤖 pensando…' : ''}</div>`; return; }
+  if (!myTurn()) { const w = R.actors(state)[0], who = state.players[w]; el.innerHTML = `<div class="hint">${state.phase === 'retreat' ? 'Antes del combate: ' : state.proposal ? 'Propuesta de embajadores: ' : 'Turno de '}<b style="color:${who.color}">${esc(who.name)}</b>${isBot(w) ? ' 🤖 pensando…' : ''}</div>`; return; }
+  if (state.phase === 'retreat') {
+    const it = state.retreatQ[0], c = state.map[it.k], [q, r] = D.unkey(it.k);
+    const mine = Object.values(D.SHIPS).length && D.SHIP_TYPES.map(t => [t, c.ships.filter(x => x.pl === i && x.type === t).length]).filter(([, n]) => n).map(([t, n]) => SHIP_EM[t] + n).join(' ');
+    const foes = [...c.npc.map(n => D.NPC[n.type].name), ...[...new Set(c.ships.filter(x => x.pl !== i).map(x => x.pl))].map(pl => state.players[pl].name)].join(', ');
+    const chance = Math.round(100 * winChanceAt(c, i));
+    el.innerHTML = `<div class="hint">⚔️ Va a haber combate en un sector: tu flota ${mine} contra ${esc(foes)} (chance de ganar ≈ ${chance} %)<small>Podés retirarla a un sector tuyo vecino (verde): recibe un disparo al irse.</small></div><div class="btns">${R.legalActions(state, i).filter(a => a.type === 'retreat').map(a => { const k = a.to.join(','), S = D.SECTOR[state.map[k].t]; return `<button data-ret="${k}">Retirar ${k === state.players[i].home ? 'a tu mundo de origen' : S.portal ? 'al portal' : `al sector ${S.id}`}</button>`; }).join('')}<button class="main" data-a="stay">Quedarse y pelear</button></div>`;
+    W.focus?.(q, r);
+    return;
+  }
+  if (state.proposal) {
+    const from = state.players[state.proposal.from];
+    el.innerHTML = `<div class="hint">🤝 <b style="color:${from.color}">${esc(from.name)}</b> te propone intercambiar embajadores<small>Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda. Si después alguno mete naves en sectores del otro, rompe el acuerdo y queda como Traidor (−2 puntos).</small></div><div class="btns"><button class="main" data-a="treatyYes">Aceptar</button><button data-a="treatyNo">Rechazar</button></div>`;
+    return;
+  }
+  if (P.passed && !p) {
+    const L = R.legalActions(state, i), rx = w => L.some(a => a.type === 'react' && a.what === w);
+    el.innerHTML = `<div class="hint">Ya pasaste: podés reaccionar una vez (con un disco) o seguir pasando<small>La ronda termina cuando pasan todos.</small></div><div class="btns"><button data-react="build" ${rx('build') ? '' : 'disabled'}>🏗 Construir 1</button><button data-react="upgrade" ${rx('upgrade') ? '' : 'disabled'}>🛠 Mejorar 1</button><button data-react="move" ${rx('move') ? '' : 'disabled'}>🚀 Mover 1</button><button class="main" data-a="pass">Seguir pasando</button></div>`;
+    return;
+  }
   if (p?.kind === 'explore' && p.t != null) {
     const S = D.SECTOR[p.t], rots = R.validRotations(state, i, p.t, p.q, p.r), canInf = !S.def && R.discsLeft(state, i) > 0;
     const what = [S.vp && `★${S.vp}`, S.sq.length && `${S.sq.length} planeta${S.sq.length > 1 ? 's' : ''}`, S.art && 'artefacto', S.disc && 'descubrimiento', S.def === 'ancient' && '<span class="warn">Antiguos: hay que vencerlos con naves</span>'].filter(Boolean).join(' · ');
@@ -156,7 +185,8 @@ function renderAct() {
     return;
   }
   const colN = R.colonySpots(state, i).length;
-  const extra = `<button id="aCol" class="${mode === 'colonize' ? 'on' : ''}" ${colN ? '' : 'disabled'} title="Llevá población de tus pistas a planetas libres de tus sectores (no gasta acción)">🛸 Colonizar</button><button id="aTrade" title="Cambiá recursos (${D.SPECIES[P.species].trade} por 1)">⇄</button>`;
+  const tt = R.treatyTargets(state, i);
+  const extra = `${tt.length ? '<button id="aTreaty" title="Proponer embajadores a un vecino">🤝</button>' : ''}<button id="aCol" class="${mode === 'colonize' ? 'on' : ''}" ${colN ? '' : 'disabled'} title="Llevá población de tus pistas a planetas libres de tus sectores (no gasta acción)">🛸 Colonizar</button><button id="aTrade" title="Cambiá recursos (${D.SPECIES[P.species].trade} por 1)">⇄</button>`;
   if (p) {
     const txt = {
       explore: 'Podés explorar otra vez: tocá un lugar marcado',
@@ -177,6 +207,11 @@ function renderAct() {
 }
 function renderLog() { $('#log').innerHTML = state.log.slice(-14).map(t => `<div>${esc(t)}</div>`).join(''); $('#log').scrollTop = 1e9; }
 
+function winChanceAt(c, i) {
+  const grp = side => side === 'N' ? [...new Set(c.npc.map(n => n.type))].map(t => ({ ...D.NPC[t], missiles: [], n: c.npc.filter(n => n.type === t).length })) : [...new Set(c.ships.filter(x => x.pl === side).map(x => x.type))].map(t => ({ ...R.blueprint(state.players[side], t), n: c.ships.filter(x => x.pl === side && x.type === t).length }));
+  const foes = [...(c.npc.length ? grp('N') : []), ...[...new Set(c.ships.filter(x => x.pl !== i && !R.allied(state, x.pl, i)).map(x => x.pl))].flatMap(grp)];
+  return winChance(grp(i), foes, rng, 200);
+}
 // ───────── botones ─────────
 $('#act').onclick = e => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
@@ -191,6 +226,9 @@ $('#act').onclick = e => {
   if (b.dataset.disc) return act({ type: 'discovery', use: b.dataset.disc === '1' });
   if (b.dataset.trade) return act({ type: 'trade', give: b.dataset.trade, get: 'creditos' });
   if (b.dataset.act) { mode = null; return act({ type: 'action', what: b.dataset.act }); }
+  if (b.dataset.react) return act({ type: 'react', what: b.dataset.react });
+  if (b.dataset.ret) return act({ type: 'retreat', to: b.dataset.ret.split(',').map(Number) });
+  if (b.id === 'aTreaty') { const tt = R.treatyTargets(state, viewer()); modal(`<h2>🤝 Embajadores</h2><p class="mute">Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda. Si alguno mete naves en sectores del otro, rompe el acuerdo y queda como Traidor (−2 puntos).</p><div class="row">${tt.map(j => `<button data-tr="${j}" style="border-color:${state.players[j].color}">Proponer a ${esc(state.players[j].name)}</button>`).join('')}</div><div class="row" style="justify-content:flex-end"><button data-close>Cancelar</button></div>`); $('#modalBox').onclick = ev => { const x = ev.target.closest('button'); if (!x) return; closeModal(); if (x.dataset.tr) act({ type: 'treaty', to: +x.dataset.tr }); }; return; }
   if (b.dataset.a) { mode = null; return act({ type: b.dataset.a }); }
 };
 $('#me').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'seeBp') openDesigner(true); if (b.id === 'seeTech') openResearch(true); };
@@ -258,6 +296,7 @@ W.canvas.addEventListener('pointerup', e => {
   const [q, r] = D.unkey(hit.key), me = viewer(), c = state.map[hit.key];
   if (state.phase === 'bankrupt' && !isBot(me) && R.actors(state).includes(me)) { if (c?.owner === me && confirm('¿Abandonar este sector? Se van sus cubos y baja el mantenimiento.')) act({ type: 'abandon', q, r }); return; }
   if (!myTurn()) return;
+  if (state.phase === 'retreat') { if (R.legalActions(state, me).some(a => a.type === 'retreat' && a.to[0] === q && a.to[1] === r)) act({ type: 'retreat', to: [q, r] }); return; }
   const p = state.pending;
   if ((mode === 'explore' && !p) || (p?.kind === 'explore' && p.t == null)) { if (R.exploreTargets(state, me).some(([a, b]) => a === q && b === r)) { mode = null; act({ type: 'explore', q, r }); } return; }
   if (p?.kind === 'influence') {
@@ -316,6 +355,9 @@ $('#btnHelp').onclick = () => modal(`<h2>Cómo se juega</h2>
   <p><b>En tu turno</b> hacés una acción (usa un disco de influencia) o pasás: <b>🔭 Explorar</b> (dar vuelta sectores nuevos), <b>📡 Influir</b> (tomar o soltar sectores; recupera 2 naves colonia), <b>🔬 Investigar</b> (comprar tecnología con ciencia), <b>🛠 Mejorar</b> (cambiar piezas de los planos de tus naves), <b>🏗 Construir</b> (naves y estructuras con metal) y <b>🚀 Mover</b> (naves por agujeros de gusano). Gratis: <b>🛸 Colonizar</b> y <b>⇄ Cambiar</b> recursos.</p>
   <p><b>El costo:</b> cada acción y cada sector usan un disco. Al final de la ronda pagás un mantenimiento en créditos que crece con los discos usados; si no alcanza, hay quiebra.</p>
   <p><b>Combate:</b> al final de la ronda, donde hay naves enemigas (o Antiguos, Guardianes, el Núcleo) se pelea. Primero los misiles; después, por iniciativa, cada tipo de nave tira sus dados: 🟡 1 de daño, 🟠 2, 🔴 4. Pega con 6 o más (dado + computadoras − escudos); un 6 siempre pega y un 1 siempre falla. Una nave se destruye cuando el daño supera su casco. Después, las naves atacan la población enemiga; un sector sin defensa ni población lo toma quien tiene las naves ahí. Pelear da reputación.</p>
+  <p><b>Después de pasar</b> seguís teniendo turno mientras otros juegan: podés <b>reaccionar</b> (construir, mejorar o mover una vez, con un disco) o seguir pasando.</p>
+  <p><b>Retirada:</b> antes del combate, cada flota en un sector disputado puede irse a un sector tuyo vecino sin enemigos; recibe un disparo al irse.</p>
+  <p><b>🤝 Embajadores</b> (4 o más jugadores): con un vecino sin naves en sectores del otro. Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda; meter naves en sectores del aliado rompe el acuerdo y deja la ficha de Traidor (−2).</p>
   <p class="mute">Mouse: arrastrá para mover, rueda para acercar, botón derecho para girar.</p>
   <div class="row" style="justify-content:flex-end"><button data-close>Cerrar</button></div>`, true);
 $('#modalBox').addEventListener('click', e => { if (e.target.closest('[data-close]') && !e.target.closest('#again')) closeModal(); });
@@ -334,7 +376,9 @@ function renderSetup() {
   $('#count').innerHTML = [2, 3, 4, 5, 6].map(n => `<button data-n="${n}" class="${n === setup.n ? 'on' : ''}">${n}</button>`).join(' ');
   $('#plist').innerHTML = setup.players.slice(0, setup.n).map((p, i) => `<div class="prow" style="grid-template-columns:22px 1fr auto auto"><span class="dot" style="color:${p.color};background:${p.color}"></span><input data-name="${i}" value="${esc(p.name)}" maxlength="14">${speciesSelect(i, p.species)}${levelSelect(`data-lvl="${i}"`, p.bot)}</div>`).join('');
   $('#short').checked = setup.short;
+  $('#exps').innerHTML = Object.entries(D.EXPANSIONS).map(([k, x]) => `<label class="row" title="${esc(x.txt)}"><input type="checkbox" data-exp="${k}" ${setup.exp.includes(k) ? 'checked' : ''}> ${esc(x.name)} <small class="mute">${esc(x.txt)}</small></label>`).join('');
 }
+$('#exps').onchange = e => { const k = e.target.dataset.exp; if (!k) return; setup.exp = e.target.checked ? [...new Set([...setup.exp, k])] : setup.exp.filter(x => x !== k); };
 $('#count').onclick = e => { const b = e.target.closest('[data-n]'); if (b) { setup.n = +b.dataset.n; renderSetup(); } };
 $('#plist').oninput = e => { const t = e.target; if (t.dataset.name != null) setup.players[t.dataset.name].name = t.value; if (t.dataset.lvl != null) setup.players[t.dataset.lvl].bot = t.value; if (t.dataset.sp != null) setup.players[t.dataset.sp].species = t.value; };
 $('#plist').onchange = $('#plist').oninput;
@@ -343,7 +387,7 @@ $('#start').onclick = () => {
   try { localStorage.setItem('nebula-setup', JSON.stringify(setup)); } catch { }
   const ps = setup.players.slice(0, setup.n), pool = [...D.SPECIES_IDS].filter(s => !ps.some(p => p.species === s));
   const species = ps.map(p => (p.species && p.species !== 'random' ? p.species : pool.splice(rng.int(pool.length), 1)[0] || 'humanos'));
-  state = R.newGame({ players: ps.map(p => ({ name: p.name.trim() || 'Jugador', color: p.color })), short: setup.short, species }, rng);
+  state = R.newGame({ players: ps.map(p => ({ name: p.name.trim() || 'Jugador', color: p.color })), short: setup.short, species, exp: setup.exp }, rng);
   state.botLevels = Object.fromEntries(ps.map((p, i) => [i, p.bot || null]));
   state.startedAt = Date.now();
   begin();
@@ -364,5 +408,7 @@ function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now;
 requestAnimationFrame(loop);
 openSetup();
 W.crew.setPlayers(setup.players.slice(0, setup.n));
+// los modelos de las naves: cuando terminan de cargar, el mapa se vuelve a armar con ellos
+preload(Object.values(MODEL_URLS)).then(() => { if (state && !animating) { W.resetMap(); render(); } });
 
 if (new URLSearchParams(location.search).has('debug')) window.nebula = { R, D, W, get state() { return state; }, set state(s) { state = s; render(); }, act, play, render };

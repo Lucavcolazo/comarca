@@ -4,6 +4,7 @@
 //
 // Escala: 1 unidad ≈ 4,5 cm, como la sala medieval. La tapa de la mesa está en y = 0 y el piso en y = -17.
 import * as THREE from 'three';
+import { loadModel, instance, animate } from './models.js';
 
 export const FLOOR = -17;
 export const TABLE_RADIUS = 22;
@@ -200,25 +201,45 @@ function buildCrew(color, kind) {
   g.userData = { torso, head, visor, halo };
   return g;
 }
+/**
+ * La tripulación: una figura por jugador alrededor de la mesa. Con `modelFor(jugador, i)` (url de un GLB animado) se usa ese modelo
+ * —con su animación de reposo y reacciones— y mientras carga (o si falla) se ve la figura hecha con geometría.
+ */
 export class Crew {
-  constructor(scene) { this.scene = scene; this.list = []; this.key = ''; }
+  constructor(scene, { modelFor = null, height = 30 } = {}) { this.scene = scene; this.list = []; this.key = ''; this.modelFor = modelFor; this.height = height; }
   setPlayers(players) {
-    const key = players.map(p => p.name + p.color).join('|'); if (key === this.key) return; this.key = key;
+    const key = players.map(p => p.name + p.color + (p.species || '')).join('|'); if (key === this.key) return; this.key = key;
     for (const s of this.list) this.scene.remove(s.group);
     this.list = players.map((p, i) => {
       const a = (i / players.length) * Math.PI * 2, group = buildCrew(p.color, i);
       group.position.set(Math.sin(a) * 31, 0, Math.cos(a) * 31); group.rotation.y = a + Math.PI;
-      const label = nameSprite(p.name, p.color); label.position.set(0, FLOOR + 27, 0); group.add(label);
+      const label = nameSprite(p.name, p.color); label.position.set(0, FLOOR + this.height + 4, 0); group.add(label);
       this.scene.add(group);
-      return { group, phase: i * 1.7, color: p.color };
+      const s = { group, phase: i * 1.7, color: p.color, anim: null };
+      const url = this.modelFor?.(p, i);
+      if (url) loadModel(url).then(m => {
+        if (!this.list.includes(s)) return;
+        const fig = instance(m, { height: this.height, color: p.color, mix: 0.28 }); fig.position.y = FLOOR;
+        for (const c of [...group.children]) if (c !== label && c !== group.userData.halo) c.visible = false;
+        group.add(fig); s.anim = animate(fig, m); s.anim.play('Idle') || s.anim.play('Flying_Idle');
+        s.anim.mixer.addEventListener('finished', () => s.anim.play(s.anim.has('Idle') ? 'Idle' : 'Flying_Idle'));
+        group.userData.halo.position.y = FLOOR + this.height + 1.5;
+      }).catch(() => { });
+      return s;
     });
+  }
+  /** Una reacción: 'cheer' (festeja), 'sad' (se lamenta), 'hello' (saluda: le toca). */
+  react(i, kind) {
+    const s = this.list[i]; if (!s?.anim) return;
+    const names = { cheer: ['Yes', 'Wave', 'Dance', 'Hello'], sad: ['No', 'HitReact', 'HitRecieve_1'], hello: ['Wave', 'Hello', 'Yes'] }[kind] || [];
+    for (const n of names) if (s.anim.has(n)) { s.anim.play(n, { once: true }); return; }
   }
   update(dt, t, cur) {
     this.list.forEach((s, i) => {
       const u = s.group.userData, on = i === cur;
-      u.torso.position.y = -17 + 13 + Math.sin(t * 1.4 + s.phase) * 0.12;
-      u.head.rotation.y = Math.sin(t * 0.5 + s.phase) * 0.25;
-      u.halo.visible = on; if (on) { u.halo.rotation.z = t * 2; u.halo.position.y = -17 + 23.3 + Math.sin(t * 3) * 0.2; }
+      if (s.anim) s.anim.mixer.update(dt);
+      else { u.torso.position.y = -17 + 13 + Math.sin(t * 1.4 + s.phase) * 0.12; u.head.rotation.y = Math.sin(t * 0.5 + s.phase) * 0.25; }
+      u.halo.visible = on; if (on) { u.halo.rotation.z = t * 2; }
     });
   }
 }
