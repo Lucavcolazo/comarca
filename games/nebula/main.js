@@ -416,7 +416,7 @@ W.canvas.addEventListener('pointermove', e => {
 // ───────── final ─────────
 function showOver() {
   const res = nebulaGame.result(state);
-  modal(`<h2>Resultados</h2>${res.ranking.map((x, k) => `<div class="kv" style="font-size:15px"><span><b style="color:${x.color}">${k + 1}. ${esc(x.name)}</b> <small class="mute">${Object.entries(x.breakdown).filter(([, v]) => v).map(([k2, v]) => `${k2} ${v}`).join(' · ')}</small></span><b>${x.points} ★</b></div>`).join('')}
+  modal(`<h2>Resultados</h2>${res.ranking.map((x, k) => `<div class="kv" style="font-size:15px"><span><b style="color:${x.color}">${k + 1}. ${esc(x.name)}</b> <small class="mute">${Object.entries(x.breakdown).filter(([, v]) => v).map(([k2, v]) => `${k2} ${v}`).join(' · ')}</small></span><b style="white-space:nowrap;margin-left:10px">${res.winners.includes(x.seat) ? '🏆 ' : ''}${x.points} ★</b></div>`).join('')}
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button id="again" class="main">Otra partida</button><button data-close>Ver el mapa</button></div>`);
   $('#modalBox').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'again') { closeModal(); if (net.mode) net.leave(); openSetup(); } else closeModal(); };
   if (!state.statsSaved && net.mode !== 'client') { state.statsSaved = true; save(); recordGameEnd(nebulaGame, state, { opts: { short: state.short, exp: state.exp }, bots: seatBots.realBots(state.players.length), durationS: state.startedAt ? (Date.now() - state.startedAt) / 1000 : 0 }).catch(() => { }); }

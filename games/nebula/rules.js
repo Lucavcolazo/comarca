@@ -874,9 +874,11 @@ function finish(st) {
   st.phase = 'over'; st.round = st.rounds; st.pending = null;
   const score = st.players.map((_, i) => finalScore(st, i)), best = Math.max(...score);
   const tied = score.map((s, i) => i).filter(i => score[i] === best);
-  const tot = i => RES.reduce((a, r) => a + st.players[i].res[r], 0), bt = Math.max(...tied.map(tot));
-  st.winners = tied.filter(i => tot(i) === bt); st.winner = st.winners[0];
-  log(st, `Fin de la partida: gana ${st.winners.map(i => st.players[i].name).join(' y ')}`);
+  // desempate por recursos guardados; una alianza cuenta junta (suma los de los dos) y, si gana, ganan los dos
+  const team = i => allianceOf(st, i) || [i];
+  const tot = i => team(i).reduce((x, j) => x + RES.reduce((a, r) => a + st.players[j].res[r], 0), 0), bt = Math.max(...tied.map(tot));
+  st.winners = [...new Set(tied.filter(i => tot(i) === bt).flatMap(team))].sort((a, b) => a - b); st.winner = st.winners[0];
+  log(st, `Fin de la partida: ${st.winners.length > 1 ? 'ganan' : 'gana'} ${st.winners.map(i => st.players[i].name).join(' y ')}`);
   ev(st, { kind: 'over' });
   return st;
 }

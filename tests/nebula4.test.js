@@ -170,3 +170,13 @@ test('partidas completas de bots con todas las expansiones terminan', async () =
     assert.equal(st.phase, 'over');
   }
 });
+
+test('alianzas: si la alianza gana, ganan los dos (aunque uno tenga menos recursos)', () => {
+  let st = cp(game(4, { exp: ['alianzas'] }));
+  st.alliances = [[1, 3]]; st.players[1].res.creditos = 50; st.players[3].res.creditos = 0;
+  for (const P of st.players) P.rep = [];
+  st.players[1].rep = [4, 4, 4, 4]; st.players[3].rep = [4, 4, 4, 4];
+  st.round = st.rounds; st = passAll(st);
+  assert.equal(st.phase, 'over');
+  assert.deepEqual(st.winners, [1, 3]);
+});
