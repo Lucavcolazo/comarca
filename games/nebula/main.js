@@ -17,6 +17,10 @@ import nebulaGame from './index.js';
 import { preload } from '../../core/env/models.js';
 import { MODEL_URLS } from './ships3d.js';
 import { winChance } from './bots.js';
+import { askConfirm } from '../../core/dialog.js';
+import { createAudio } from '../../core/audio.js?v=2';
+import { TRACKS } from './music.js';
+import { openHelp, closeHelp } from './help.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -35,16 +39,19 @@ let setup = { n: 4, short: false, exp: [], players: NAMES.map((name, i) => ({ na
 try { const s = JSON.parse(localStorage.getItem('nebula-setup') || 'null'); if (s) setup = { ...setup, ...s, players: setup.players.map((p, i) => ({ ...p, ...(s.players?.[i] || {}) })) }; } catch { }
 let setupMode = 'local', roomOpts = null, roomSpecies = {}; // sala online: especie elegida por cada jugador (por nombre); la guarda el anfitrión
 
-// ───────── sonido (sintetizado, sin archivos) ─────────
-let AC = null;
-function beep(f = 660, d = 0.12, type = 'sine', g = 0.05, slide = 0) {
-  try {
-    AC ||= new AudioContext(); const o = AC.createOscillator(), v = AC.createGain(), t = AC.currentTime;
-    o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t + d);
-    v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(v).connect(AC.destination); o.start(t); o.stop(t + d + 0.02);
-  } catch { }
-}
-const sfx = { click: () => beep(1200, 0.05, 'square', 0.012), explore: () => { beep(320, 0.5, 'sine', 0.04, 2.2); beep(640, 0.6, 'triangle', 0.015, 1.5); }, claim: () => beep(880, 0.25, 'triangle', 0.04, 1.3), colonize: () => { beep(520, 0.15, 'sine', 0.04); setTimeout(() => beep(780, 0.2, 'sine', 0.03), 90); }, bad: () => beep(180, 0.3, 'sawtooth', 0.025, 0.7), round: () => [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, 0.35, 'triangle', 0.03), i * 110)), build: () => { beep(200, 0.2, 'square', 0.02, 1.8); }, research: () => [700, 900, 1200].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'sine', 0.025), i * 60)), laser: () => beep(1400, 0.12, 'sawtooth', 0.012, 0.4), boom: () => beep(90, 0.5, 'sawtooth', 0.04, 0.5), turn: () => [784, 988, 1175].forEach((f, i) => setTimeout(() => beep(f, 0.3, 'sine', 0.03), i * 120)), nova: () => { beep(60, 1.6, 'sawtooth', 0.06, 0.3); beep(1800, 1.2, 'sine', 0.02, 0.2); } };
+// ───────── sonido: música espacial (OpenGameArt) y efectos grabados (Kenney, CC0), con el panel 🔊 de todos los juegos ─────────
+const A = createAudio({ tracks: TRACKS, dir: 'music/nebula', key: 'nebula-sonido', legacyOff: null });
+const fx = (name, o = {}) => A.sample(`./assets/nebula/sfx/${name}.mp3`, o);
+const pick = (base, n) => base + Math.floor(Math.random() * n);
+const vary = () => 0.92 + Math.random() * 0.16; // cada disparo suena un poquito distinto
+const sfx = {
+  click: () => fx('click', { gain: 0.18 }), explore: () => fx('explore', { gain: 0.5 }), claim: () => fx('claim', { gain: 0.45 }), colonize: () => fx('colonize', { gain: 0.5 }),
+  bad: () => fx('bad', { gain: 0.4 }), round: () => fx('round', { gain: 0.45 }), build: () => fx('build', { gain: 0.55 }), research: () => fx('research', { gain: 0.45 }),
+  laser: big => fx(big ? pick('laserBig', 2) : pick('laser', 3), { gain: 0.32, rate: vary() }), boom: () => fx(pick('boom', 3), { gain: 0.55, rate: vary() }),
+  turn: () => fx('turn', { gain: 0.5 }), nova: () => fx('nova', { gain: 0.8 }), move: () => fx('move', { gain: 0.35 }), shield: () => fx('shield', { gain: 0.45 }),
+  jump: () => fx('jump', { gain: 0.4 }), anomaly: () => fx('anomaly', { gain: 0.5 }), win: () => fx('win', { gain: 0.6 }),
+};
+A.initPanel({ onSfxOn: () => sfx.turn(), onSfxVolume: () => sfx.laser(), onCredits: () => openHelp(state, 'creditos') });
 document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, true);
 
 // ───────── red ─────────
@@ -116,7 +123,7 @@ function show(prev) {
 function afterRound(prev) {
   for (const e of state.events || []) if (e.kind === 'supernova') W.nova(e.q, e.r);
   if (prev && (prev.round !== state.round || state.phase === 'over')) { sfx.round(); toast(state.phase === 'over' ? 'Fin de la partida' : `Ronda ${state.round}`); }
-  if (state.phase === 'over' && prev?.phase !== 'over') { for (const w of state.winners || []) W.crew.react(w, 'cheer'); setTimeout(showOver, 900); }
+  if (state.phase === 'over' && prev?.phase !== 'over') { for (const w of state.winners || []) W.crew.react(w, 'cheer'); sfx.win(); setTimeout(showOver, 900); }
 }
 /** Una jugada de quien mira: online, el cliente se la manda al anfitrión. */
 function act(a) {
@@ -132,10 +139,11 @@ function onEvents(evs) {
     else if (e.kind === 'colonize') sfx.colonize();
     else if (e.kind === 'build') { sfx.build(); W.crew.react(e.pl, 'cheer'); }
     else if (e.kind === 'research' || e.kind === 'develop' || e.kind === 'evolve') { sfx.research(); W.crew.react(e.pl, 'cheer'); }
-    else if (e.kind === 'battle') { e.shots.forEach((s, k) => setTimeout(() => (s.kill ? sfx.boom() : sfx.laser()), 700 + k * 150)); }
+    else if (e.kind === 'battle') { e.shots.forEach((s, k) => setTimeout(() => (s.kill ? sfx.boom() : sfx.laser(s.die === 'r' || s.die === 'o')), 700 + k * 150)); if (e.retreat) sfx.shield(); }
+    else if (e.kind === 'move') sfx.move();
     else if (e.kind === 'pass' && state.firstPass === e.pl) W.crew.react(e.pl, 'hello');
     else if (e.kind === 'supernova') { sfx.nova(); toast('☀️ ¡Supernova! Una estrella explotó', '#ffd166'); }
-    else if (e.kind === 'anomaly') toast(e.from ? '🌀 La anomalía se movió' : '🌀 ¡Apareció una anomalía!', '#b388ff');
+    else if (e.kind === 'anomaly') sfx.anomaly(), toast(e.from ? '🌀 La anomalía se movió' : '🌀 ¡Apareció una anomalía!', '#b388ff');
     else if (e.kind === 'anomalyDead') toast('🌀 ¡La anomalía fue destruida!', '#06d6a0');
     else if (e.kind === 'alliance') { toast(`🔗 ${nm(e.a)} y ${nm(e.b)} forman una alianza`, '#06d6a0'); W.crew.react(e.a, 'cheer'); W.crew.react(e.b, 'cheer'); }
     else if (e.kind === 'treaty') toast(`🤝 ${nm(e.a)} y ${nm(e.b)} intercambian embajadores`, '#7af0ff');
@@ -367,13 +375,13 @@ W.canvas.addEventListener('pointerup', e => {
   const hit = W.pick(e.clientX, e.clientY); if (!hit?.key) return;
   const [q, r] = D.unkey(hit.key), me = viewer(), c = state.map[hit.key];
   if (!myTurn()) return;
-  if (state.phase === 'bankrupt') { if (c?.owner === me && confirm('¿Abandonar este sector? Se van sus cubos y baja el mantenimiento.')) act({ type: 'abandon', q, r }); return; }
+  if (state.phase === 'bankrupt') { if (c?.owner === me) askConfirm({ icon: '🏳️', title: '¿Abandonar este sector?', text: 'Se van sus cubos de población y baja el mantenimiento.', yes: 'Sí, abandonarlo', no: 'No', danger: true }).then(ok => ok && act({ type: 'abandon', q, r })); return; }
   if (state.phase === 'retreat') { if (R.legalActions(state, me).some(a => a.type === 'retreat' && a.to[0] === q && a.to[1] === r)) act({ type: 'retreat', to: [q, r] }); return; }
   const p = state.pending;
   if ((mode === 'explore' && !p) || (p?.kind === 'explore' && p.t == null)) { if (R.exploreTargets(state, me).some(([a, b]) => a === q && b === r)) { mode = null; act({ type: 'explore', q, r }); } return; }
   if (p?.kind === 'influence') {
     if (R.claimTargets(state, me).some(([a, b]) => a === q && b === r)) return act({ type: 'claim', q, r });
-    if (c?.owner === me && hit.key !== state.players[me].home && confirm('¿Soltar este sector? Vuelve el disco y sus cubos.')) return act({ type: 'abandon', q, r });
+    if (c?.owner === me && hit.key !== state.players[me].home) { askConfirm({ icon: '📡', title: '¿Soltar este sector?', text: 'Vuelve el disco de influencia y sus cubos de población vuelven a tus pistas.', yes: 'Sí, soltarlo', no: 'No', danger: true }).then(ok => ok && act({ type: 'abandon', q, r })); return; }
   }
   if (p?.kind === 'build') {
     const opts = R.buildOptions(state, me).filter(b => b.q === q && b.r === r); if (!opts.length) return;
@@ -424,22 +432,14 @@ function showOver() {
 function toast(t, color = '#7af0ff') { const el = document.createElement('div'); el.className = 'toast'; el.style.setProperty('--pc', color); el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
 
 // ───────── ayuda ─────────
-$('#btnHelp').onclick = () => modal(`<h2>Cómo se juega</h2>
-  <p><b>Objetivo:</b> más puntos (★) al final: sectores, artefactos, descubrimientos guardados, reputación (batallas), monolitos, tecnología por rama y lo de tu especie.</p>
-  <p><b>En tu turno</b> hacés una acción (usa un disco de influencia) o pasás: <b>🔭 Explorar</b> (dar vuelta sectores nuevos), <b>📡 Influir</b> (tomar o soltar sectores; recupera 2 naves colonia), <b>🔬 Investigar</b> (comprar tecnología con ciencia), <b>🛠 Mejorar</b> (cambiar piezas de los planos de tus naves), <b>🏗 Construir</b> (naves y estructuras con metal) y <b>🚀 Mover</b> (naves por agujeros de gusano). Gratis: <b>🛸 Colonizar</b> y <b>⇄ Cambiar</b> recursos.</p>
-  <p><b>El costo:</b> cada acción y cada sector usan un disco. Al final de la ronda pagás un mantenimiento en créditos que crece con los discos usados; si no alcanza, hay quiebra.</p>
-  <p><b>Combate:</b> al final de la ronda, donde hay naves enemigas (o Antiguos, Guardianes, el Núcleo) se pelea. Primero los misiles; después, por iniciativa, cada tipo de nave tira sus dados: 🟡 1 de daño, 🟠 2, 🔴 4. Pega con 6 o más (dado + computadoras − escudos); un 6 siempre pega y un 1 siempre falla. Una nave se destruye cuando el daño supera su casco. Después, las naves atacan la población enemiga; un sector sin defensa ni población lo toma quien tiene las naves ahí. Pelear da reputación.</p>
-  <p><b>Después de pasar</b> seguís teniendo turno mientras otros juegan: podés <b>reaccionar</b> (construir, mejorar o mover una vez, con un disco) o seguir pasando.</p>
-  <p><b>Retirada:</b> antes del combate, cada flota en un sector disputado puede irse a un sector tuyo vecino sin enemigos; recibe un disparo al irse.</p>
-  <p><b>🤝 Embajadores</b> (4 o más jugadores): con un vecino sin naves en sectores del otro. Cada uno suma 1 punto y ${D.AMB_INCOME} créditos por ronda; meter naves en sectores del aliado rompe el acuerdo y deja la ficha de Traidor (−2).</p>
-  ${state?.exp?.length ? `<h3>Expansiones de esta partida</h3>${state.exp.map(k => `<p><b>${esc(D.EXPANSIONS[k].name)}:</b> ${esc(D.EXPANSIONS[k].txt)}</p>`).join('')}` : ''}
-  <p><b>Online:</b> el que crea la sala lleva la partida; si se va, otro la toma y se sigue. Con 2 o más personas, los dados salen de lo que revela cada uno (nadie elige el azar) y al final se audita. Para seguir otro día, quien creó la sala vuelve a abrirla con "Seguir la partida online guardada" y cada uno entra con su mismo nombre; mientras falte alguien, juega un bot por él.</p>
-  <p class="mute">Mouse: arrastrá para mover, rueda para acercar, botón derecho para girar.</p>
-  <div class="row" style="justify-content:flex-end"><button data-close>Cerrar</button></div>`, true);
+$('#btnHelp').onclick = () => openHelp(state);
+$('#helpSetup').onclick = () => openHelp(null);
+$('#help').addEventListener('click', e => { if (e.target.closest('[data-hclose]') || e.target.id === 'help') closeHelp(); const a = e.target.closest('a[href^="#h-"]'); if (a) { e.preventDefault(); document.querySelector(a.getAttribute('href'))?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#help').classList.contains('hidden')) closeHelp(); });
 $('#modalBox').addEventListener('click', e => { if (e.target.closest('[data-close]') && !e.target.closest('#again')) closeModal(); });
 $('#btnMenu').onclick = () => {
-  if (net.mode) { if (confirm(net.mode === 'host' ? '¿Salir de la sala? La partida queda guardada para seguirla otro día.' : '¿Salir de la sala?')) { net.leave(); state = null; openSetup(); } return; }
-  if (confirm('¿Volver al inicio? La partida queda guardada.')) openSetup();
+  if (net.mode) { askConfirm({ icon: '🚪', title: '¿Salir de la sala?', text: net.mode === 'host' ? 'La partida queda guardada: la podés volver a abrir otro día con "Seguir la partida online guardada".' : 'Podés volver a entrar con el mismo código y tu mismo nombre.', yes: 'Sí, salir', no: 'Seguir jugando', danger: true }).then(ok => { if (ok) { net.leave(); state = null; openSetup(); } }); return; }
+  askConfirm({ icon: '🏠', title: '¿Volver al inicio?', text: 'La partida queda guardada: la seguís con "Seguir la partida guardada".', yes: 'Sí, volver', no: 'Seguir jugando' }).then(ok => ok && openSetup());
 };
 
 // ───────── guardado ─────────

@@ -102,7 +102,12 @@ Imperios espaciales para 2 a 6 jugadores, inspirado en las mecánicas de los jue
 
 **El entorno espacial (`core/env/space.js`):** en lugar de la sala medieval, la cubierta de observación de una nave con una mesa holográfica; afuera, una nebulosa y estrellas hechas con shaders, un gigante gaseoso con anillos y atmósfera, una luna y una estrella lejana; tripulantes con casco alrededor de la mesa. Todo es geometría y shaders propios (no se descarga nada). `core/env/medieval.js` es la puerta de entrada al entorno medieval (core/hall.js) para los juegos nuevos.
 
-**Falta:** tutorial, sonido y música propios, y que las reglas secretas viajen ocultas en el online (mazo oculto para descubrimientos y reputación).
+- **Ayuda (?):** reglas completas por secciones, con fotos de las naves, los neutrales y los sectores sacadas del mismo 3D, dibujos explicativos (la ronda, el mantenimiento, el dado, los agujeros de gusano) y animaciones (naves girando, una nave cruzando agujeros de gusano y una batalla).
+- **Sonido:** música espacial (OpenGameArt, CC0 y CC BY) y efectos grabados de Kenney (CC0), con el mismo panel 🔊 que los otros juegos. Créditos en `assets/nebula/CREDITOS.md`.
+
+**Falta:** tutorial guiado y que las reglas secretas viajen ocultas en el online (mazo oculto para descubrimientos y reputación).
+
+**Carteles de confirmación:** los tres juegos usan el mismo cartel (`core/dialog.js`) en lugar del del navegador, cada uno con sus colores.
 
 ## Tests
 

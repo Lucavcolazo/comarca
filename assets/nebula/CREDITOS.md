@@ -15,3 +15,23 @@ Todos con licencia **CC0 1.0** (dominio público: se pueden usar, cambiar y publ
 
 Los modelos se tiñen con el color de cada jugador en el juego (la textura original se conserva debajo).
 La base estelar, la defensa del Núcleo, los planetas, el entorno y los efectos son geometría y shaders propios.
+
+## Música (`music/nebula/`)
+
+Bajada de OpenGameArt.org. Los temas cortos se repitieron hasta unos 2,5 minutos (con un final que se apaga) y se pasaron a mp3.
+
+| Archivo | Tema | Autor | Licencia |
+|---|---|---|---|
+| space-graveyard.mp3 | Space Graveyard | TinyWorlds | CC0 |
+| outer-space.mp3 | Outer Space Loop | wipics | CC0 |
+| observing-the-star.mp3 | Another space background track (Observing The Star) | yd | CC0 |
+| galactic-temple.mp3 | Galactic Temple | yd | CC0 |
+| out-there.mp3 | Space Music: Out There | yd | CC0 |
+| planetarium.mp3 | Planetarium (Looping) | Eric Matyas, www.soundimage.org | CC BY 3.0 |
+| spacebound-chill.mp3 | Spacebound | Jan125 | CC BY 4.0 |
+| star-flow.mp3 | Star Flow | Alexandr Zhelanov | CC BY 3.0 |
+| space-theme.mp3 | Space Theme | JSKNYC | CC BY 3.0 |
+
+## Efectos de sonido (`assets/nebula/sfx/`)
+
+Kenney (www.kenney.nl), packs «Sci-Fi Sounds» y «Digital SFX», CC0: láseres, explosiones, campo de fuerza, impactos, propulsores, saltos y tonos. Recortados y pasados a mp3.

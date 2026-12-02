@@ -80,7 +80,7 @@ export const pickables = [];
 let spin = [], floaters = [], mixers = [];
 
 function planetSlots(n) { const out = []; for (let i = 0; i < n; i++) { const a = (i / Math.max(1, n)) * Math.PI * 2 + 0.4; const rr = n === 1 ? 0 : 0.42; out.push(new THREE.Vector3(Math.cos(a) * rr, 0.25, Math.sin(a) * rr)); } return out; }
-function sectorMesh(cell, colors, key) {
+export function sectorMesh(cell, colors, key = "muestra") {
   const S = D.SECTOR[cell.t], g = new THREE.Group();
   const glass = new THREE.Mesh(HEX, glassMat(S.ring)); g.add(glass);
   if (cell.owner != null) { g.add(new THREE.Mesh(OWN_RING, ownMat(colors[cell.owner]))); glass.material = glass.material.clone(); glass.material.emissive = new THREE.Color(colors[cell.owner]); glass.material.emissiveIntensity = 0.12; }

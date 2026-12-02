@@ -12,6 +12,7 @@ import { createAudio } from '../../core/audio.js?v=1';
 import { SecureRoom } from '../../core/crypto/room.js?v=1';
 import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
 import islaGame from './index.js';
+import { askConfirm } from '../../core/dialog.js';
 const { THREE, camera, controls, seats, hands, hall } = W;
 
 const $ = s => document.querySelector(s);
@@ -454,15 +455,11 @@ $('#offer').onclick = e => {
   const resp = R.offerResponder(state), k = b.dataset.tr;
   const who = k === 'reject' && net.mode ? net.seat : k === 'reject' && !net.mode ? resp : resp;
   if (k === 'accept') confirmBox('¿Estás seguro de que querés cerrar el trato?', `${state.players[state.cur].name} da ${resTxt(o.give)} y ${state.players[o.to].name} da ${resTxt(o.get)}.`, 'Sí, cerrar el trato', () => dispatch({ type: 'accept', by: resp }));
-  else if (k === 'reject') confirmBox('¿Estás seguro de que querés rechazar el trato?', 'La propuesta se descarta.', 'Sí, rechazar', () => dispatch({ type: 'reject', by: who }));
+  else if (k === 'reject') confirmBox('¿Estás seguro de que querés rechazar el trato?', 'La propuesta se descarta.', 'Sí, rechazar', () => dispatch({ type: 'reject', by: who }), true);
   else if (k === 'counter') openTrade('counter');
 };
-function confirmBox(title, text, yes, onYes) {
-  $('#confirmBody').innerHTML = `<h2>${esc(title)}</h2><p class="sub">${esc(text)}</p><div class="row2"><button id="cfNo">No, volver</button><button class="big" id="cfYes" style="margin:0">${esc(yes)}</button></div>`;
-  $('#confirm').hidden = false;
-  $('#cfNo').onclick = () => ($('#confirm').hidden = true);
-  $('#cfYes').onclick = () => { $('#confirm').hidden = true; onYes(); };
-}
+// el cartel de confirmación es el mismo de todos los juegos (core/dialog.js)
+function confirmBox(title, text, yes, onYes, danger = false) { askConfirm({ title, text, yes, no: 'No, volver', danger }).then(ok => ok && onYes()); }
 
 // ============ comercio marítimo y armado de tratos ============
 let tradeTo = null, tradeMode = 'bank';
@@ -632,8 +629,8 @@ addEventListener('keydown', e => {
 
 // ============ menú, reglas ============
 $('#btnMenu').onclick = e => { e.stopPropagation(); $('#gameMenu').hidden = !$('#gameMenu').hidden; };
-$('#mNew').onclick = () => { $('#gameMenu').hidden = true; openSetup(); };
-$('#mComarca').onclick = () => { leaveNet(); location.href = './index.html'; };
+$('#mNew').onclick = () => { $('#gameMenu').hidden = true; if (!state || state.phase === 'over') return openSetup(); askConfirm({ icon: '🏝️', title: '¿Empezar una partida nueva?', text: net.mode ? 'Volvés a la pantalla de inicio.' : 'Esta partida queda guardada: la seguís con "Continuar partida".', yes: 'Sí, nueva partida', no: 'Seguir jugando' }).then(ok => ok && openSetup()); };
+$('#mComarca').onclick = () => { $('#gameMenu').hidden = true; askConfirm({ icon: '🏰', title: '¿Ir a Comarca?', text: net.mode ? 'Salís de la sala online.' : 'Esta partida queda guardada.', yes: 'Sí, ir a Comarca', no: 'Quedarme', danger: !!net.mode }).then(ok => { if (ok) { leaveNet(); location.href = './index.html'; } }); };
 $('#btnHelp').onclick = () => openHelp();
 function buildRules() { $('#rulesBody').innerHTML = H.rulesHTML(state); }
 /** Abre la ayuda en una sección (los "?" chiquitos de cada parte del juego). */

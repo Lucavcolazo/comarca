@@ -21,7 +21,7 @@
 } }
 </script>
 <style>
-:root{--panel:rgba(6,14,26,.78);--line:rgba(122,240,255,.22);--ink:#e6f6ff;--mute:#8fb0c4;--cyan:#7af0ff;--gold:#ffd166;--warn:#ff7b54}
+:root{--dlg-bg:#0b1726;--dlg-ink:#e6f6ff;--dlg-mute:#8fb0c4;--dlg-line:rgba(122,240,255,.28);--dlg-accent:#7af0ff;--dlg-accent-ink:#04121c;--dlg-danger:#ff7b54;--dlg-font:Orbitron,'Exo 2',sans-serif;--panel:rgba(6,14,26,.78);--line:rgba(122,240,255,.22);--ink:#e6f6ff;--mute:#8fb0c4;--cyan:#7af0ff;--gold:#ffd166;--warn:#ff7b54}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#020409;color:var(--ink);font:15px/1.35 "Exo 2",system-ui,sans-serif;overflow:hidden}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -83,6 +83,48 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
 @keyframes tin{from{opacity:0;transform:translate(-50%,-8px)}}
 #tip{position:fixed;pointer-events:none;padding:6px 10px;font-size:13px;z-index:50;max-width:260px}
 #me h3{cursor:pointer}
+/* sonido */
+#soundPanel{position:fixed;top:60px;right:10px;width:250px;padding:14px;z-index:45;display:flex;flex-direction:column;gap:10px;font-size:13px}
+#soundPanel[hidden]{display:none}
+#soundPanel.fromSetup{z-index:60;top:70px;right:auto;left:calc(50% - 125px)}
+#btnSound .x,#btnSoundSetup .x{display:none}
+#btnSound.muted .x,#btnSoundSetup.muted .x{display:inline}
+#btnSound.muted .w1,#btnSound.muted .w2,#btnSoundSetup.muted .w1,#btnSoundSetup.muted .w2{display:none}
+.sp-row{display:flex;flex-direction:column;gap:4px}.sp-row label{display:flex;align-items:center;gap:6px;font-weight:600}.sp-row input[type=range]{width:100%;accent-color:var(--cyan)}
+#sNow{color:var(--mute);font-size:12px}
+.row2{display:flex;gap:8px}.row2 button{flex:1;padding:7px 8px;font-size:13px}
+#setup .box{position:relative}
+.setupIcons{position:absolute;top:12px;left:12px;display:flex;gap:6px}.setupIcons button{padding:6px 9px}
+/* ayuda */
+#help{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgba(1,3,8,.6);backdrop-filter:blur(3px)}
+#help .hbox{position:relative;width:min(880px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;padding:18px 20px 6px}
+#help .hbox h2{margin:0 40px 8px 0;color:var(--cyan)}
+#help .hclose{position:absolute;top:12px;right:12px;padding:6px 11px}
+#rulesBody{overflow:auto;padding-right:6px;scroll-behavior:smooth}
+.rules{font-size:14.5px;line-height:1.5;color:#d6e7f2}
+.rules section{padding:8px 0 12px;border-top:1px solid rgba(122,240,255,.12);scroll-margin-top:70px}
+.rules h3{font-family:Orbitron,sans-serif;font-size:15px;letter-spacing:.05em;color:var(--gold);margin:10px 0 8px}
+.rules b{color:#fff}
+.rules ul,.rules ol{margin:4px 0;padding-left:20px}.rules li{margin:3px 0}
+.hspin{display:block;width:100%;height:170px;border-radius:12px;background:radial-gradient(ellipse at 50% 60%,rgba(40,90,140,.35),rgba(4,9,18,.2) 70%)}
+.htoc{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px;position:sticky;top:0;z-index:2;padding:6px 0;background:linear-gradient(rgba(6,14,26,.96),rgba(6,14,26,.88))}
+.htoc a{font-size:12px;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:rgba(122,240,255,.05)}
+.htoc a:hover{border-color:var(--cyan);background:rgba(122,240,255,.14)}
+.hrow{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:8px 0}.hrow p{flex:1;min-width:220px;margin:0}
+.hgrid{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.hgrid figure{margin:0;flex:1;min-width:150px;background:rgba(0,0,0,.22);border:1px solid rgba(122,240,255,.14);border-radius:12px;padding:8px;text-align:center}
+.hgrid figcaption{font-size:12.5px;color:var(--mute);margin-top:4px}.hgrid figcaption b{color:var(--ink)}
+img.hi{display:block;max-width:100%;border-radius:10px}
+img.hi.wide{width:360px}img.hi.full{width:100%}img.hi.sec{width:100%;max-width:240px;margin:0 auto}img.hi.ship{width:150px;margin:0 auto}
+.hanim{width:360px;max-width:100%;height:auto;flex:none}
+.hacts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin:8px 0}
+.hacts div{background:rgba(0,0,0,.22);border:1px solid rgba(122,240,255,.14);border-radius:12px;padding:9px 11px;font-size:13.5px}
+.hspecies{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.hspecies div{background:rgba(0,0,0,.22);border:1px solid rgba(122,240,255,.14);border-radius:12px;padding:8px 11px}
+.hspecies small{color:var(--mute)}
+.hexp li.on{color:#fff}
+.credits{font-size:13px}
+@media (prefers-reduced-motion:reduce){.hanim *{animation:none!important}}
 #me h3::after{content:' ▾';color:var(--mute)}
 #me.mini h3::after{content:' ▸'}
 #me.mini .kv,#me.mini .row{display:none}
@@ -118,6 +160,7 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
 
 <div id="setup">
   <div class="box panel">
+    <div class="setupIcons"><button id="btnSoundSetup" title="Música y sonido"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button><button id="helpSetup" title="Cómo se juega">?</button></div>
     <h1>NÉBULA</h1>
     <div class="gamepick"></div>
     <p class="mute" style="text-align:center;margin-top:-4px">Explorá la galaxia, colonizá planetas y administrá tu influencia: cada acción usa un disco, y cuantos más discos usás, más cuesta mantener tu imperio.</p>
@@ -148,16 +191,23 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
 <div id="top" class="hidden">
   <div id="round" class="panel"></div>
   <div id="players"></div>
-  <div id="menuBtns"><button id="btnHelp" title="Cómo se juega">?</button><button id="btnMenu" title="Volver al inicio">☰</button></div>
+  <div id="menuBtns"><button id="btnSound" title="Sonido y música"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path class="w1" d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M12.8 3.6a6 6 0 0 1 0 8.8"/><path class="x" d="M11 6l4 4M15 6l-4 4"/></svg></button><button id="btnHelp" title="Cómo se juega">?</button><button id="btnMenu" title="Volver al inicio">☰</button></div>
 </div>
 <div id="me" class="panel hidden"></div>
 <div id="act" class="panel hidden"></div>
 <div id="log" class="panel hidden"></div>
 <div id="modal" class="modal hidden"><div class="box panel" id="modalBox"></div></div>
 <div id="tip" class="panel hidden"></div>
+<div id="soundPanel" class="panel" hidden>
+  <div class="sp-row"><label><input type="checkbox" id="sMusic"> Música</label><input type="range" id="sMusicVol" min="0" max="100"></div>
+  <div class="sp-row"><label><input type="checkbox" id="sSfx"> Efectos y avisos</label><input type="range" id="sSfxVol" min="0" max="100"></div>
+  <div id="sNow"></div>
+  <div class="row2"><button id="sNext">Siguiente tema</button><button id="sCredits">Créditos</button></div>
+</div>
+<div id="help" class="hidden"><div class="hbox panel rules" role="dialog" aria-label="Cómo se juega"><button class="hclose" data-hclose title="Cerrar">✕</button><h2>Cómo se juega Nébula</h2><div id="rulesBody"></div></div></div>
 
 <script type="module" src="./core/pwa.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script type="module" src="./games/nebula/main.js?v=2"></script>
+<script type="module" src="./games/nebula/main.js?v=3"></script>
 </body>
 </html>

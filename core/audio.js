@@ -80,6 +80,17 @@ export function createAudio({ tracks = TRACKS, key = 'comarca-sonido', dir = 'mu
     const src = c.createBufferSource(), f = c.createBiquadFilter(); src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
     src.connect(f).connect(sfxOut(c, gain)); src.start(t);
   }
+  // efectos grabados (archivos): se bajan y decodifican una vez y después suenan al instante
+  const bufs = new Map();
+  function load(url) {
+    if (!bufs.has(url)) bufs.set(url, fetch(url).then(r => r.arrayBuffer()).then(b => new Promise((ok, ko) => (audio() || ko()).decodeAudioData(b, ok, ko))).catch(() => null));
+    return bufs.get(url);
+  }
+  /** Hace sonar un archivo de efecto (si los efectos están prendidos). `rate` cambia la altura un poco para que no suene siempre igual. */
+  function sample(url, { gain = 0.6, at = 0, rate = 1 } = {}) {
+    const c = sfxReady(); if (!c) { load(url); return; }
+    load(url).then(buf => { if (!buf) return; const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate; s.connect(sfxOut(c, gain)); s.start(c.currentTime + at); });
+  }
   // campana: fundamental + parciales inarmónicos que se apagan rápido
   function bell(t, freq, vol, dur = 1.6) {
     const ctx = sfxReady(); if (!ctx) return;
@@ -108,7 +119,7 @@ export function createAudio({ tracks = TRACKS, key = 'comarca-sonido', dir = 'mu
    * @param opts.onCredits    qué hacer con el botón "Créditos" (abrir la ayuda en la sección de música)
    */
   function initPanel({ onSfxOn = () => { }, onSfxVolume = () => { }, onCredits = () => { } } = {}) {
-    const toggle = e => { e.stopPropagation(); snd.unlocked = true; const el = $('#soundPanel'); el.hidden = !el.hidden; el.classList.toggle('fromSetup', !!$('#setup') && !$('#setup').hidden); renderPanel(); };
+    const toggle = e => { e.stopPropagation(); snd.unlocked = true; const el = $('#soundPanel'); el.hidden = !el.hidden; el.classList.toggle('fromSetup', !!$('#setup') && !$('#setup').hidden && !$('#setup').classList.contains('hidden')); renderPanel(); };
     $('#btnSound').onclick = toggle; if ($('#btnSoundSetup')) $('#btnSoundSetup').onclick = toggle;
     $('#sMusic').onchange = e => { snd.cfg.musicOn = e.target.checked; save(); applyMusic(); renderPanel(); };
     $('#sMusicVol').oninput = e => { snd.cfg.musicVol = e.target.value / 100; save(); if (snd.music) snd.music.volume = snd.cfg.musicVol; };
@@ -121,5 +132,5 @@ export function createAudio({ tracks = TRACKS, key = 'comarca-sonido', dir = 'mu
     document.addEventListener('pointerdown', e => { const el = $('#soundPanel'); if (!el.hidden && !el.contains(e.target) && !e.target.closest('#btnSound, #btnSoundSetup')) el.hidden = true; });
     renderPanel();
   }
-  return { snd, save, audio, nextTrack, applyMusic, sfxReady, tone, noise, bell, renderPanel, initPanel };
+  return { snd, save, audio, nextTrack, applyMusic, sfxReady, tone, noise, bell, sample, load, renderPanel, initPanel };
 }

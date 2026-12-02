@@ -9,6 +9,7 @@ import { createAudio, TRACKS } from '../../core/audio.js?v=1';
 import { SecureRoom } from '../../core/crypto/room.js?v=1';
 import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
 import comarcaGame from './index.js';
+import { askConfirm } from '../../core/dialog.js';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from '../../core/hall.js?v=10';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -2137,10 +2138,10 @@ $('#gameMenu').onclick = e => {
   if (m === 'back') { el.hidden = true; return; }
   if (m === 'rules') { el.hidden = true; buildRules(); $('#help').hidden = false; return; }
   if (m === 'tiles') { el.hidden = true; showGallery(); return; }
-  if (menuConfirm !== m) { menuConfirm = m; renderGameMenu(); return; } // segundo toque para confirmar
   el.hidden = true; menuConfirm = null;
-  if (m === 'reset') return net.mode ? proposeReset() : restartSame();
-  if (m === 'exit') return exitToMenu();
+  // se confirma con el cartel común de todos los juegos (core/dialog.js)
+  if (m === 'reset') return askConfirm({ icon: '🔄', title: net.mode ? '¿Proponer reiniciar la partida?' : '¿Reiniciar la partida?', text: net.mode ? 'Se reinicia si votan que sí todos los de la sala.' : 'Se empieza desde cero con los mismos jugadores y opciones.', yes: net.mode ? 'Sí, proponer' : 'Sí, reiniciar', no: 'Seguir jugando', danger: !net.mode }).then(ok => ok && (net.mode ? proposeReset() : restartSame()));
+  if (m === 'exit') return askConfirm({ icon: '🚪', title: net.mode ? '¿Salir de la sala?' : '¿Salir al menú principal?', text: net.mode ? 'Si llevabas la partida, otro toma el mando y sigue.' : 'La partida queda guardada: la seguís con "Continuar partida".', yes: net.mode ? 'Sí, salir de la sala' : 'Sí, salir', no: 'Seguir jugando', danger: !!net.mode }).then(ok => ok && exitToMenu());
 };
 // salir al menú principal: en local la partida queda guardada; online te vas de la sala (si eras el anfitrión, otro toma el mando)
 function exitToMenu() {
