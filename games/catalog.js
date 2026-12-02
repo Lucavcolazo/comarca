@@ -3,5 +3,6 @@
 export const CATALOG = [
   { id: 'comarca', nombre: 'Comarca', lema: 'fichas', page: 'index.html' },
   { id: 'isla', nombre: 'La Isla', lema: 'hexágonos', page: 'isla.html' },
+  { id: 'nebula', nombre: 'Nébula', lema: 'galaxia', page: 'nebula.html' },
   { id: 'tictactoe', nombre: 'Ta-te-ti', lema: 'prueba', page: 'play.html?juego=tictactoe', hidden: true },
 ];

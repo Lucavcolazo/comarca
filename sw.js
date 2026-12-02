@@ -5,8 +5,8 @@
 // · three.js, PeerJS y las tipografías (CDN con versión fija): primero lo guardado y se actualiza de fondo.
 // · No se toca: lo que no sea GET, los pedidos por rangos (la música en streaming) ni nada que no sea de estos lugares
 //   (por ejemplo la conexión de las salas online, que no es un archivo).
-const V = 'comarca-v4';
-const SHELL = ['./', './index.html', './isla.html', './play.html', './manifest.webmanifest', './assets/icons/icon-192.png'];
+const V = 'comarca-v5';
+const SHELL = ['./', './index.html', './isla.html', './nebula.html', './play.html', './manifest.webmanifest', './assets/icons/icon-192.png'];
 const CDN = ['cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

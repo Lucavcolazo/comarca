@@ -16,6 +16,7 @@
   ],
   "shortcuts": [
     { "name": "Comarca", "url": "./index.html", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "La Isla", "url": "./isla.html", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "La Isla", "url": "./isla.html", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Nébula", "url": "./nebula.html", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

@@ -75,6 +75,16 @@ En el menú de inicio hay un selector **Comarca · fichas / La Isla · hexágono
 
 Cada hexágono es una ficha con borde claro y relieve propio, con el paisaje hecho a mano con geometría de Three.js. Las texturas de pasto, bosque, arcilla, piedra y arena son fotos CC0 de [Poly Haven](https://polyhaven.com) (en `assets/isla`, achicadas a 512 px y teñidas para que combinen) y el mapa de olas del agua viene de los ejemplos de three.js (MIT).
 
+## Nébula (tercer juego, en construcción)
+
+Imperios espaciales para 2 a 6 jugadores, inspirado en las mecánicas de los juegos de exploración espacial (juego propio: nombres, números y gráficos nuestros). El plan completo está en [docs/plan-galaxia.md](docs/plan-galaxia.md). Se abre en `nebula.html`.
+
+**Etapa 1 (hecha):** mapa de hexágonos en tres anillos alrededor del Núcleo (las pilas de sectores dependen de cuántos son), explorar girando el sector para que sus agujeros de gusano conecten, influir (tomar o soltar sectores), colonizar planetas con naves colonia, tres recursos con pistas de población, discos de influencia con mantenimiento que crece, quiebra, 8 rondas (6 en la partida corta), descubrimientos (usar o guardar por 2 puntos) y puntaje. Bots fácil y medio (el medio gana 85 % contra el fácil en la liga). Partidas en la misma compu, que se guardan solas.
+
+**El entorno espacial (`core/env/space.js`):** en lugar de la sala medieval, la cubierta de observación de una nave con una mesa holográfica; afuera, una nebulosa y estrellas hechas con shaders, un gigante gaseoso con anillos y atmósfera, una luna y una estrella lejana; tripulantes con casco alrededor de la mesa. Todo es geometría y shaders propios (no se descarga nada). `core/env/medieval.js` es la puerta de entrada al entorno medieval (core/hall.js) para los juegos nuevos.
+
+**Falta (próximas etapas):** naves, diseño de naves y combate; tecnología y especies; modelos 3D y efectos de batalla; online; diplomacia y bot ultra; expansiones.
+
 ## Tests
 
 ```bash
