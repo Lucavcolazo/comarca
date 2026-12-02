@@ -15,7 +15,8 @@ export function chooseMove({ game, bots, state, seat, level = 'medio', rng = cre
 }
 export function chooseFromView({ game, bots, view, seat, level = 'medio', rng = createRng(), maxMs = DEFAULT_ULTRA_MS, iterations = Infinity }) {
   if (level === 'ultra') {
-    const probe = bots.determinize(view, seat, rng), n = bots.legal(probe, seat).length;
+    const probe = bots.determinize(view, seat, rng), fx = bots.fixed?.(probe, seat, rng); if (fx) return fx; // lo que el juego decide sin buscar
+    const n = bots.legal(probe, seat).length;
     const r = search({ game, bots, view, seat, rng, timeMs: budgetFor(n, maxMs), iterations });
     return r.action;
   }

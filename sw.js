@@ -5,7 +5,7 @@
 // · three.js, PeerJS y las tipografías (CDN con versión fija): primero lo guardado y se actualiza de fondo.
 // · No se toca: lo que no sea GET, los pedidos por rangos (la música en streaming) ni nada que no sea de estos lugares
 //   (por ejemplo la conexión de las salas online, que no es un archivo).
-const V = 'comarca-v3';
+const V = 'comarca-v4';
 const SHELL = ['./', './index.html', './isla.html', './play.html', './manifest.webmanifest', './assets/icons/icon-192.png'];
 const CDN = ['cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
@@ -16,7 +16,7 @@ self.addEventListener('activate', e => {
 
 const put = async (req, res) => { if (res && (res.ok || res.type === 'opaque')) { try { (await caches.open(V)).put(req, res.clone()); } catch { } } return res; };
 const networkFirst = async req => {
-  try { return await put(req, await fetch(req)); }
+  try { return await put(req, await fetch(req, { cache: 'no-cache' })); } // no-cache: pregunta siempre al servidor si cambió (así nunca se mezclan versiones)
   catch { return (await caches.match(req)) || (await caches.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? await caches.match('./index.html') : Response.error()); }
 };
 const cacheFirst = async req => (await caches.match(req)) || put(req, await fetch(req));

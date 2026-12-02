@@ -15,7 +15,7 @@ export function determinize(view, seat, rng) {
   st.deck = shuffle(rng, expand(st.bag)); st.riverDeck = shuffle(rng, expand(st.riverBag));
   // los mensajes que quedan en el mazo no se ven: se reparten al azar entre los que no salieron
   st.msgDeck = shuffle(rng, [1, 2, 3, 4, 5, 6, 7, 8]).slice(0, view.msgLeft ?? 0);
-  st.undo = null;
+  st.undo = null; st.noUndo = true; st.log = []; // para pensar no hace falta poder deshacer ni el historial (y así copiar el estado sale más barato)
   for (const k of ['bag', 'riverBag', 'msgLeft', 'left', 'canUndo', 'seat']) delete st[k];
   return st;
 }
@@ -49,7 +49,12 @@ function lookahead(st, a, seat, rng) {
 export function policy(st, seat, level, rng) {
   const acts = legal(st, seat); if (!acts.length) return null;
   if (acts.length === 1) return acts[0];
-  if (level === 'rollout') return best(shuffle(rng, [...acts]).slice(0, 5)); // simulaciones: codiciosa sobre pocas opciones, sin errores a propósito
+  if (level === 'rollout') { // simulaciones: codiciosa sobre pocas opciones y sin mirar adelante (tiene que ser rápida)
+    const list = st.phase === 'place' ? shuffle(rng, [...acts]).slice(0, 4) : acts;
+    let bv = -Infinity, ba = list[0];
+    for (const a of list) { const n = R.applyAction(st, { ...a, by: seat }, rng); if (!n || n === st) continue; const v = evaluate(n, seat) + rng.int(1000) * 1e-9; if (v > bv) { bv = v; ba = a; } }
+    return ba;
+  }
   if (level === 'facil') {
     // casi azar: tres de cada diez jugadas son un error (cualquiera); el resto mira solo seis opciones al azar
     if (rng.int(10) < 3) return acts[rng.int(acts.length)];
@@ -71,5 +76,7 @@ export const prior = (st, a, seat, rng) => lookahead(st, a, seat, rng);
 export const rolloutDepth = st => (R.remaining(st) <= 5 ? Infinity : 6);
 export const rolloutPolicy = (st, seat, rng) => policy(st, seat, 'rollout', rng);
 export const priorVisits = 12;
+// Muchas veces hay 30 o más lugares para la ficha: la búsqueda mira a fondo solo los mejores según la primera opinión.
+export const rootWidth = 8;
 // Entre una jugada y la siguiente sale una ficha al azar y eso cambia casi todo lo que se puede hacer: de lo pensado antes se conserva muy poco.
 export const reuse = 0.1;

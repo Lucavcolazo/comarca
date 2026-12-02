@@ -51,8 +51,9 @@ async function handle(m) {
       let action = null;
       if (e && e.gameId === gameId && e.seq === m.seq && level === 'ultra') {
         e.ponder = false; e.s.setView(view);
-        const probe = bots.determinize(view, seat, rng), L = bots.legal(probe, seat);
-        if (L.length <= 1) action = L[0] ?? null;
+        const probe = bots.determinize(view, seat, rng), L = bots.legal(probe, seat), fx = bots.fixed?.(probe, seat, rng);
+        if (fx) action = fx;
+        else if (L.length <= 1) action = L[0] ?? null;
         else { e.s.step({ timeMs: Math.max(1000, budgetFor(L.length, maxMs) - e.s.spent), minIts: 8 }); action = e.s.result().action; } // lo pensado mientras tanto cuenta
       }
       action ??= chooseFromView({ game, bots, view, seat, level, rng, maxMs });

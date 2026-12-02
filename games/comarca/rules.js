@@ -858,7 +858,7 @@ function applyAction0(st, a) {
   if (st.phase === 'over') return st;
   if (a.type === 'place' || a.type === 'abbeyTile') {
     if (st.phase !== 'place') return st;
-    const snap = JSON.stringify({ ...st, undo: null, events: [] });
+    const snap = st.noUndo ? null : JSON.stringify({ ...st, undo: null, events: [] }); // noUndo: estados de simulación de la IA (no deshacen nada)
     if (a.type === 'abbeyTile') {
       if (!abbeySpots(st).some(p => p.x === a.x && p.y === a.y)) return st;
       // la ficha que había robado vuelve al mazo (que no tiene orden)

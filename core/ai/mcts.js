@@ -15,6 +15,8 @@
 //   rolloutDepth(estado)             → (opcional) cuántas jugadas simular antes de evaluar (Infinity = hasta el final)
 //   rolloutPolicy(estado, asiento, rng) → (opcional) jugada rápida para simular; por defecto al azar
 //   prior(estado, jugada, asiento, rng)  → (opcional) [0,1] una primera opinión de cada jugada de la raíz; vale como unas visitas de arranque
+//   rootWidth                        → (opcional) con muchas jugadas posibles, la raíz solo mira las `rootWidth` mejores según `prior`
+//                                       (así el tiempo se gasta en mirar adelante las buenas y no en probar todas una vez)
 //   reuse                            → (opcional) cuánto se conserva de lo pensado al cambiar de raíz: 1 todo, 0 nada (por defecto 0.5).
 //                                       Si entre una jugada y la siguiente sale algo al azar que cambia lo que se puede hacer (una ficha
 //                                       nueva), conviene poco.
@@ -26,7 +28,8 @@ const keyOf = a => { const { by, ...r } = a; return JSON.stringify(r); };
 /** Una búsqueda que se puede seguir de a pedazos. Ver `search` para el uso de una sola vez. */
 export function createSearch({ game, bots, view, seat, rng = createRng(), c = 0.8, now = () => Date.now(), reuse = bots.reuse ?? 0.5 }) {
   const legal = bots.legal || ((st, s) => game.legalActions(st, s).filter(a => a.type !== 'undo'));
-  let root = mk(null, null, seat), cur = view, total = 0, spent = 0;
+  let root = mk(null, null, seat), cur = view, total = 0, spent = 0, rootKeys = null;
+  const rootPrior = new Map(); // opinión de cada jugada de la raíz (se calcula una sola vez por raíz)
   const nSeats = () => (game.nSeats ? game.nSeats(cur) : (cur.players?.length ?? 2));
   const api = {
     seq: 0,
@@ -43,6 +46,7 @@ export function createSearch({ game, bots, view, seat, rng = createRng(), c = 0.
     /** La partida avanzó con `action` (de quien sea): la raíz pasa a ser esa rama y la vista, la nueva. */
     advance(action, newView) {
       const kid = root.kids.get(keyOf(action)); cur = newView;
+      rootKeys = null; rootPrior.clear();
       if (!kid) { root = mk(null, null, seat); spent = 0; return false; }
       for (const stack = [kid]; stack.length;) { const x = stack.pop(); x.n *= reuse; x.w *= reuse; x.avail *= reuse; for (const k of x.kids.values()) stack.push(k); }
       kid.parent = null; root = kid; spent *= reuse; return true;
@@ -60,7 +64,7 @@ export function createSearch({ game, bots, view, seat, rng = createRng(), c = 0.
   function mk(action, parent, player) { return { action, parent, player, n: 0, w: 0, avail: 0, kids: new Map() }; }
   function prime(kid, st, who, a) {
     if (kid.primed || !bots.prior) return;
-    kid.primed = true; const pv = bots.prior(st, a, who, rng);
+    kid.primed = true; const k = keyOf(a), pv = rootPrior.has(k) ? rootPrior.get(k) : bots.prior(st, a, who, rng);
     if (Number.isFinite(pv)) { const pn = bots.priorVisits ?? PRIOR_VISITS; kid.n += pn; kid.w += pn * pv; }
   }
   function simulate(st) {
@@ -71,7 +75,14 @@ export function createSearch({ game, bots, view, seat, rng = createRng(), c = 0.
       const actors = game.actors(st); if (!actors.length) break;
       const who = actors.includes(seat) && node === root ? seat : actors[0];
       const acts = legal(st, who); if (!acts.length) break;
-      const keyed = acts.map(a => [keyOf(a), a]);
+      let keyed = acts.map(a => [keyOf(a), a]);
+      if (node === root && bots.rootWidth && bots.prior && keyed.length > bots.rootWidth) {
+        if (!rootKeys) {
+          for (const [k, a] of keyed) if (!rootPrior.has(k)) rootPrior.set(k, bots.prior(st, a, who, rng));
+          rootKeys = new Set(keyed.slice().sort((x, y) => rootPrior.get(y[0]) - rootPrior.get(x[0])).slice(0, bots.rootWidth).map(([k]) => k));
+        }
+        const f = keyed.filter(([k]) => rootKeys.has(k)); if (f.length) keyed = f;
+      }
       for (const [k] of keyed) { const kid = node.kids.get(k); if (kid) kid.avail++; }
       const fresh = keyed.filter(([k]) => !node.kids.has(k));
       let pickK, pickA;

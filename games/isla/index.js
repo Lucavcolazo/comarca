@@ -9,8 +9,10 @@ export default {
   newGame: (opts, players, rng) => R.newGame({ ...opts, players }, rng),
   legalActions: (st, seat) => R.legalActions(st, seat),
   applyAction: (st, a, rng) => R.applyAction(st, a, rng),
-  // además de quien tiene el turno (o descarta), responde un trato pendiente
-  actors: st => (st.phase === 'over' ? [] : [...new Set([...R.actors(st), ...(st.offer && st.phase === 'main' ? [R.offerResponder(st)] : [])])]),
+  // quien tiene el turno (o descarta); con un trato pendiente, primero el que tiene que responderlo
+  actors: st => (st.phase === 'over' ? [] : [...new Set([...(st.offer && st.phase === 'main' ? [R.offerResponder(st)] : []), ...R.actors(st)])]),
+  // con un trato pendiente, el del turno podría seguir jugando, pero si es un bot espera la respuesta
+  waits: (st, seat) => !!(st.offer && st.phase === 'main' && seat !== R.offerResponder(st)),
   canAct: (st, seat, a) => R.allowed(st, seat, a),
   isOver: st => st.phase === 'over',
   view: (st, seat) => R.view(st, seat),
@@ -24,6 +26,17 @@ export default {
       };
     }).sort((a, b) => b.points - a.points || a.seat - b.seat);
     return { over: st.phase === 'over', winners: st.phase === 'over' && st.winner != null ? [st.winner] : [], ranking };
+  },
+  /**
+   * Mazo oculto de cartas de desarrollo en las salas online (core/crypto/hiddendeck.js): nadie sabe la carta de otro, ni el anfitrión.
+   * types: qué carta es cada número del mazo · owners: qué posiciones están en qué mano · reveal: qué carta muestra una jugada.
+   */
+  hiddenDeck: {
+    types: ({ opts, players }) => R.devTypes(R.layoutFor(opts, players.length)),
+    owners: st => { const m = new Map(); if (st?.mental) st.players.forEach((p, i) => p.dev.forEach(d => { if (d.j != null) m.set(d.j, i); })); return m; },
+    reveal: a => (a?.type === 'playDev' && a.j != null ? { j: a.j, k: a.k } : a?.type === 'showVp' && a.j != null ? { j: a.j, k: 'vp' } : null),
+    // de las posiciones mías con esa carta, una que se pueda jugar ahora (no comprada en este turno)
+    pick: (st, seat, js) => js.find(j => { const d = st.players[seat].dev.find(x => x.j === j); return d && d.k == null && d.t < st.turn; }) ?? null,
   },
   scene: () => import('./main.js'),   // La Isla tiene su propia página (isla.html)
   bots: () => import('./bots.js'),

@@ -64,7 +64,9 @@ for (const id of ['comarca', 'isla']) {
   test(`[${id}] determinize arma una mesa posible: se ve igual que la real y conserva los recursos`, async () => {
     const { game, bots, s } = await midGame(id, 3, id === 'isla' ? 120 : 40, 5);
     const seat = s.actors()[0], v = game.view(s.state, seat), d = bots.determinize(v, seat, createRng(2));
-    assert.deepEqual(game.view(d, seat), v);
+    // (para pensar se tira el historial: el registro y los eventos no cuentan)
+    const noHist = x => { const { log, events, noUndo, ...r } = x; return r; };
+    assert.deepEqual(noHist(game.view(d, seat)), noHist(v));
     if (id === 'isla') {
       for (const r of ['madera', 'ladrillo', 'lana', 'trigo', 'piedra']) assert.equal(d.players.reduce((a, p) => a + p.res[r], 0) + d.bank[r], s.state.players.reduce((a, p) => a + p.res[r], 0) + s.state.bank[r], 'los recursos se conservan');
       d.players.forEach((p, i) => assert.equal(sum(p.res), sum(s.state.players[i].res), 'cada uno tiene tantas cartas como tiene de verdad'));

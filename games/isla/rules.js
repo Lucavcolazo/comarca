@@ -111,7 +111,7 @@ function buildBoard(st, L, T, rng) {
 export function newGame(opts, rng = createRng(opts.seed ?? randomSeed())) {
   return withRng(rng, () => newGame0(opts));
 }
-function newGame0({ players, ext = false, mode = 'normal', paired = true, target = 10, friendlyRobber = false, randomColors = true }) {
+function newGame0({ players, ext = false, mode = 'normal', paired = true, target = 10, friendlyRobber = false, randomColors = true, mental = false }) {
   const N = players.length, layout = ext || N > 4 ? 'grande' : 'base';
   const L = LAYOUTS[layout], T = topo(layout);
   const st = { v: 3, layout, target, friendlyRobber, mode, ext: layout === 'grande', paired: layout === 'grande' && N >= 5 && paired };
@@ -123,6 +123,9 @@ function newGame0({ players, ext = false, mode = 'normal', paired = true, target
   st.players = players.map((p, i) => ({ name: p.name, color: cols[i], res: Object.fromEntries(RES.map(r => [r, 0])), dev: [], knights: 0, left: { ...PIECES } }));
   st.bank = Object.fromEntries(RES.map(r => [r, L.bank]));
   st.devDeck = Object.entries(L.dev).flatMap(([k, n]) => Array(n).fill(k)); // sin orden: se roba al azar
+  // mazo oculto (salas online con 2 o más personas, ver core/crypto/mental.js): el mazo son posiciones de un mazo cifrado que ya
+  // viene mezclado; nadie (ni quien lleva la partida) sabe qué carta hay en cada una. Se roba la de arriba.
+  if (mental) { st.mental = true; st.devDeck = st.devDeck.map((_, j) => j); }
   st.buildings = {}; st.roads = {};
   // quién empieza: todos tiran los dos dados; el orden es de mayor a menor (los empatados vuelven a tirar entre ellos)
   st.turn = 0; st.phase = N > 1 ? 'order' : 'setup';
@@ -149,8 +152,30 @@ export function vp(st, i, hidden = true) {
   for (const b of Object.values(st.buildings)) if (b.pl === i) s += b.city ? 2 : 1;
   if (st.longest?.pl === i) s += 2;
   if (st.army?.pl === i) s += 2;
-  if (hidden) s += st.players[i].dev.filter(d => d.k === 'vp').length;
+  s += st.players[i].dev.filter(d => d.k === 'vp' && (hidden || d.shown)).length; // las mostradas las ve cualquiera
   return s;
+}
+/** Qué carta es cada número del mazo de partida (el orden de core/crypto/mental.js: la carta i es devTypes[i]). */
+export const devTypes = layout => Object.entries(LAYOUTS[layout].dev).flatMap(([k, n]) => Array(n).fill(k));
+export const layoutFor = ({ ext = false } = {}, nPlayers) => (ext || nPlayers > 4 ? 'grande' : 'base');
+/**
+ * Deja el mazo oculto y sigue con el de siempre (cuando ya no se puede seguir con él: por ejemplo, se fue alguien y no hay respaldo).
+ * `known` = { posición: carta } de lo que se sabe; lo que no se sabe se sortea entre las cartas que faltan.
+ */
+export function unmental(st0, known, rng) {
+  if (!st0.mental) return st0;
+  const st = JSON.parse(JSON.stringify(st0)), pool = devTypes(st.layout);
+  const take = k => { const i = pool.indexOf(k); if (i >= 0) pool.splice(i, 1); };
+  const all = st.players.flatMap(p => p.dev);
+  for (const d of all) { if (d.k == null && known?.[d.j] != null) d.k = known[d.j]; }
+  // las que están en alguna mano (sabidas) y las ya jugadas ya salieron del mazo
+  for (const d of all) if (d.k != null) take(d.k);
+  for (const k of st.playedDev || []) take(k);
+  shuffle(rng, pool);
+  for (const d of all) { if (d.k == null) d.k = pool.pop() ?? 'knight'; delete d.j; delete d.shown; }
+  st.devDeck = pool.slice(0, st.devDeck.length);
+  delete st.mental;
+  return st;
 }
 /** Comercio marítimo: 4:1 siempre; 3:1 con un puerto genérico; 2:1 del recurso de su puerto. */
 export function ratios(st, i) {
@@ -296,7 +321,7 @@ function startRobber(st, after) {
   st.phase = robberSpots(st).length ? 'robber' : after;
 }
 function beginTurn(st) {
-  st.turn++; st.devPlayed = false; st.offer = null; st.freeRoads = 0;
+  st.turn++; st.devPlayed = false; st.offer = null; st.freeRoads = 0; st.tries = [];
   // si ya tiene los puntos (por ejemplo con cartas de punto escondidas), gana al empezar su turno
   if (vp(st, st.cur) >= st.target) win(st, st.cur);
 }
@@ -368,7 +393,7 @@ export function applyAction(st0, a, rng = defaultRng()) {
   return withRng(rng, () => applyAction0(st0, a));
 }
 function applyAction0(st0, a) {
-  const st = structuredClone(st0); st.events = [];
+  const st = JSON.parse(JSON.stringify(st0)); st.events = []; // (el estado es JSON: copiarlo así es más rápido que structuredClone)
   const by = a.by ?? st.cur, P = st.players[st.cur], T = topo(st.layout);
   const fail = () => st0; // jugada inválida: no cambia nada
   if (!Number.isInteger(by) || by < 0 || by >= st.players.length) return fail(); // quién la hace tiene que ser un asiento de verdad
@@ -506,8 +531,8 @@ function applyAction0(st0, a) {
     case 'buyDev': {
       if (!building || !st.devDeck.length || !canPay(P, COST.dev)) return fail();
       pay(st, st.cur, COST.dev);
-      const k = draw(RNG, st.devDeck);
-      P.dev.push({ k, t: st.turn });
+      if (st.mental) P.dev.push({ k: null, t: st.turn, j: st.devDeck.shift() }); // solo su dueño la abre (con las llaves de los demás)
+      else P.dev.push({ k: draw(RNG, st.devDeck), t: st.turn });
       log(st, `${P.name} compra una carta de desarrollo`);
       ev(st, { kind: 'dev', pl: st.cur });
       st.offer = null;
@@ -515,11 +540,12 @@ function applyAction0(st0, a) {
       return st;
     }
     case 'playDev': {
-      if (!canPlayDev(st, a.k)) return fail();
+      if (st.mental) { const e = P.dev.find(d => d.j === a.j); if (!e || (e.k != null && e.k !== a.k) || !DEV_NAME[a.k] || !canPlayDev({ ...st, players: st.players.map((q, i) => (i === st.cur ? { ...q, dev: [{ ...e, k: a.k }] } : q)) }, a.k)) return fail(); e.k = a.k; (st.playedDev ||= []).push(a.k); }
+      else if (!canPlayDev(st, a.k)) return fail();
       if (a.k === 'plenty' && (!Array.isArray(a.res) || a.res.length !== 2 || a.res.some(r => !RES.includes(r)))) return fail();
       if (a.k === 'plenty') { const need = {}; for (const r of a.res) need[r] = (need[r] || 0) + 1; if (Object.entries(need).some(([r, k]) => st.bank[r] < k)) return fail(); }
       if (a.k === 'monopoly' && !RES.includes(a.r)) return fail();
-      const idx = P.dev.findIndex(d => d.k === a.k && d.t < st.turn);
+      const idx = st.mental ? P.dev.findIndex(d => d.j === a.j) : P.dev.findIndex(d => d.k === a.k && d.t < st.turn);
       P.dev.splice(idx, 1); st.devPlayed = true; st.offer = null;
       log(st, `${P.name} juega ${DEV_NAME[a.k]}`);
       ev(st, { kind: 'playDev', k: a.k, pl: st.cur });
@@ -550,8 +576,17 @@ function applyAction0(st0, a) {
       const g = clean(a.give), t = clean(a.get);
       if (!Object.keys(g).length || !Object.keys(t).length || !canPay(P, g) || RES.some(r => g[r] && t[r])) return fail();
       st.offer = { to: a.to, give: g, get: t, by: st.cur, id: (st0.offer?.id || 0) + 1 };
+      (st.tries ||= []).push({ to: a.to, give: g, get: t }); // las propuestas de este turno (los bots no repiten la misma)
       log(st, `${P.name} inició un trato con ${st.players[a.to].name}`);
       ev(st, { kind: 'tradeStart', a: st.cur, b: a.to });
+      return st;
+    }
+    case 'showVp': {
+      if (!st.mental || !['roll', 'main', 'paired'].includes(st.phase)) return fail();
+      const e = P.dev.find(d => d.j === a.j); if (!e || e.k != null) return fail();
+      e.k = 'vp'; e.shown = true;
+      log(st, `${P.name} muestra una carta de punto`); ev(st, { kind: 'showVp', pl: st.cur });
+      checkWin(st);
       return st;
     }
     case 'cancelOffer': { if (!st.offer) return fail(); const o = st.offer; log(st, `${P.name} y ${st.players[o.to].name} no llegaron a un acuerdo`); ev(st, { kind: 'tradeNo', a: st.cur, b: o.to, by: st.cur }); st.offer = null; return st; }
@@ -674,7 +709,7 @@ export function view(st, seat) {
     v.players.forEach((p, i) => {
       if (i === seat) return;
       p.n = handSize(st.players[i]); p.res = null;
-      p.dev = st.players[i].dev.map(d => ({ k: null, t: d.t }));
+      p.dev = st.players[i].dev.map(d => (d.shown ? { ...d } : { k: null, t: d.t, ...(d.j != null ? { j: d.j } : {}) }));
     });
     if (v.offer && seat !== st.cur && seat !== st.offer.to) v.offer = { to: st.offer.to, by: st.offer.by, hidden: true };
   }

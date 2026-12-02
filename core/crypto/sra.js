@@ -20,7 +20,7 @@ export const P_1024 = BigInt('0x' + [
 
 export const modpow = (b, e, m) => { let r = 1n; b %= m; while (e > 0n) { if (e & 1n) r = (r * b) % m; e >>= 1n; b = (b * b) % m; } return r; };
 const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
-function modinv(a, m) { let [r0, r1, s0, s1] = [m, a % m, 0n, 1n]; while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } if (r0 !== 1n) throw new Error('sin inverso'); return ((s0 % m) + m) % m; }
+export function modinv(a, m) { let [r0, r1, s0, s1] = [m, a % m, 0n, 1n]; while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } if (r0 !== 1n) throw new Error('sin inverso'); return ((s0 % m) + m) % m; }
 const bytesToBig = b => BigInt('0x' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('') || '0x0');
 /** Entero aleatorio en [0, max) por muestreo con rechazo (sin sesgo). */
 export function randBelow(max, rand = randomBytes) {

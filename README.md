@@ -81,7 +81,7 @@ Cada hexágono es una ficha con borde claro y relieve propio, con el paisaje hec
 npm test
 ```
 
-Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total). `tests/contract.test.js` corre la misma suite sobre todo juego registrado, `tests/storage.test.js` las estadísticas, `tests/ai.test.js` la IA, `tests/crypto.test.js` la criptografía y `tests/base.test.js` el azar y el registro. `tests/isla.test.js` prueba La Isla: tableros, orden por dados con desempate, modo principiante, fundación, producción, el 7 y el bandido, costos, ruta más larga, cartas de desarrollo, comercio y trueque con contraoferta, el turno en pareja de la ampliación y partidas al azar de 2 a 6 jugadores que tienen que terminar sin que se pierda ninguna carta.
+Usan el corredor de tests de Node (no hay que instalar nada): puntuación de ciudades, caminos, monasterios, mayorías, seguidor grande, granjeros, posadas y catedrales, turnos de 5 jugadores, tiempo agotado, las 7 mini-expansiones (`tests/minis.test.js`) y 160 partidas al azar con todas las combinaciones de expansiones (verifican que terminan y que el desglose suma el total). `tests/contract.test.js` corre la misma suite sobre todo juego registrado, `tests/storage.test.js` las estadísticas, `tests/ai.test.js` la IA, `tests/crypto.test.js` la criptografía, `tests/room.test.js` y `tests/hiddendeck.test.js` la sala con azar compartido y mazo oculto, `tests/migration.test.js` que si se va el anfitrión otro toma la sala y los bots terminan la partida (con un PeerJS falso en memoria), y `tests/base.test.js` el azar y el registro. `tests/isla.test.js` prueba La Isla: tableros, orden por dados con desempate, modo principiante, fundación, producción, el 7 y el bandido, costos, ruta más larga, cartas de desarrollo, comercio y trueque con contraoferta, el turno en pareja de la ampliación y partidas al azar de 2 a 6 jugadores que tienen que terminar sin que se pierda ninguna carta.
 
 Para probar el online sin jugar una partida entera, con `?debug` en el link el anfitrión puede cargar un estado desde la consola: `comarca.load(estado)`.
 
@@ -90,7 +90,7 @@ Para probar el online sin jugar una partida entera, con `?debug` en el link el a
 - `core/`: lo que comparten todos los juegos, sin saber de ninguno: `rng.js` (el azar entra por parámetro), `hash.js` (SHA-256 y hash de estados), `replay.js` (registro de la partida y reproducción exacta), `session.js` (toda jugada pasa por acá), `net.js` (sala online, anfitrión, migración, espectadores, bots en la sala), `audio.js`, `pwa.js` (instalar como app), `hall.js` (la sala medieval en 3D), `picker.js`, `app.js` + `play.html` (pantalla genérica para cualquier juego), `storage.js` y `statsui.js` (estadísticas), `ai/` (bots) y `crypto/` (azar y cartas sin confiar en el anfitrión).
 - `games/<juego>/`: `rules.js` (reglas puras: el estado es JSON y cambia solo con `applyAction`), `index.js` (el contrato de juego), `bots.js` (lo que la IA sabe del juego) y `main.js` (3D e interfaz). Hay tres: `comarca`, `isla` y `tictactoe` (83 líneas, la prueba de que un juego nuevo no toca `core/`).
 - `games/index.js` es el registro de juegos y `games/catalog.js` los datos livianos del selector de las pantallas de inicio.
-- `index.html`, `isla.html`, `play.html`: las pantallas; `manifest.webmanifest` y `sw.js`: la app instalable. `scripts/arena.js`: la arena de bots. `tests/`: los tests.
+- `index.html`, `isla.html`, `play.html`: las pantallas; `manifest.webmanifest` y `sw.js`: la app instalable. `scripts/arena.js` y `scripts/liga.js`: las arenas de bots. `tests/`: los tests.
 
 ## Un juego nuevo
 
@@ -104,18 +104,24 @@ Sin cuentas: el nombre es la identidad (sin importar mayúsculas, tildes ni espa
 
 Tres niveles, que deciden solo con lo que el asiento ve (`view`), sin trampas (hay un test que lo comprueba): **fácil** (casi azar: 3 de cada 10 jugadas son un error), **medio** (la mejor jugada de un paso con una función de evaluación) y **ultra** (búsqueda Monte Carlo con información oculta en un Web Worker; hasta 5–10 s por jugada, configurable, y menos cuando hay pocas opciones). En el modo local se elige un bot por asiento; online, el anfitrión usa **+ Agregar bot** en la sala. Un bot medio reemplaza a quien lleva 20 s desconectado.
 
-`npm run arena -- --game isla --games 20` enfrenta niveles contra niveles. Resultados medidos (partidas de prueba, pocas, con margen de error de ±10 puntos):
+**Tratos entre bots (La Isla).** Los bots medio y ultra miran qué les conviene construir (su meta), qué les falta y qué les sobra. Con eso le proponen tratos a quien más produce lo que les falta (hasta 2 propuestas por turno, sin repetir la misma), cambian con la reserva cuando así completan la meta en el turno, y responden los tratos que les ofrecen (bots o personas): aceptan si los acerca a su meta, contraofertan una vez pidiendo lo que les falta, y nunca le dan nada a quien está a 2 puntos de ganar. El fácil acepta o rechaza al azar y no propone.
 
-| prueba | meta | Comarca | La Isla |
-|---|---|---|---|
-| medio vs fácil (2 jugadores) | ≥ 75 % | 100 % | 80 % |
-| medio vs fácil (2 contra 2) | ≥ 75 % | 95 % | 80 % |
-| ultra vs medio (2 jugadores) | ≥ 80 % | ~46–63 % (no llega) | 92 % |
-| 1 ultra vs 3 medio | ≥ 45 % | 69 % | 90 % |
+`npm run liga -- --game isla --games 40 --compact 1` juega muchas partidas en paralelo y cuenta victorias y jugadas de cada nivel (tratos propuestos, aceptados, contraofertas, cambios con la reserva, descartes…); `--mix ultra,medio --ultra-ms 2000` arma una mesa a medida. Lo medido (pocas decenas de partidas: ±10 puntos):
+
+| | antes | ahora |
+|---|---|---|
+| La Isla, 4 medios: partidas que no terminaban (de 40) | 6 | 0–1 |
+| La Isla, 4 medios: turnos por partida | ~95 | ~23 |
+| La Isla, medio: descartes por salir 7 (por partida) | 40 | 4 |
+| La Isla, medio: tratos con otros jugadores (propuestos / cerrados, por partida) | 0 / 0 | ~34–50 / ~3–5 |
+| La Isla, ultra vs medio, 2 jugadores (1,5 s / 4 s por jugada) | — | 50 % / 59 % |
+| Comarca, ultra vs medio, 2 jugadores (2 s por jugada, 44 partidas) | 50 % | 67 % |
+
+El medio de La Isla mejoró tanto (antes se trababa juntando cartas que no podía usar) que el ultra pasó a necesitar más tiempo para sacarle ventaja: con 1,5 s empata, con 4 s gana 59 % (en el juego piensa hasta 8 s, no medido). Para eso arranca su búsqueda con la jugada del medio como primera opinión y responde los tratos con la misma regla de metas. En Comarca el ultra ahora mira a fondo solo las 8 mejores jugadas de la raíz (`rootWidth`) y simula más rápido (unas 2 veces más simulaciones por segundo).
 
 **El ultra piensa mientras juegan los demás.** En el turno ajeno el bot ultra sigue buscando en su Web Worker; cuando alguien juega, se queda con la rama de esa jugada (con menos peso, porque ahora sabe más) y, al tocarle, solo piensa lo que falta del tiempo. Cuánto se conserva lo define cada juego (`reuse` en su `bots.js`): en La Isla casi todo es público y se conserva bastante (0,6); en Comarca, entre una jugada y la otra sale una ficha al azar que cambia lo que se puede hacer, así que se conserva poco (0,1) y ahí casi no ayuda. Se puede apagar en el panel de bots ("El bot ultra piensa en el turno de los demás"). **No se midió en la arena cuánto mejora el nivel**: lo que hay son tests de que el árbol se reutiliza y de que el conductor lo avanza con cada jugada.
 
-El ultra de Comarca no alcanza la meta de 80 % contra el medio: en ese juego la mirada de un paso del medio ya es muy buena y la búsqueda con pocas simulaciones la mejora solo un poco. Las simulaciones del ultra de las pruebas están limitadas en cantidad; con los 5–10 s reales piensa más.
+Ninguno de los dos ultra llega a la meta original de 80 % contra el medio.
 
 ## Azar compartido, respaldo de Shamir y auditoría (`core/crypto/`)
 
@@ -125,19 +131,22 @@ El ultra de Comarca no alcanza la meta de 80 % contra el medio: en ese juego la 
 - **Respaldo de Shamir.** Al empezar, cada jugador reparte su secreto en partes y le da una (cifrada, ECDH + AES-GCM) a cada uno de los demás; hacen falta las de todos los demás para recuperarlo. Si alguien se va o recarga la página, los que quedan juntan las partes, la cadena se reconstruye y se comprueba contra el ancla que había publicado, y la mesa sigue. Un cliente solo entrega su parte si la sala ya marca desconectado a ese jugador.
 - **Auditoría al terminar.** Todos vuelven a correr la partida desde el registro y comprueban tiradas, jugadas y resultado final. Una insignia (🔒 Azar compartido, con la huella de las claves de la mesa) y los avisos lo cuentan; si algo no cierra, dice qué tirada.
 - **Si el anfitrión se va**, quien toma la sala sigue con el espejo que ya tenía y recupera por Shamir la cadena del que se fue.
+- **Cartas de desarrollo ocultas en La Isla (también para el anfitrión).** En las salas con 2 o más personas el mazo de cartas de desarrollo es un mazo de póker mental (`mental.js` + `hiddendeck.js`): cada persona lo cifra y lo mezcla, y después le pone a cada posición un candado propio. El estado de la partida solo dice "la posición 7 está en la mano de Ana"; para abrirla, cada una de las demás le manda a Ana (cifrada, por su canal) la llave de *su* candado de esa posición. Nadie más la ve: ni los otros clientes ni el anfitrión. Al jugarla, la jugada lleva todas las llaves de esa posición y cualquiera comprueba qué carta era (y cada persona, que su propia llave es la verdadera). Las cartas de punto se muestran solas cuando con ellas se llega a ganar. Las claves salen del secreto de la cadena, así que si alguien se va los demás recuperan sus llaves por Shamir y la partida sigue (sus cartas pasan al anfitrión, que juega por esa persona). Al terminar, todos muestran su secreto y cualquiera repite las mezclas y comprueba cada carta jugada.
 
 Límites que hay que decir en voz alta:
 
-- **El anfitrión sigue corriendo las reglas, así que ve el estado completo** (las cartas de mano de los demás). Esconderle eso exige meter el mazo cifrado de `sra.js` *dentro* de las reglas: no está hecho. Lo que se logró es que no pueda manipular el azar sin que se note.
+- **El anfitrión sigue corriendo las reglas con el estado público.** Desde este cambio ese estado no tiene las cartas de desarrollo de nadie; las de recursos sí son públicas (como en la mesa, donde quien lleva la cuenta las sabe), salvo qué carta robó el bandido, que **todavía sale del azar compartido sobre la mano de la víctima: quien lleva la cuenta la puede deducir**. Esconder eso pide manos comprometidas carta por carta (`commit.js`) dentro de las reglas: no está hecho. Los tratos entre dos jugadores también viajan en el estado (la pantalla no los muestra a los demás, pero están en los datos).
+- **Las cartas de los bots las ve el anfitrión** (los bots corren en su compu), y las de quien se fue también, porque las sigue jugando él.
+- **Con 2 personas, si una se va no hay respaldo**: el mazo oculto se deja y se sigue con el de siempre (las cartas que no se sabían se sortean de las que faltan) y la partida queda "verificada hasta ahí".
 - **Con 2 personas no hay respaldo** (cada una vería las tiradas futuras de la otra): si una se va, la otra sigue y la partida queda "verificada hasta ahí".
 - **Un anfitrión malicioso puede declarar desconectado a alguien** y, si todos los demás le dan su parte, recuperar la cadena de esa persona. No le alcanza para predecir las tiradas mientras haya al menos otro jugador honesto cuya cadena no se recupere.
 - El último en revelar puede negarse a hacerlo (abandono): se resuelve con Shamir, no es una trampa que se pueda ocultar.
 - Los bots no tienen cadena: solo cuentan las personas. Quien tiene la huella distinta o ve "⚠ Azar sospechoso" debería salir de la sala.
-- Probado con la clase `Net` real y conexiones falsas (`tests/room.test.js`): 3 personas juegan una partida entera y las tres auditan; una se va a mitad de partida y se recupera; con 2 personas se degrada y se avisa; un dado cambiado en el camino o en el registro se detecta. **No se probó todavía con dos navegadores reales por PeerJS.**
+- Probado con la clase `Net` real y conexiones falsas (`tests/room.test.js`, `tests/hiddendeck.test.js`): 3 personas juegan una partida entera y las tres auditan; una se va a mitad de partida y se recupera; con 2 personas se degrada y se avisa; un dado cambiado en el camino o en el registro se detecta; con el mazo oculto, en una partida de 3 personas y un bot ninguna compu sabe la carta de otra persona (el anfitrión solo las del bot), una carta jugada con una llave falsa o diciendo que es otra se rechaza, y la auditoría del mazo da bien.
 
 Las piezas sueltas siguen disponibles: compromisos y manos comprometidas para el robo del bandido (`commit.js`), mazo de cartas ocultas con cifrado conmutativo SRA sobre BigInt (`sra.js`), `shamir.js` (reparto sobre el primo 2^521 − 1) y `audit.js`. `Net.pushViews` manda a cada asiento solo su `view`.
 
-No hecho: las partidas asíncronas (necesitan un servidor) y el mazo SRA dentro de las reglas.
+No hecho: las partidas asíncronas (necesitan un servidor) y esconder qué carta de recurso se roba con el bandido.
 
 ## Opciones
 

@@ -33,7 +33,26 @@ let tradeTab = 'bank', bankGive = null, bankGet = null, offerGive = {}, offerGet
 // ============ red (core/net.js: la misma que usa Comarca) ============
 const net = new Net({ prefix: 'isla-sala-', palette: PALETTE, forceRelay: new URLSearchParams(location.search).has('relay') });
 // azar compartido, respaldo de Shamir y auditoría (core/crypto/room.js): en las salas con 2 o más personas
-const sec = new SecureRoom({ net, game: islaGame, getState: () => state, say: e => secSay(e) });
+const sec = new SecureRoom({ net, game: islaGame, getState: () => state, say: e => secSay(e), deck: islaGame.hiddenDeck });
+// mazo oculto (core/crypto/hiddendeck.js): las cartas de desarrollo de cada uno solo las sabe su compu. `seen()` es el estado con las mías abiertas.
+const mental = () => !!state?.mental && sec.mental;
+function seen(seat = viewer()) {
+  if (!state?.mental || seat < 0) return state;
+  const known = sec.hd.known;
+  return { ...state, players: state.players.map((p, i) => (i !== seat ? p : { ...p, dev: p.dev.map(d => (d.k == null && known[d.j] != null ? { ...d, k: known[d.j] } : d)) })) };
+}
+/** ¿Esta compu juega por ese asiento? (el mío; el anfitrión, también los bots y los que se fueron) */
+const iPlay = seat => (net.mode === 'client' ? seat === net.seat : net.mode === 'host' ? seat === net.seat || sec.hd.managed(seat) : true);
+// cuando con las cartas de punto escondidas se llega a los puntos, se muestran solas (así se gana, como en la mesa)
+let vpShown = '';
+function autoShowVp() {
+  if (!mental() || !['roll', 'main', 'paired'].includes(state.phase) || !iPlay(state.cur)) return;
+  const s = state.cur, hidden = state.players[s].dev.filter(d => d.k == null && sec.hd.known[d.j] === 'vp');
+  if (!hidden.length || R.vp(state, s) + hidden.length < state.target) return;
+  const j = hidden[0].j, key = state.turn + ':' + j; if (vpShown === key) return; vpShown = key;
+  if (net.mode === 'client') dispatch({ type: 'showVp', j }); else applyHere({ type: 'showVp', j, by: s });
+}
+sec.onDeckChange = () => { if (state) { renderHUD(); autoShowVp(); } };
 const secSay = createSecureUI({ toast: (t, c) => toast(t, c), mount: () => document.querySelector('#hud .top .right') });
 
 // ¿De quién es la mano que se ve? Online: la tuya. En la misma compu: la de quien tiene que jugar.
@@ -85,6 +104,10 @@ function popAt(world, html, color) {
 // ============ jugar ============
 function dispatch(a) {
   if (!state) return;
+  if (mental() && (a.type === 'playDev' || a.type === 'showVp') && net.mode === 'client') {
+    const x = sec.hd.attach(net.seat, a, state); if (!x && !sec.hd.managed(net.seat)) { toast('Esa carta todavía no te llegó: esperá un momento', '#c9a227'); return; }
+    a = x || a; // si la maneja el anfitrión (volviste sin tu secreto), él pone las llaves
+  }
   if (net.mode === 'client') return net.sendAction(a);
   const by = net.mode === 'host' ? net.seat : a.by ?? viewer();
   if (!net.mode && localBots?.[by]) return; // en la compu, el turno de un bot no se juega a mano
@@ -92,6 +115,7 @@ function dispatch(a) {
   applyHere({ ...a, by });
 }
 function applyHere(a) {
+  if (mental() && (a.type === 'playDev' || a.type === 'showVp') && !a.keys && iPlay(a.by)) { a = sec.hd.attach(a.by, a, state); if (!a) { sfx.bad(); return false; } }
   if (net.mode === 'host' && sec.on) return secureApply(a); // sala con azar compartido: los dados salen de lo que revela cada persona
   const prev = state;
   commit(prev, R.applyAction(state, a), a);
@@ -102,7 +126,8 @@ function commit(prev, next, a) {
   if (state.phase === 'over' && !state.endedAt) state.endedAt = Date.now();
   afterState(prev);
   if (net.mode !== 'client') bots.observe(a); // los bots ultra siguen por la rama de esta jugada
-  if (net.mode === 'host') { net.pushState(state); if (state.phase === 'over') sec.finish(); }
+  setTimeout(autoShowVp, 0);
+  if (net.mode === 'host') { net.pushState(state); sec.hd?.sync(state); if (state.phase === 'over') sec.finish(); }
   return true;
 }
 // Con azar compartido las jugadas pasan de a una (puede haber que pedir las revelaciones por la red). Devuelve si la jugada se aplicó.
@@ -115,6 +140,14 @@ function secureApply(a) {
   }).catch(e => { console.warn('azar compartido', e); return false; });
   secQ = p; return p;
 }
+sec.onDeckFallback = known => {
+  secQ = secQ.then(() => {
+    if (!state?.mental || net.mode !== 'host') return;
+    const prev = state; state = R.unmental(state, known, { int: n => Math.floor(Math.random() * n) });
+    afterState(prev); net.pushState(state);
+    toast('Se sigue con el mazo de cartas de siempre (ya no está oculto)', '#c9a227');
+  });
+};
 function afterState(prev, fresh = false) {
   if (!prev || prev.turn !== state.turn || prev.phase !== state.phase) mode = null;
   // después de construir, el modo sigue solo si alcanza para otra pieza igual
@@ -264,7 +297,7 @@ function renderHUD(withHand = true) {
 function renderPlayers() {
   const me = viewer();
   $('#players').innerHTML = state.players.map((p, i) => {
-    const pts = R.vp(state, i, i === me || state.phase === 'over'), cards = R.handSize(p), devs = p.dev.length;
+    const pts = R.vp(seen(), i, i === me || state.phase === 'over'), cards = R.handSize(p), devs = p.dev.length;
     const off = net.mode && net.lobby[i] && net.lobby[i].online === false;
     return `<div class="pl ${i === state.cur ? 'on' : ''} ${off ? 'off-line' : ''}" style="--pc:${p.color}">
       <div class="pl-top"><span class="dot"></span><span class="nm">${esc(p.name)}${net.mode && i === net.seat ? ' <span class="youtag">vos</span>' : ''}</span><span class="sc" title="Puntos">${pts}</span></div>
@@ -285,10 +318,11 @@ function renderHand() {
   const me = viewer(); const el = $('#hand');
   if (me < 0) { el.hidden = true; return; }
   el.hidden = false;
-  const p = state.players[me], prev = lastHand && lastHand.me === me ? lastHand.res : null;
+  const S = seen(me), p = S.players[me], prev = lastHand && lastHand.me === me ? lastHand.res : null;
   const cards = R.RES.map(r => `<div class="card c-${r} ${p.res[r] ? '' : 'zero'} ${prev && p.res[r] > prev[r] ? 'pulse' : ''}" title="${R.RES_NAME[r]}"><span class="em">${EM[r]}</span>${R.RES_NAME[r]}<span class="n">${p.res[r]}</span></div>`).join('');
   const devs = p.dev.map(d => {
-    const play = me === state.cur && canAct() && R.canPlayDev(state, d.k) && d.t < state.turn;
+    if (d.k == null) return '<button class="dev" disabled title="La carta está llegando: tu compu junta las llaves de los demás para abrirla"><span class="em">📜</span>Abriendo…</button>';
+    const play = me === state.cur && canAct() && R.canPlayDev(S, d.k) && d.t < state.turn;
     return `<button class="dev ${play ? 'play' : ''} ${d.t >= state.turn && d.k !== 'vp' ? 'new' : ''}" data-dev="${d.k}" ${play ? '' : 'disabled'} title="${esc(R.DEV_NAME[d.k] + ': ' + R.DEV_TEXT[d.k] + (d.t >= state.turn && d.k !== 'vp' ? ' (la compraste este turno: se juega desde el próximo)' : ''))}"><span class="em">${DEV_EM[d.k]}</span>${R.DEV_NAME[d.k]}</button>`;
   }).join('');
   el.style.setProperty('--pc', p.color);
@@ -318,7 +352,7 @@ function renderAct() {
     el.innerHTML = `${help('orden')}<div class="hint">🎲 ${esc(P.name)}, tirá los dados para ver el orden<small>Mantené apretado el clic sobre la mesa para agitar el vaso, movelo y soltá para tirar. El que saca más empieza y se sigue de mayor a menor.</small></div><button data-a="roll">Tirar sin agitar</button>${rolls ? `<div class="pickrow">${rolls}</div>` : ''}`; return;
   }
   if (state.phase === 'roll') {
-    el.innerHTML = `${help('turno')}<div class="hint">Tu turno, ${esc(P.name)}<small>Mantené apretado el clic sobre la mesa para agitar el vaso, movelo y soltá para tirar los dados.</small></div><button class="main" data-a="roll">🎲 Tirar sin agitar</button>${R.canPlayDev(state, 'knight') ? '<div class="hint"><small>Antes de tirar podés jugar un Caballero (tocalo en tu mano).</small></div>' : ''}`; return;
+    el.innerHTML = `${help('turno')}<div class="hint">Tu turno, ${esc(P.name)}<small>Mantené apretado el clic sobre la mesa para agitar el vaso, movelo y soltá para tirar los dados.</small></div><button class="main" data-a="roll">🎲 Tirar sin agitar</button>${R.canPlayDev(seen(), 'knight') ? '<div class="hint"><small>Antes de tirar podés jugar un Caballero (tocalo en tu mano).</small></div>' : ''}`; return;
   }
   if (state.phase === 'discard') { el.innerHTML = `${help('siete')}<div class="hint">Elegí qué cartas devolver a la reserva</div><button class="main" data-a="discard">Descartar</button>`; return; }
   if (state.phase === 'robber') { el.innerHTML = `${help('siete')}<div class="hint">🦹 Tocá el hexágono donde va el bandido<small>Ahí no se produce nada mientras esté, y le robás una carta a alguien que tenga un pueblo o ciudad al lado.</small></div>`; return; }
@@ -375,7 +409,7 @@ function renderOffer() {
   const A = state.players[state.cur], B = state.players[o.to], resp = R.offerResponder(state), RP = state.players[resp];
   const proposer = state.players[o.by];
   let btns;
-  const mine = !net.mode || net.seat === resp;
+  const mine = net.mode ? net.seat === resp : !localBots?.[resp]; // si responde un bot, se espera su respuesta
   if (mine) {
     const ok = R.canPay(A, o.give) && R.canPay(B, o.get);
     btns = `<span class="who" style="color:${RP.color}">${esc(RP.name)}:</span><button class="ok" data-tr="accept" ${ok ? '' : 'disabled'} title="${ok ? '' : 'A alguno de los dos no le alcanza'}">✔ Aceptar</button><button data-tr="counter">✎ Contraoferta</button><button class="no2" data-tr="reject">✖ Rechazar</button>`;
@@ -584,7 +618,7 @@ let diceHidden = false, settleUntil = 0;
 let localBots = null; try { localBots = JSON.parse(localStorage.getItem('isla-localbots') || 'null'); } catch { }
 const seatBots = createSeatBots({ net, getLocal: () => localBots });
 function botSubmit(seat, a) { if (!state || state.phase === 'over' || !R.allowed(state, seat, a)) return false; const prev = state, r = applyHere({ ...a, by: seat }); return r instanceof Promise ? r : state !== prev; }
-const bots = startBots({ loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && !introRunning && !diceHidden && Date.now() >= settleUntil && !W.hands.busy() && !D.busy(), delayMs: 1300 });
+const bots = startBots({ view: (st, seat) => { const v = islaGame.view(st, seat); if (!st?.mental) return v; v.players[seat].dev = v.players[seat].dev.map(d => (d.k == null && sec.hd.known[d.j] != null ? { ...d, k: sec.hd.known[d.j] } : d)); return v; }, loadGame: async () => (await import('./index.js')).default, getState: () => state, levelOf: seat => seatBots.seatLevel(seat), submit: botSubmit, active: () => net.mode !== 'client' && !introRunning && !diceHidden && Date.now() >= settleUntil && !W.hands.busy() && !D.busy(), delayMs: 1300 });
 setInterval(() => bots.tick(), 2500); // también cuando nadie toca nada: por ejemplo, cuando se cumple la espera para reemplazar a quien se fue
 
 // ============ guardado ============
@@ -702,7 +736,7 @@ const netMsg = t => ($('#netMsg').textContent = t || '');
 function myName() { const n = $('#onName').value.trim(); if (n) try { localStorage.setItem('comarca-name', n); } catch { } return n; }
 const leaveNet = () => net.leave();
 net.onStatus = netMsg;
-net.onLobby = () => { renderSetup(); if (state) renderHUD(); bots?.tick(); };
+net.onLobby = () => { renderSetup(); if (state) renderHUD(); bots?.tick(); if (net.mode === 'host' && state?.mental) sec.hd?.sync(state); };
 $('#roomPlayers').onclick = e => { roomBotClick(e, net, 'Bot'); };
 $('#roomPlayers').onchange = e => { bots.onOption(e); };
 net.getState = () => state;
@@ -716,6 +750,7 @@ net.onAction = (seat, a) => {
 net.onState = ({ state: st, fresh }) => {
   if (!state || fresh) begin(st);
   else { const prev = state; state = st; afterState(prev); }
+  autoShowVp();
 };
 net.onWatcher = name => toast(`${name} está mirando la partida`, '#c9a227');
 net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#c9a227');
@@ -725,7 +760,7 @@ async function hostStart() {
   net.markStarted();
   netMsg('Armando la mesa: cada jugador pone su parte del azar…');
   const full = gameOpts(net.lobby.map(({ name, color }) => ({ name, color }))), { players, ...opts } = full;
-  const st = await sec.hostStart({ opts, players }, rng => R.newGame(full, rng)); // con una sola persona (y bots) usa el azar de siempre
+  const st = await sec.hostStart({ opts, players }, (rng, extra = {}) => R.newGame({ ...full, ...extra }, rng)); // con una sola persona (y bots) usa el azar de siempre
   netMsg(''); begin(st);
   net.pushState(state, true);
 }
