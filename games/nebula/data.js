@@ -74,3 +74,104 @@ function makeSectors() {
 export const SECTORS = makeSectors();
 export const SECTOR = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 export const sectorsOfRing = ring => SECTORS.filter(s => s.ring === ring && !s.home && !s.guardian && !s.core);
+
+// ═════════════ etapa 2: naves, piezas y combate ═════════════
+/** Dados de cañón: daño por impacto. Un 6 siempre pega y un 1 siempre falla; si no, pega con dado + computadoras − escudos ≥ 6. */
+export const DIE_DMG = { y: 1, o: 2, r: 4 };
+/**
+ * Piezas de nave. Cada una ocupa una ranura del plano. e: energía (+ produce, − consume). Efectos:
+ * guns: dados de cañón por ronda · missiles: dados que disparan una sola vez antes del combate · comp: + para pegar · shield: − al tiro enemigo
+ * hull: vida · move/init: movimiento e iniciativa (motores) · tech: tecnología que hace falta para usarla (sin tech: de arranque)
+ */
+export const PARTS = {
+  ion: { name: 'Cañón de iones', guns: ['y'], e: -1 },
+  plasma: { name: 'Cañón de plasma', guns: ['o'], e: -2, tech: 'plasma' },
+  antimat: { name: 'Cañón de antimateria', guns: ['r'], e: -4, tech: 'antimat' },
+  missile: { name: 'Misiles de plasma', missiles: ['o', 'o'], e: 0, tech: 'missile' },
+  elec: { name: 'Computadora electrónica', comp: 1, e: 0 },
+  positron: { name: 'Computadora de positrones', comp: 2, init: 1, e: -1, tech: 'positron' },
+  gluon: { name: 'Computadora gluónica', comp: 3, init: 2, e: -2, tech: 'gluon' },
+  hull: { name: 'Casco', hull: 1, e: 0 },
+  hull2: { name: 'Casco mejorado', hull: 2, e: 0, tech: 'hull2' },
+  gauss: { name: 'Escudo de desvío', shield: 1, e: 0, tech: 'gauss' },
+  phase: { name: 'Escudo de fase', shield: 2, e: -1, tech: 'phase' },
+  ndrive: { name: 'Motor nuclear', move: 1, init: 1, e: -1 },
+  fdrive: { name: 'Motor de fusión', move: 2, init: 2, e: -2, tech: 'fdrive' },
+  tdrive: { name: 'Motor taquiónico', move: 3, init: 3, e: -3, tech: 'tdrive' },
+  nsource: { name: 'Fuente nuclear', e: 3 },
+  fsource: { name: 'Fuente de fusión', e: 6, tech: 'fsource' },
+  zsource: { name: 'Fuente de punto cero', e: 9, tech: 'zsource' },
+};
+/** Tipos de nave: ranuras, iniciativa base, energía base, costo en metal, cuántas como mucho y el plano de arranque. */
+export const SHIPS = {
+  interceptor: { name: 'Interceptor', slots: 4, init: 2, e: 0, cost: 3, max: 8, rep: 1, bp: ['ion', 'ndrive', 'nsource', null] },
+  cruiser: { name: 'Crucero', slots: 6, init: 1, e: 0, cost: 5, max: 4, rep: 2, bp: ['ion', 'hull', 'ndrive', 'nsource', 'elec', null] },
+  dreadnought: { name: 'Acorazado', slots: 8, init: 0, e: 0, cost: 8, max: 2, rep: 3, bp: ['ion', 'ion', 'hull', 'hull', 'ndrive', 'nsource', 'elec', null] },
+  starbase: { name: 'Base estelar', slots: 5, init: 4, e: 3, cost: 3, max: 4, rep: 1, static: true, tech: 'starbase', bp: ['ion', 'hull', 'hull', 'elec', null] },
+};
+export const SHIP_TYPES = Object.keys(SHIPS);
+/** Estructuras (no pelean): el orbital suma un lugar de población (ciencia o créditos); el monolito vale 3 puntos. Una de cada una por sector. */
+export const STRUCTS = { orbital: { name: 'Orbital', cost: 4, tech: 'orbital' }, monolith: { name: 'Monolito', cost: 10, tech: 'monolith', vp: 3 } };
+/** Los neutrales: Antiguos, Guardianes y la defensa del Núcleo (planos fijos). */
+export const NPC = {
+  ancient: { name: 'Antiguo', guns: ['y', 'y'], comp: 1, shield: 0, hull: 2, init: 2, rep: 1 },
+  guardian: { name: 'Guardián', guns: ['y', 'y', 'y'], comp: 1, shield: 0, hull: 3, init: 3, rep: 2 },
+  core: { name: 'Defensa del Núcleo', guns: ['y', 'y', 'y', 'y'], comp: 1, shield: 0, hull: 7, init: 0, rep: 3 },
+};
+export const NPC_COUNT = { 1: 2, 2: 1, 3: 1 }; // Antiguos por sector según el anillo
+/** Fichas de reputación (valen puntos al final, ocultas). Se sacan de una bolsa después de cada batalla; cada uno se queda una. */
+export const REP_BAG = [...Array(12).fill(1), ...Array(10).fill(2), ...Array(8).fill(3), ...Array(4).fill(4)];
+export const REP_SLOTS = 4;
+
+// ═════════════ etapa 3: tecnología ═════════════
+// Tres ramas; cada tecnología que tenés en una rama descuenta 1 de ciencia a las siguientes de esa rama (sin bajar del mínimo).
+// Puntos por rama al final: 4 → 1, 5 → 2, 6 → 3, 7 → 5.
+export const BRANCHES = ['militar', 'red', 'nano'];
+export const BRANCH_NAME = { militar: 'Militar', red: 'Red', nano: 'Nano' };
+export const BRANCH_VP = [0, 0, 0, 0, 1, 2, 3, 5];
+export const TECHS = {
+  gauss: { b: 'militar', name: 'Escudos de desvío', cost: 3, min: 2, txt: 'Pieza: escudo −1 al tiro enemigo' },
+  plasma: { b: 'militar', name: 'Cañón de plasma', cost: 5, min: 3, txt: 'Pieza: dado naranja (2 de daño)' },
+  missile: { b: 'militar', name: 'Misiles de plasma', cost: 6, min: 3, txt: 'Pieza: 2 dados naranja una vez, antes del combate' },
+  starbase: { b: 'militar', name: 'Base estelar', cost: 4, min: 2, txt: 'Construir bases estelares (no se mueven)' },
+  phase: { b: 'militar', name: 'Escudos de fase', cost: 8, min: 5, txt: 'Pieza: escudo −2' },
+  antimat: { b: 'militar', name: 'Cañón de antimateria', cost: 12, min: 7, txt: 'Pieza: dado rojo (4 de daño)' },
+  bombs: { b: 'militar', name: 'Bombas de neutrones', cost: 5, min: 3, txt: 'Tus naves destruyen toda la población enemiga sin tirar' },
+  advmine: { b: 'militar', name: 'Minería avanzada', cost: 6, min: 4, txt: 'Podés poblar los planetas avanzados de metal' },
+  positron: { b: 'red', name: 'Computadora de positrones', cost: 5, min: 3, txt: 'Pieza: +2 para pegar, +1 de iniciativa' },
+  fsource: { b: 'red', name: 'Fuente de fusión', cost: 4, min: 3, txt: 'Pieza: +6 de energía' },
+  adveco: { b: 'red', name: 'Economía avanzada', cost: 6, min: 4, txt: 'Podés poblar los planetas avanzados de créditos' },
+  orbital: { b: 'red', name: 'Orbital', cost: 5, min: 3, txt: 'Construir orbitales: un lugar más de población' },
+  fdrive: { b: 'red', name: 'Motor de fusión', cost: 4, min: 3, txt: 'Pieza: movimiento +2, iniciativa +2' },
+  gluon: { b: 'red', name: 'Computadora gluónica', cost: 9, min: 5, txt: 'Pieza: +3 para pegar, +2 de iniciativa' },
+  qgrid: { b: 'red', name: 'Red cuántica', cost: 8, min: 5, txt: '+2 discos de influencia' },
+  zsource: { b: 'red', name: 'Fuente de punto cero', cost: 10, min: 6, txt: 'Pieza: +9 de energía' },
+  hull2: { b: 'nano', name: 'Casco mejorado', cost: 3, min: 2, txt: 'Pieza: casco +2' },
+  advlabs: { b: 'nano', name: 'Laboratorios avanzados', cost: 6, min: 4, txt: 'Podés poblar los planetas avanzados de ciencia' },
+  robotics: { b: 'nano', name: 'Robótica avanzada', cost: 5, min: 3, txt: '+1 disco de influencia' },
+  wormgen: { b: 'nano', name: 'Generador de agujeros', cost: 7, min: 4, txt: 'Alcanza con un agujero de gusano para conectar' },
+  monolith: { b: 'nano', name: 'Monolito', cost: 9, min: 5, txt: 'Construir monolitos (3 puntos cada uno)' },
+  metasyn: { b: 'nano', name: 'Metasíntesis', cost: 8, min: 5, txt: 'Los planetas avanzados grises aceptan cualquier población' },
+  nanobots: { b: 'nano', name: 'Nanorrobots', cost: 4, min: 2, txt: '+1 construcción por acción de Construir' },
+  tdrive: { b: 'nano', name: 'Motor taquiónico', cost: 10, min: 6, txt: 'Pieza: movimiento +3, iniciativa +3' },
+};
+export const TECH_IDS = Object.keys(TECHS);
+export const TECH_COPIES = 2;
+/** Cuántas tecnologías salen al mercado al empezar y en cada limpieza, según jugadores. */
+export const MARKET_DRAW = { 1: 4, 2: 5, 3: 6, 4: 7, 5: 8, 6: 9 };
+export const MAX_PER_BRANCH = 7;
+
+// ═════════════ especies ═════════════
+// Cada una: recursos iniciales, tecnologías de arranque, naves colonia, discos, cuántas veces hace cada acción,
+// valor de cambio y reglas propias (flags).
+const BASE_ACTS = { explore: 1, influence: 2, research: 1, upgrade: 2, build: 2, move: 3 };
+export const SPECIES = {
+  humanos: { name: 'Liga Sol (humanos)', txt: 'Pareja: buena para aprender.', res: { metal: 3, ciencia: 3, creditos: 8 }, techs: [], colony: 3, discs: 13, acts: BASE_ACTS, trade: 3, start: 'interceptor' },
+  aureo: { name: 'Imperio Áureo', txt: 'Rico y con tecnología, pero con 2 discos menos. Empieza con 1 ficha de reputación.', res: { metal: 3, ciencia: 2, creditos: 16 }, techs: ['gauss', 'fdrive'], colony: 3, discs: 11, acts: BASE_ACTS, trade: 3, start: 'interceptor', rep: 1 },
+  hydria: { name: 'Colectivo Hydria', txt: 'Científicos: mucha ciencia, laboratorios avanzados e investigan 2 por acción.', res: { metal: 2, ciencia: 8, creditos: 6 }, techs: ['advlabs'], colony: 3, discs: 13, acts: { ...BASE_ACTS, research: 2 }, trade: 3, start: 'interceptor' },
+  flora: { name: 'Florecientes', txt: 'Exploran 2 por acción y suman 1 punto por sector al final; su población muere si quedan naves enemigas.', res: { metal: 4, ciencia: 3, creditos: 6 }, techs: [], colony: 4, discs: 13, acts: { ...BASE_ACTS, explore: 2 }, trade: 3, start: 'interceptor', flags: { sectorVp: 1, frail: true } },
+  draco: { name: 'Vigías de Draco', txt: 'Conviven con los Antiguos (no pelean y pueden tomar sus sectores) y suman 1 punto por cada Antiguo que quede.', res: { metal: 3, ciencia: 4, creditos: 6 }, techs: ['fdrive'], colony: 3, discs: 13, acts: BASE_ACTS, trade: 3, start: 'interceptor', flags: { ancientFriends: true } },
+  forja: { name: 'Forja Mecánica', txt: 'Construyen 1 más barato cada cosa y mejoran 3 piezas por acción.', res: { metal: 5, ciencia: 3, creditos: 6 }, techs: ['positron'], colony: 3, discs: 13, acts: { ...BASE_ACTS, upgrade: 3 }, trade: 3, start: 'interceptor', flags: { cheapBuild: 1 } },
+  onix: { name: 'Hegemonía Ónix', txt: 'Guerreros: empiezan con un crucero, escudos y bombas, y sus naves tienen +1 de iniciativa.', res: { metal: 4, ciencia: 3, creditos: 6 }, techs: ['gauss', 'bombs'], colony: 3, discs: 13, acts: BASE_ACTS, trade: 4, start: 'cruiser', flags: { initBonus: 1 } },
+};
+export const SPECIES_IDS = Object.keys(SPECIES);

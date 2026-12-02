@@ -79,11 +79,17 @@ Cada hexágono es una ficha con borde claro y relieve propio, con el paisaje hec
 
 Imperios espaciales para 2 a 6 jugadores, inspirado en las mecánicas de los juegos de exploración espacial (juego propio: nombres, números y gráficos nuestros). El plan completo está en [docs/plan-galaxia.md](docs/plan-galaxia.md). Se abre en `nebula.html`.
 
-**Etapa 1 (hecha):** mapa de hexágonos en tres anillos alrededor del Núcleo (las pilas de sectores dependen de cuántos son), explorar girando el sector para que sus agujeros de gusano conecten, influir (tomar o soltar sectores), colonizar planetas con naves colonia, tres recursos con pistas de población, discos de influencia con mantenimiento que crece, quiebra, 8 rondas (6 en la partida corta), descubrimientos (usar o guardar por 2 puntos) y puntaje. Bots fácil y medio (el medio gana 85 % contra el fácil en la liga). Partidas en la misma compu, que se guardan solas.
+**Hecho (etapas 0 a 3 y el comienzo de la 4):**
+- **Mapa y economía:** hexágonos en tres anillos alrededor del Núcleo (las pilas dependen de cuántos son), explorar girando el sector para que sus agujeros de gusano conecten, influir, colonizar, tres recursos con pistas de población, discos de influencia con mantenimiento que crece, quiebra (el mundo de origen no se pierde por deudas), descubrimientos y 8 rondas (6 en la partida corta).
+- **Naves y combate (el metal):** interceptor, crucero, acorazado y base estelar, con planos de piezas (cañones de 1, 2 y 4 de daño, misiles, computadoras, escudos, cascos, motores y fuentes de energía; la energía no puede quedar negativa). Construir, mejorar (diseñador de naves) y mover por agujeros de gusano, quedando trabado donde hay enemigos. Combate al final de la ronda: misiles, iniciativa, un 6 siempre pega y un 1 siempre falla, dado + computadoras − escudos ≥ 6, se destruye cuando el daño supera el casco; ataque a la población, conquista de sectores y fichas de reputación. Los sectores defendidos (Antiguos, Guardianes, el Núcleo) se conquistan peleando.
+- **Tecnología (la ciencia):** mercado de 24 tecnologías en tres ramas, descuento por rama con mínimo, puntos por rama, piezas nuevas, población avanzada, orbitales y monolitos, discos de más.
+- **7 especies** con recursos, tecnologías, acciones y reglas propias.
+- **Bots fácil y medio** (el medio usa un simulador de combate para decidir a quién atacar; gana 73 % contra el fácil). El ultra usa la búsqueda para elegir la acción y las decisiones del medio dentro de cada acción.
+- **Gráficos:** naves y neutrales en 3D hechos con geometría (casco de metal, franjas del color del jugador, toberas), planetas con textura, batallas animadas (rayos del color de cada dado, chispas y explosiones) y un entorno con menos neón.
 
 **El entorno espacial (`core/env/space.js`):** en lugar de la sala medieval, la cubierta de observación de una nave con una mesa holográfica; afuera, una nebulosa y estrellas hechas con shaders, un gigante gaseoso con anillos y atmósfera, una luna y una estrella lejana; tripulantes con casco alrededor de la mesa. Todo es geometría y shaders propios (no se descarga nada). `core/env/medieval.js` es la puerta de entrada al entorno medieval (core/hall.js) para los juegos nuevos.
 
-**Falta (próximas etapas):** naves, diseño de naves y combate; tecnología y especies; modelos 3D y efectos de batalla; online; diplomacia y bot ultra; expansiones.
+**Falta:** modelos 3D descargados (CC0) y más efectos, retirada en combate y reacciones después de pasar, online, diplomacia y bot ultra afinado, expansiones.
 
 ## Tests
 

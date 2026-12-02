@@ -120,19 +120,19 @@ export function buildDeck(scene) {
   scene.background = new THREE.Color('#010205'); scene.fog = null;
   const sk = sky(), st = stars(), giant = gasGiant(); scene.add(sk, st, giant);
   // estrella lejana (la que ilumina el planeta): un punto muy brillante que el bloom hace brillar
-  const sun = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), glow('#fff2d6', 6)); sun.position.set(600, 180, 380); scene.add(sun);
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), glow('#fff2d6', 2.2)); sun.position.set(600, 180, 380); scene.add(sun);
 
   // piso de la cubierta (paneles) con tiras de luz
   const floor = new THREE.Mesh(new THREE.CircleGeometry(85, 96), metal('#ffffff', { map: panelTexture(), metalness: 0.6, roughness: 0.55 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR; floor.receiveShadow = true; deck.add(floor);
-  for (const [r, k] of [[30, 0.9], [46, 0.6], [62, 0.45]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.12, 6, 160), glow(HOLO, k)); t.rotation.x = Math.PI / 2; t.position.y = FLOOR + 0.05; deck.add(t); }
+  for (const [r, k] of [[30, 0.22], [46, 0.14], [62, 0.1]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.12, 6, 160), glow(HOLO, k)); t.rotation.x = Math.PI / 2; t.position.y = FLOOR + 0.05; deck.add(t); }
   // la mesa: pie de metal, tapa de vidrio oscuro con borde de luz y un cono de luz del proyector
   const base = new THREE.Mesh(new THREE.CylinderGeometry(9, 13, -FLOOR - 1.2, 48), metal('#232a35')); base.position.y = FLOOR / 2 - 0.6; base.castShadow = true; deck.add(base);
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_RADIUS + 0.8, TABLE_RADIUS - 1, 1.6, 96), metal('#2b3340')); collar.position.y = -1.1; deck.add(collar);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_RADIUS, TABLE_RADIUS, 0.3, 96), new THREE.MeshStandardMaterial({ color: '#06121c', metalness: 0.2, roughness: 0.55, transparent: true, opacity: 0.94, emissive: '#04202c', emissiveIntensity: 0.6 }));
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_RADIUS, TABLE_RADIUS, 0.3, 96), new THREE.MeshStandardMaterial({ color: '#0b141d', metalness: 0.5, roughness: 0.5, transparent: true, opacity: 0.96, emissive: '#06141c', emissiveIntensity: 0.3 }));
   top.position.y = -0.15; top.receiveShadow = true; deck.add(top);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(TABLE_RADIUS + 0.2, 0.18, 8, 160), glow(HOLO, 1.6)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.02; deck.add(rim);
-  const rim2 = new THREE.Mesh(new THREE.TorusGeometry(TABLE_RADIUS - 2.2, 0.05, 6, 160), glow(HOLO, 0.7)); rim2.rotation.x = Math.PI / 2; rim2.position.y = 0.03; deck.add(rim2);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(TABLE_RADIUS + 0.2, 0.12, 8, 160), glow(HOLO, 0.45)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.02; deck.add(rim);
+  const rim2 = new THREE.Mesh(new THREE.TorusGeometry(TABLE_RADIUS - 2.2, 0.04, 6, 160), glow(HOLO, 0.2)); rim2.rotation.x = Math.PI / 2; rim2.position.y = 0.03; deck.add(rim2);
   // rejilla del holograma (líneas que respiran)
   const gridMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: { value: 0 }, uCol: { value: HOLO } },
@@ -140,7 +140,7 @@ export function buildDeck(scene) {
     fragmentShader: `varying vec2 vP; uniform float uTime; uniform vec3 uCol;
       void main(){ vec2 g = abs(fract(vP / 2.0) - 0.5); float line = smoothstep(0.47, 0.5, max(g.x, g.y));
         float r = length(vP) / ${TABLE_RADIUS.toFixed(1)}; float scan = smoothstep(0.03, 0.0, abs(fract(r * 1.0 - uTime * 0.15) - 0.5) - 0.47);
-        float a = (line * 0.10 + scan * 0.12) * smoothstep(1.0, 0.85, r); gl_FragColor = vec4(uCol * a, a); }`,
+        float a = (line * 0.045 + scan * 0.04) * smoothstep(1.0, 0.85, r); gl_FragColor = vec4(uCol * a, a); }`,
   });
   const grid = new THREE.Mesh(new THREE.CircleGeometry(TABLE_RADIUS - 0.3, 96), gridMat); grid.rotation.x = -Math.PI / 2; grid.position.y = 0.04; deck.add(grid);
   // estructura del ventanal (costillas de la cúpula) y baranda
@@ -149,17 +149,17 @@ export function buildDeck(scene) {
     const a = (i / 16) * Math.PI * 2, rib = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1), ribMat);
     const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(Math.cos(a) * 84, FLOOR, Math.sin(a) * 84), new THREE.Vector3(Math.cos(a) * 92, 70, Math.sin(a) * 92), new THREE.Vector3(Math.cos(a) * 30, 110, Math.sin(a) * 30));
     rib.geometry = new THREE.TubeGeometry(curve, 24, 0.7, 6); deck.add(rib);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4, 0.4), glow(HOLO, 0.8)); lamp.position.set(Math.cos(a) * 83, FLOOR + 3, Math.sin(a) * 83); deck.add(lamp);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4, 0.4), glow('#9fdcff', 0.3)); lamp.position.set(Math.cos(a) * 83, FLOOR + 3, Math.sin(a) * 83); deck.add(lamp);
   }
   const rail = new THREE.Mesh(new THREE.TorusGeometry(74, 0.35, 8, 200), metal('#3a4452')); rail.rotation.x = Math.PI / 2; rail.position.y = FLOOR + 6; deck.add(rail);
-  const railGlow = new THREE.Mesh(new THREE.TorusGeometry(74, 0.08, 6, 200), glow('#ff9a3c', 0.6)); railGlow.rotation.x = Math.PI / 2; railGlow.position.y = FLOOR + 5.3; deck.add(railGlow);
+  const railGlow = new THREE.Mesh(new THREE.TorusGeometry(74, 0.08, 6, 200), glow('#ff9a3c', 0.18)); railGlow.rotation.x = Math.PI / 2; railGlow.position.y = FLOOR + 5.3; deck.add(railGlow);
 
   // luces: fría arriba, cálida desde la estrella, y el brillo del holograma
   scene.add(new THREE.HemisphereLight('#7fa8ff', '#0a0c12', 0.35));
   const key = new THREE.DirectionalLight('#ffe2bd', 1.4); key.position.set(60, 80, 40); key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 220 }); key.shadow.bias = -0.0005;
   scene.add(key, key.target);
-  const holoLight = new THREE.PointLight(HOLO, 60, 70, 1.6); holoLight.position.set(0, 14, 0); scene.add(holoLight);
+  const holoLight = new THREE.PointLight('#bfe9ff', 30, 70, 1.6); holoLight.position.set(0, 14, 0); scene.add(holoLight);
 
   return {
     deck, key,
@@ -167,7 +167,7 @@ export function buildDeck(scene) {
       sk.material.uniforms.uTime.value = t; st.material.uniforms.uTime.value = t; gridMat.uniforms.uTime.value = t;
       giant.userData.mat.uniforms.uTime.value = t; giant.userData.planet.rotation.y = t * 0.004;
       giant.userData.moon.position.set(Math.cos(t * 0.01) * 270, 60 + Math.sin(t * 0.01) * 20, Math.sin(t * 0.01) * 270);
-      holoLight.intensity = 55 + Math.sin(t * 2.3) * 5;
+      holoLight.intensity = 28 + Math.sin(t * 2.3) * 2;
     },
   };
 }
@@ -185,7 +185,7 @@ function nameSprite(text, color) {
 function buildCrew(color, kind) {
   const g = new THREE.Group(), col = new THREE.Color(color);
   const suit = metal(['#d7dde6', '#5b6472', '#2c3442', '#9aa6b6'][kind % 4], { metalness: 0.35, roughness: 0.55 });
-  const accent = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.35, metalness: 0.4, roughness: 0.4 });
+  const accent = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.08, metalness: 0.4, roughness: 0.45 });
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
   for (const sx of [-1.1, 1.1]) { add(new THREE.CylinderGeometry(0.75, 0.6, 9, 12), suit, sx, FLOOR + 4.5, 0); add(new THREE.BoxGeometry(1.6, 0.9, 2.4), metal('#20262f'), sx, FLOOR + 0.45, 0.35); }
   const torso = add(new THREE.CylinderGeometry(2.4, 1.9, 8, 16), suit, 0, FLOOR + 13, 0);
@@ -193,9 +193,9 @@ function buildCrew(color, kind) {
   add(new THREE.BoxGeometry(2.2, 2.4, 0.4), accent, 0, FLOOR + 13.5, 1.95); // pechera
   for (const sx of [-3.1, 3.1]) { const arm = add(new THREE.CylinderGeometry(0.6, 0.55, 7, 10), suit, sx, FLOOR + 13, 1.2); arm.rotation.x = -0.6; }
   const head = add(new THREE.SphereGeometry(2.1, 24, 16), suit, 0, FLOOR + 19.6, 0);
-  const visor = add(new THREE.SphereGeometry(1.75, 24, 16, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.32, Math.PI * 0.36), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.6), toneMapped: false }), 0, FLOOR + 19.6, 0.55);
+  const visor = add(new THREE.SphereGeometry(1.75, 24, 16, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.32, Math.PI * 0.36), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.45, metalness: 0.6, roughness: 0.2 }), 0, FLOOR + 19.6, 0.55);
   if (kind % 3 === 1) add(new THREE.CylinderGeometry(0.08, 0.08, 3, 6), suit, 1.2, FLOOR + 22.5, 0); // antena
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.12, 6, 48), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(2), toneMapped: false }));
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.12, 6, 48), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.8) }));
   halo.rotation.x = Math.PI / 2; halo.position.y = FLOOR + 23.3; halo.visible = false; g.add(halo);
   g.userData = { torso, head, visor, halo };
   return g;

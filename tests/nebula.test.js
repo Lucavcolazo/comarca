@@ -71,7 +71,7 @@ test('colonizar: cada planeta acepta su color (los grises, cualquiera; los avanz
   // un sector propio con un planeta gris común
   const k = R.exploreTargets(st, 0)[0];
   st = JSON.parse(JSON.stringify(st));
-  st.map[D.key(...k)] = { t: 999, rot: 0, owner: 0, pop: [null, null], disc: null, def: null };
+  st.map[D.key(...k)] = { t: 999, rot: 0, owner: 0, pop: [null, null], disc: null, def: null, npc: [], ships: [], orb: null, mono: null };
   D.SECTOR[999] = { id: 999, ring: 2, vp: 1, sq: [{ r: 'gris', adv: false }, { r: 'metal', adv: true }], wh: [true, true, true, true, true, true] };
   try {
     const spots = R.colonySpots(st, 0);
@@ -87,7 +87,7 @@ test('influir: hasta 2 veces tomar sectores libres conectados o soltar uno propi
   // un sector libre conectado al mundo de origen
   const [q, r] = R.exploreTargets(st, 0).find(([a, b]) => D.ringOf(a, b) === 3) || R.exploreTargets(st, 0)[0];
   st = JSON.parse(JSON.stringify(st));
-  st.map[D.key(q, r)] = { t: 301, rot: 0, owner: null, pop: D.SECTOR[301].sq.map(() => null), disc: null, def: null };
+  st.map[D.key(q, r)] = { t: 301, rot: 0, owner: null, pop: D.SECTOR[301].sq.map(() => null), disc: null, def: null, npc: [], ships: [], orb: null, mono: null };
   st.players[0].colonyUsed = 3;
   const connected = R.claimTargets(st, 0).some(([a, b]) => a === q && b === r);
   st = act(st, { type: 'influence', by: 0 });
@@ -116,7 +116,7 @@ test('rondas: el primero que pasa cobra y empieza la próxima; mantenimiento y p
   assert.equal(R.vp(st, 0), D.SECTOR[221].vp);
 });
 
-test('quiebra: si los créditos no alcanzan, se cambian recursos o se abandonan sectores hasta pagar', () => {
+test('quiebra: si los créditos no alcanzan, se cambian recursos o se abandonan sectores hasta pagar (el mundo de origen no se pierde)', () => {
   let st = game(2, { rounds: 3 });
   st = JSON.parse(JSON.stringify(st));
   st.players[0].res = { metal: 6, ciencia: 0, creditos: 0 };

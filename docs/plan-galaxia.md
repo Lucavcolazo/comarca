@@ -487,7 +487,7 @@ El **contrato de juego** (`tests/contract.test.js`) le corre automáticamente la
 
 ## 18. Etapas
 
-**Estado:** etapas 0 y 1 hechas (2026-12-02): `core/env/space.js` (cubierta espacial con mesa holográfica, nebulosa y estrellas por shader, gigante gaseoso, tripulación) y `games/nebula/` con mapa, explorar, influir, colonizar, economía, quiebra, rondas, puntaje y bots fácil y medio. En la etapa 0 no se movió `core/hall.js` (Comarca y La Isla lo siguen usando igual); `core/env/medieval.js` lo reexporta para los juegos nuevos.
+**Estado:** etapas 0 a 3 hechas y la 4 empezada (2026-12-02): naves, planos, construir, mejorar, mover, combate, reputación, tecnología, 7 especies, naves 3D por geometría y batallas animadas. Pendiente de la 2: retirada y reacciones después de pasar. Antes: `core/env/space.js` (cubierta espacial con mesa holográfica, nebulosa y estrellas por shader, gigante gaseoso, tripulación) y `games/nebula/` con mapa, explorar, influir, colonizar, economía, quiebra, rondas, puntaje y bots fácil y medio. En la etapa 0 no se movió `core/hall.js` (Comarca y La Isla lo siguen usando igual); `core/env/medieval.js` lo reexporta para los juegos nuevos.
 
 
 Cada etapa termina con algo jugable, tests y la liga corriendo. Los tiempos son estimados de trabajo efectivo y pueden variar.
