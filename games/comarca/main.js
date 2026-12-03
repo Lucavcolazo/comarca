@@ -10,6 +10,7 @@ import { createAudio, TRACKS } from '../../core/audio.js?v=1';
 import { SecureRoom } from '../../core/crypto/room.js?v=1';
 import { createSecureUI } from '../../core/crypto/roomui.js?v=1';
 import comarcaGame from './index.js';
+import { createQuality } from '../../core/quality.js';
 import { askConfirm } from '../../core/dialog.js';
 import { buildHall, Seats, Hands, mergeStatic, SHADOW_LAYER, TABLE_R } from '../../core/hall.js?v=10';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -3024,7 +3025,8 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // resolución adaptativa: baja si el juego va lento y sube cuando hay margen
 const DPR_MAX = Math.min(devicePixelRatio, 2), DPR_MIN = 1;
-let dpr = Math.min(DPR_MAX, 1.5), perf = { t: 0, n: 0 };
+let dpr = Math.min(DPR_MAX, 1.5);
+const Q = createQuality({ min: DPR_MIN, max: DPR_MAX, start: dpr, onChange: v => { dpr = v; resize(); } });
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr);
@@ -3047,14 +3049,8 @@ function fitUI() {
     setInsets(top + 6, portrait ? innerHeight - (card?.top ?? innerHeight) + 6 : 0, portrait ? 0 : (vis('#players')?.right ?? 0) + 6, portrait ? 0 : innerWidth - (card?.left ?? innerWidth) + 6);
   });
 }
-function adaptQuality(dt) {
-  if (document.hidden) return;
-  perf.t += dt; perf.n++;
-  if (perf.t < 2) return;
-  const ms = (perf.t / perf.n) * 1000; perf = { t: 0, n: 0 };
-  const next = ms > 24 ? Math.max(DPR_MIN, dpr - 0.25) : ms < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
-  if (next !== dpr) { dpr = next; resize(); }
-}
+// calidad adaptable según lo que cuesta dibujar cada cuadro (core/quality.js), no según cada cuánto llega
+const adaptQuality = dt => Q.end(dt);
 addEventListener('resize', resize); addEventListener('resize', fitUI); resize();
 { const ro = new ResizeObserver(fitUI); for (const sel of ['.top', '#players', '#tileCard', '#hud']) { const el = $(sel); if (el) ro.observe(el); } }
 
@@ -3082,6 +3078,7 @@ function moveWASD(dt) {
   controls.target.add(_mv); camera.position.add(_mv);
 }
 renderer.setAnimationLoop(() => {
+  Q.begin();
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
   if (camFly) {
     camFly.t += dt / camFly.dur;
@@ -3139,9 +3136,9 @@ renderer.setAnimationLoop(() => {
     p.el.style.opacity = p.t < 2 ? 1 : Math.max(0, 1 - (p.t - 2) / 0.6);
     if (p.t > 2.6) { p.el.remove(); pops.splice(i, 1); }
   }
-  adaptQuality(dt);
   renderer.info.reset();
   composer.render(dt);
+  adaptQuality(dt); // después de dibujar: mide lo que costó el cuadro
 });
 
 bootAfterFrames(); // cuando ya dibujó el primer cuadro, se va la pantalla de carga

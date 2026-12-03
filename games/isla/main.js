@@ -826,6 +826,7 @@ function moveWASD(dt) {
 }
 let wasBusy = false;
 W.renderer.setAnimationLoop(() => {
+  W.frameStart();
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
   if (camFly) {
     camFly.t += dt / camFly.dur;
@@ -851,8 +852,8 @@ W.renderer.setAnimationLoop(() => {
     p.el.style.opacity = p.t < 1.8 ? 1 : Math.max(0, 1 - (p.t - 1.8) / 0.6);
     if (p.t > 2.4) { p.el.remove(); pops.splice(i, 1); }
   }
-  W.adaptQuality(dt);
   W.composer.render(dt);
+  W.adaptQuality(dt); // después de dibujar: mide lo que costó el cuadro
 });
 // para probar desde la consola con ?debug
 if (new URLSearchParams(location.search).has('debug')) window.isla = {

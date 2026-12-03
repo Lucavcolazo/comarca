@@ -10,6 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildDeck, Crew, TABLE_RADIUS } from '../../core/env/space.js';
 import * as D from './data.js';
 import { makeShip, makeNpc } from './ships3d.js';
+import { createQuality } from '../../core/quality.js';
 
 export { THREE };
 export const canvas = document.querySelector('#c');
@@ -199,7 +200,8 @@ export const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.4, 0.93); composer.addPass(bloom);
 composer.addPass(new OutputPass());
-let dpr = Math.min(devicePixelRatio, 2); const DPR_MAX = dpr, perf = { t: 0, n: 0 };
+let dpr = Math.min(devicePixelRatio, 2); const DPR_MAX = dpr;
+const Q = createQuality({ min: 1, max: DPR_MAX, start: dpr, onChange: v => { dpr = v; resize(); } });
 export function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr); renderer.setSize(w, h, false); composer.setSize(w, h);
@@ -207,6 +209,7 @@ export function resize() {
 }
 addEventListener('resize', resize); resize();
 export function animate(dt, t, cur) {
+  Q.begin();
   env.update(dt, t); crew.update(dt, t, cur);
   for (const o of spin) { if (o.geometry === WORM) o.rotation.x = t * 1.5; else if (o.userData?.warp) o.rotation.z = t * 0.35; else o.rotation.y = t * 0.6; }
   for (const o of floaters) { const f = o.userData.float || 0; if (o.userData.base == null) o.userData.base = o.position.y; o.position.y = o.userData.base + Math.sin(t * 1.3 + f) * 0.025; if (o.userData.spin) o.rotation.y = t * 0.4 + f; }
@@ -214,10 +217,8 @@ export function animate(dt, t, cur) {
   mapGroup.children.forEach(g => { if (g.userData.born != null) { g.userData.born = Math.min(1, g.userData.born + dt * 1.6); const k = g.userData.born, e = 1 - Math.pow(1 - k, 3); g.scale.setScalar(Math.max(0.01, e)); g.position.y = (1 - e) * 1.5; if (k >= 1) delete g.userData.born; } });
   if (ghost) ghost.position.y = 0.9 + Math.sin(t * 2.4) * 0.08;
   marks.children.forEach((m, i) => { if (m.material?.visible !== false && m.material?.opacity != null) m.material.opacity = 0.35 + Math.sin(t * 3 + i) * 0.2; });
-  // calidad adaptable (igual que La Isla)
-  perf.t += dt; perf.n++;
-  if (perf.t >= 2) { const ms = (perf.t / perf.n) * 1000; perf.t = 0; perf.n = 0; const next = ms > 24 ? Math.max(1, dpr - 0.25) : ms < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr; if (next !== dpr) { dpr = next; resize(); } }
   controls.update(); composer.render(dt);
+  Q.end(dt); // calidad adaptable según lo que costó el cuadro (core/quality.js)
 }
 // ───────── batallas: rayos, impactos y explosiones ─────────
 const fx = [];

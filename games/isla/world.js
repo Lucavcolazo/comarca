@@ -1,6 +1,7 @@
 // games/isla/world.js — la parte 3D de "La Isla": misma sala, mesa, personajes y manos que Comarca (hall.js),
 // y encima la isla de hexágonos hecha a mano con geometría de Three.js (sin modelos descargados).
 import * as THREE from 'three';
+import { createQuality } from '../../core/quality.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -782,7 +783,8 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 1.0);
 composer.addPass(bloom); composer.addPass(new OutputPass());
 const DPR_MAX = Math.min(devicePixelRatio, 2);
-let dpr = Math.min(DPR_MAX, 1.5), perf = { t: 0, n: 0 };
+let dpr = Math.min(DPR_MAX, 1.5);
+const Q = createQuality({ min: 1, max: DPR_MAX, start: dpr, onChange: v => { dpr = v; resize(); } });
 export function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr);
@@ -796,12 +798,7 @@ export function resize() {
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 /** Cuánto tapan los paneles (en píxeles) en cada borde; la cámara centra la isla en lo que queda libre. */
 export function setInsets(top, bottom, left = 0, right = 0) { if ([top - insets.top, bottom - insets.bottom, left - insets.left, right - insets.right].every(d => Math.abs(d) < 2)) return; Object.assign(insets, { top, bottom, left, right }); resize(); }
-export function adaptQuality(dt) {
-  if (document.hidden) return;
-  perf.t += dt; perf.n++;
-  if (perf.t < 2) return;
-  const ms = (perf.t / perf.n) * 1000; perf = { t: 0, n: 0 };
-  const next = ms > 24 ? Math.max(1, dpr - 0.25) : ms < 13 ? Math.min(DPR_MAX, dpr + 0.25) : dpr;
-  if (next !== dpr) { dpr = next; resize(); }
-}
+/** Calidad adaptable (core/quality.js): frameStart() al empezar el cuadro y adaptQuality(dt) después de dibujar. */
+export const frameStart = () => Q.begin();
+export const adaptQuality = dt => Q.end(dt);
 addEventListener('resize', resize); resize();
