@@ -120,8 +120,13 @@ test('distorsión temporal: el dueño del sector gana más batallas (iniciativa 
 
 test('supernova: en su ronda un sector desaparece con todo y queda un remanente', () => {
   let st = cp(game(3, { exp: ['supernova'] }));
-  assert.ok(st.nova.round >= 3 && st.nova.round < st.rounds);
-  assert.equal(R.view(st, 0).nova.round, undefined, 'la ronda no se sabe');
+  assert.equal(st.nova.round, undefined, 'la ronda no queda escrita: se tira en cada ronda');
+  // en partidas completas explota siempre una vez, entre la ronda 3 y la anteúltima
+  for (let seed = 1; seed <= 12; seed++) {
+    let s = R.newGame({ players: players(2), exp: ['supernova'] }, createRng(seed)), when = null;
+    for (let k = 0; k < 400 && s.phase !== 'over'; k++) { s = act(s, s.phase === 'retreat' ? { type: 'stay', by: s.retreatQ[0].pl } : s.phase === 'bankrupt' ? { type: 'settle', by: s.broke[0] } : { type: 'pass', by: s.cur }, createRng(seed * 31 + k)); if (when == null && s.nova.done) when = s.round; }
+    assert.ok(when != null && when >= 3 && when < s.rounds, `explotó en la ronda ${when}`);
+  }
   // un sector explorado con naves de 1
   const [q, r] = R.exploreTargets(st, 0)[0];
   st.map[D.key(q, r)] = cell(301, { ships: [{ id: 70, pl: 1, type: 'interceptor', dmg: 0 }] });

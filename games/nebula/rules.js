@@ -18,7 +18,7 @@ const clone = x => JSON.parse(JSON.stringify(x));
 
 // ───────── partida nueva ─────────
 export function newGame(opts, rng = createRng(opts.seed ?? randomSeed())) { return withRng(rng, () => newGame0(opts)); }
-function newGame0({ players, short = false, rounds, species = [], exp = [] }) {
+function newGame0({ players, short = false, rounds, species = [], exp = [], mental = false }) {
   const N = players.length;
   const st = { v: 3, game: 'nebula', short, exp: [...exp], maxRing: exp.includes('grande') ? 4 : D.MAX_RING, treaties: [], alliances: [], traitor: null, proposal: null, retreatQ: [], devPile: [], devMarket: [], warp: [], nova: null, anomaly: null, rounds: rounds ?? (short ? 6 : 8), round: 1, phase: 'actions', map: {}, piles: {}, discs: [], discarded: [], bag: [], market: [], repBag: [...D.REP_BAG], players: [], cur: 0, start: 0, firstPass: null, pending: null, broke: [], log: [], events: [], winner: null, shipSeq: 0 };
   st.players = players.map((p, i) => {
@@ -44,16 +44,19 @@ function newGame0({ players, short = false, rounds, species = [], exp = [] }) {
   const n = D.PILES[Math.min(6, N)];
   for (let ring = 1; ring <= st.maxRing; ring++) st.piles[ring] = shuffle(RNG, D.sectorsOfRing(ring, exp).map(s => s.id)).slice(0, short && ring >= 3 ? Math.ceil(n[ring] / 2) : n[ring]).sort((a, b) => a - b);
   st.discs = D.DISCOVERIES.flatMap((d, i) => Array(d.n).fill(i));
+  // mazo oculto (salas online con 2 o más personas, ver core/crypto/mental.js y docs/plan-secretos-nebula.md): los descubrimientos y
+  // la reputación son posiciones de dos mazos cifrados por todos; qué es cada una lo sabe solo quien la tiene
+  if (mental) { st.mental = true; st.discs = []; st.repBag = []; st.discDeck = D.DISC_TYPES.map((_, j) => j); st.repDeck = D.REP_BAG_MENTAL.map((_, j) => j); }
   for (const P of st.players) if (flags(P).startDisc) { const d = drawDisc(st); if (d != null) P.kept.push(d); }
   for (const c of Object.values(st.map)) if (D.SECTOR[c.t].disc) c.disc = drawDisc(st);
   st.bag = D.TECH_IDS.flatMap(t => Array(D.TECH_COPIES).fill(t));
   drawMarket(st, Math.ceil(D.MARKET_DRAW[Math.min(6, N)] * 1.5));
   if (exp.includes('raras')) { st.market.push(...D.RARE_IDS); st.market.sort(); }
-  st.players.forEach(P => { for (let k = 0; k < (D.SPECIES[P.species].rep || 0); k++) keepRep(P, drawRep(st, 1)[0] ?? 1); });
+  st.players.forEach(P => { for (let k = 0; k < (D.SPECIES[P.species].rep || 0); k++) gainRep(st, P, 1); });
   // expansiones
   if (exp.includes('desarrollos')) { st.devPile = shuffle(RNG, Object.keys(D.DEVELOPMENTS)); st.devMarket = st.devPile.splice(0, D.DEV_MARKET).sort(); }
   if (exp.includes('distorsion')) st.warp = [2, 3].flatMap(ring => shuffle(RNG, st.piles[ring].slice()).slice(0, D.WARP_SECTORS / 2)).sort((a, b) => a - b);
-  if (exp.includes('supernova')) st.nova = { round: 3 + RNG.int(Math.max(1, st.rounds - 3)), done: false };
+  if (exp.includes('supernova')) st.nova = { done: false }; // la ronda se tira al empezar cada ronda (no queda guardada: no hay nada que espiar)
   log(st, `Empieza la partida: ${st.rounds} rondas`);
   return st;
 }
@@ -63,7 +66,15 @@ function addCell(st, q, r, t, rot, owner) {
   return (st.map[key(q, r)] = { t, rot, owner, pop: S.sq.map(() => null), disc: null, def: S.def, npc, ships: [], orb: null, mono: null });
 }
 const newShip = (st, pl, type) => ({ id: ++st.shipSeq, pl, type, dmg: 0 });
-const drawDisc = st => (st.discs.length ? st.discs.splice(RNG.int(st.discs.length), 1)[0] : null);
+const drawDisc = st => (st.mental ? (st.discDeck.length ? { j: st.discDeck.shift() } : null) : st.discs.length ? st.discs.splice(RNG.int(st.discs.length), 1)[0] : null);
+/** Fichas de reputación para `P`: sin mazo oculto saca `n`, se queda la mejor y devuelve el resto; con mazo oculto le quedan para elegir (repKeep). */
+function gainRep(st, P, n) {
+  if (st.mental) { const got = st.repDeck.splice(0, n); if (got.length) (P.repDraw ||= []).push(...got); return; }
+  const got = drawRep(st, n); if (!got.length) return;
+  const best = Math.max(...got); keepRep(P, best); got.splice(got.indexOf(best), 1); st.repBag.push(...got);
+}
+/** Lo que vale una ficha de reputación guardada (un número, o { j, v } en el mazo oculto: v recién al mostrarla). */
+export const repValue = x => (typeof x === 'number' ? Math.max(0, x) : x?.v ?? 0);
 function drawMarket(st, n) { for (let i = 0; i < n && st.bag.length; i++) st.market.push(st.bag.splice(RNG.int(st.bag.length), 1)[0]); st.market.sort(); }
 function drawRep(st, n) { const out = []; for (let i = 0; i < n && st.repBag.length; i++) out.push(st.repBag.splice(RNG.int(st.repBag.length), 1)[0]); return out; }
 function keepRep(P, v) { if (P.rep.length < D.REP_SLOTS) P.rep.push(v); else { const m = Math.min(...P.rep); if (v > m) P.rep[P.rep.indexOf(m)] = v; } P.rep.sort((a, b) => b - a); }
@@ -209,7 +220,7 @@ export function colonySpots(st, i) {
 export function vp(st, i) { return Object.values(breakdown(st, i)).reduce((a, b) => a + b, 0); }
 export function breakdown(st, i) {
   const P = st.players[i], cells = Object.values(st.map).filter(c => c.owner === i), fl = flags(P);
-  const out = { Sectores: cells.reduce((a, c) => a + sector(c).vp, 0), Artefactos: cells.filter(c => sector(c).art).length, Descubrimientos: D.DISC_VP * P.kept.length, Reputación: P.rep.reduce((a, b) => a + Math.max(0, b), 0), Monolitos: Object.values(st.map).filter(c => c.mono === i).length * D.STRUCTS.monolith.vp, Tecnología: D.BRANCHES.reduce((a, b) => a + D.BRANCH_VP[Math.min(7, P.techs[b].length)], 0) };
+  const out = { Sectores: cells.reduce((a, c) => a + sector(c).vp, 0), Artefactos: cells.filter(c => sector(c).art).length, Descubrimientos: D.DISC_VP * P.kept.length, Reputación: P.rep.reduce((a, b) => a + repValue(b), 0), Monolitos: Object.values(st.map).filter(c => c.mono === i).length * D.STRUCTS.monolith.vp, Tecnología: D.BRANCHES.reduce((a, b) => a + D.BRANCH_VP[Math.min(7, P.techs[b].length)], 0) };
   const amb = (st.treaties || []).filter(t => t.includes(i)).length; if (amb) out.Embajadores = amb * D.AMB_VP;
   if (st.traitor === i) out.Traidor = D.TRAITOR_VP;
   if (fl.sectorVp) out.Especie = cells.length * fl.sectorVp;
@@ -228,6 +239,7 @@ export function finalScore(st, i) {
 // ───────── quién juega ─────────
 export function actors(st) {
   if (st.phase === 'over') return [];
+  if (st.phase === 'reveal') return revealing(st);
   if (st.phase === 'bankrupt') return [...st.broke];
   if (st.phase === 'retreat') return [st.retreatQ[0].pl];
   if (st.proposal) return [st.proposal.to];
@@ -235,6 +247,9 @@ export function actors(st) {
 }
 export function allowed(st, seat, a) {
   if (st.phase === 'over') return false;
+  // con el mazo oculto, elegir qué ficha de reputación se queda se hace en cualquier momento (lo hace sola la compu de cada uno)
+  if (a?.type === 'repKeep') return !!st.mental && !!st.players[seat]?.repDraw?.length;
+  if (st.phase === 'reveal') return revealing(st).includes(seat);
   if (st.phase === 'bankrupt') return st.broke.includes(seat);
   if (st.phase === 'retreat') return seat === st.retreatQ[0]?.pl;
   if (st.proposal) return seat === st.proposal.to;
@@ -320,6 +335,7 @@ export function legalActions(st, seat) {
     if (!out.length) out.push({ type: 'settle' });
     return out;
   }
+  if (st.phase === 'reveal') return [...(P.repDraw?.length ? [{ type: 'repKeep', keep: P.repDraw[0] }] : []), ...P.rep.filter(x => x.v == null).map(x => ({ type: 'repShow', j: x.j }))];
   if (st.phase === 'retreat') {
     const it = st.retreatQ[0], [q, r] = unkey(it.k);
     return [...retreatTargets(st, seat, q, r).map(to => ({ type: 'retreat', to })), { type: 'stay' }];
@@ -377,6 +393,27 @@ function applyAction0(st0, a) {
   const by = a.by ?? st.cur, fail = () => st0;
   if (!Number.isInteger(by) || by < 0 || by >= st.players.length || !allowed(st, by, a)) return fail();
   const P = st.players[by], pend = st.pending, rate = species(P).trade;
+
+  // ----- mazo oculto: quedarse con una ficha de reputación (y soltar otra si ya hay 4) -----
+  if (a.type === 'repKeep') {
+    const draw = P.repDraw || [];
+    if (!draw.includes(a.keep)) return fail();
+    if (P.rep.length >= D.REP_SLOTS) { // con 4 guardadas: suelta una (o descarta la nueva)
+      if (a.drop !== a.keep) { const i = P.rep.findIndex(x => x.j === a.drop); if (i < 0) return fail(); P.rep.splice(i, 1); P.rep.push({ j: a.keep }); }
+    } else P.rep.push({ j: a.keep });
+    P.repDraw = []; // las demás quedan descartadas boca abajo
+    ev(st, { kind: 'repKeep', pl: by });
+    return st.phase === 'reveal' && !revealing(st).length ? finalize(st) : st;
+  }
+  // ----- al final, con el mazo oculto: cada uno muestra su reputación (la jugada trae las llaves: la sala comprueba qué era) -----
+  if (st.phase === 'reveal') {
+    if (a.type !== 'repShow') return fail();
+    const x = P.rep.find(y => y.j === a.j);
+    if (!x || x.v != null || !D.REP_BAG_MENTAL.includes(a.k)) return fail();
+    x.v = a.k;
+    ev(st, { kind: 'repShow', pl: by, v: a.k });
+    return revealing(st).length ? st : finalize(st);
+  }
 
   if (a.type === 'trade') {
     if (!RES.includes(a.give) || !RES.includes(a.get) || a.give === a.get || P.res[a.give] < rate) return fail();
@@ -449,7 +486,10 @@ function applyAction0(st0, a) {
   // ----- descubrimiento: usarlo o guardarlo (2 puntos) -----
   if (pend?.kind === 'discovery') {
     if (a.type !== 'discovery') return fail();
-    const c = st.map[key(pend.q, pend.r)], d = c.disc; c.disc = null;
+    const c = st.map[key(pend.q, pend.r)];
+    // con el mazo oculto el descubrimiento es una posición: para usarlo, la jugada dice cuál era (y la sala comprueba las llaves)
+    if (st.mental && c.disc && a.use && (a.j !== c.disc.j || !D.DISCOVERIES[a.k])) return fail();
+    const d = st.mental && c.disc ? (a.use ? a.k : c.disc) : c.disc; c.disc = null;
     if (d != null) {
       if (a.use) {
         const fx = D.DISCOVERIES[d].fx;
@@ -527,7 +567,7 @@ function applyAction0(st0, a) {
           if (dev) { (P.devs ||= []).push(a.id); st.devMarket.splice(st.devMarket.indexOf(a.id), 1); if (st.devPile.length) { st.devMarket.push(st.devPile.shift()); st.devMarket.sort(); } }
           else (P.evos ||= []).push(a.id);
           P.colony += X.colony || 0; P.discs += X.discs || 0;
-          if (X.rep) { const got = drawRep(st, X.rep); if (got.length) { const best = Math.max(...got); keepRep(P, best); got.splice(got.indexOf(best), 1); st.repBag.push(...got); } }
+          if (X.rep) gainRep(st, P, X.rep);
           used();
           log(st, `${P.name} ${dev ? 'completa el desarrollo' : 'evoluciona:'} ${X.name}`); ev(st, { kind: dev ? 'develop' : 'evolve', pl: by, id: a.id });
           return st;
@@ -772,7 +812,7 @@ function combatPhase(st) {
       if (!shots.length) break; // nadie puede dañar a nadie: quedan como están
     }
     // reputación: cada uno saca fichas (1 por pelear + según lo que destruyó, hasta 5) y se queda la mejor
-    for (const s of fought) { const got = drawRep(st, Math.min(5, 1 + (kills[s] || 0))); const best = Math.max(...got); if (got.length) { keepRep(st.players[s], best); got.splice(got.indexOf(best), 1); st.repBag.push(...got); } }
+    for (const s of fought) gainRep(st, st.players[s], Math.min(5, 1 + (kills[s] || 0)));
     if (!c.npc.length && c.def) c.def = null;
   }
   // atacar población y tomar sectores
@@ -855,7 +895,10 @@ function roundStart(st) {
       ev(st, { kind: 'anomaly', from, to, hit });
     }
   }
-  if (st.nova && !st.nova.done && st.round >= st.nova.round) {
+  // supernova: desde la ronda 3, al empezar cada ronda se tira si explota; la chance sube para que siempre explote antes de la última
+  // (es lo mismo que sortear al empezar una ronda entre la 3 y la anteúltima, pero sin dejar la ronda escrita en el estado)
+  const novaNow = st.nova && !st.nova.done && (st.nova.round != null ? st.round >= st.nova.round : st.round >= 3 && st.round < st.rounds && RNG.int(st.rounds - st.round) === 0);
+  if (novaNow) {
     st.nova.done = true;
     const opts = Object.keys(st.map).filter(k => { const S = sector(st.map[k]); return ringOf(...unkey(k)) >= 1 && !S.home && !S.nova && !S.guardian; }).sort();
     if (opts.length) {
@@ -870,7 +913,14 @@ function roundStart(st) {
     }
   }
 }
+/** Quiénes tienen que terminar algo de la reputación antes de contar los puntos (fichas sin elegir o sin mostrar). */
+function revealing(st) { return st.players.map((P, i) => i).filter(i => st.players[i].repDraw?.length || st.players[i].rep.some(x => typeof x === 'object' && x.v == null)); }
 function finish(st) {
+  st.round = st.rounds; st.pending = null;
+  if (st.mental && revealing(st).length) { st.phase = 'reveal'; log(st, 'Fin de la partida: se muestra la reputación de cada uno'); ev(st, { kind: 'reveal' }); return st; }
+  return finalize(st);
+}
+function finalize(st) {
   st.phase = 'over'; st.round = st.rounds; st.pending = null;
   const score = st.players.map((_, i) => finalScore(st, i)), best = Math.max(...score);
   const tied = score.map((s, i) => i).filter(i => score[i] === best);
@@ -883,17 +933,61 @@ function finish(st) {
   return st;
 }
 
+/**
+ * Mazo oculto: de quién es cada posición en el estado público (las llaves se reparten según esto).
+ * 'disc': el descubrimiento que alguien tiene que elegir (al tomar el sector o en la cola de las batallas) y los que guardó.
+ * 'rep': las fichas que sacó y todavía no eligió, y las que guardó.
+ */
+export function mentalOwners(st, deck) {
+  const out = new Map(); if (!st?.mental) return out;
+  st.players.forEach((P, i) => {
+    if (deck === 'disc') {
+      for (const x of P.kept) if (typeof x === 'object') out.set(x.j, i);
+      for (const k of P.queue || []) { const c = st.map[k]; if (c?.disc && typeof c.disc === 'object') out.set(c.disc.j, i); }
+    } else { for (const j of P.repDraw || []) out.set(j, i); for (const x of P.rep) if (typeof x === 'object') out.set(x.j, i); }
+  });
+  if (deck === 'disc' && st.pending?.kind === 'discovery') { const c = st.map[key(st.pending.q, st.pending.r)]; if (c?.disc && typeof c.disc === 'object') out.set(c.disc.j, st.cur); }
+  return out;
+}
+
+// ───────── si se cae el mazo oculto ─────────
+/**
+ * Pasa una partida con mazo oculto al modo de siempre: `known` = { disc: {j: tipo}, rep: {j: valor} } con lo que cada uno sabía.
+ * Lo que nadie sabía (en el mapa, en los mazos) se sortea de lo que queda, con `rng`.
+ */
+export function unmental(st0, known = {}, rng = defaultRng()) {
+  if (!st0.mental) return st0;
+  const st = clone(st0), kd = known.disc || {}, kr = known.rep || {};
+  const left = (all, seen) => { const pool = [...all]; for (const v of seen) { const i = pool.indexOf(v); if (i >= 0) pool.splice(i, 1); } return pool; };
+  // descubrimientos: los que se saben salen del total; el resto se reparte al azar
+  const seenD = [...Object.values(kd), ...st.players.flatMap(P => P.used)];
+  const poolD = left(D.DISC_TYPES, seenD), takeD = j => kd[j] ?? (poolD.length ? poolD.splice(rng.int(poolD.length), 1)[0] : 0);
+  for (const c of Object.values(st.map)) if (c.disc && typeof c.disc === 'object') c.disc = takeD(c.disc.j);
+  for (const P of st.players) P.kept = P.kept.map(x => (typeof x === 'object' ? takeD(x.j) : x));
+  st.discs = poolD; delete st.discDeck;
+  // reputación: lo mismo; las que estaban por elegir, se queda la mejor
+  const seenR = [...Object.values(kr), ...st.players.flatMap(P => P.rep.filter(x => typeof x === 'object' && x.v != null).map(x => x.v))];
+  const poolR = left(D.REP_BAG_MENTAL, seenR), takeR = j => kr[j] ?? (poolR.length ? poolR.splice(rng.int(poolR.length), 1)[0] : 1);
+  for (const P of st.players) {
+    P.rep = P.rep.map(x => (typeof x === 'object' ? x.v ?? takeR(x.j) : x));
+    if (P.repDraw?.length) keepRep(P, Math.max(...P.repDraw.map(takeR))); // de las que estaba por elegir, la mejor (como sin mazo oculto)
+    delete P.repDraw;
+  }
+  st.repBag = poolR; delete st.repDeck; delete st.mental;
+  if (st.phase === 'reveal') return withRng(rng, () => finalize(st));
+  return st;
+}
+
 // ───────── lo que ve cada uno ─────────
 /** No se ven: qué sectores quedan en las pilas, qué tecnologías quedan en la bolsa, los descubrimientos boca abajo ni la reputación ajena. */
 export function view(st, seat) {
   const v = clone(st);
   if (st.phase !== 'over') {
     v.pileCount = Object.fromEntries(Object.entries(st.piles).map(([r, p]) => [r, p.length])); delete v.piles;
-    v.discsLeft = st.discs.length; delete v.discs;
+    v.discsLeft = st.mental ? st.discDeck.length : st.discs.length; delete v.discs;
     v.bagCount = st.bag.length; delete v.bag;
-    v.repLeft = st.repBag.length; delete v.repBag;
+    v.repLeft = st.mental ? st.repDeck.length : st.repBag.length; delete v.repBag;
     v.devPileCount = (st.devPile || []).length; delete v.devPile;
-    if (st.nova) v.nova = { done: st.nova.done }; // la ronda de la supernova no se sabe
     const mine = st.pending?.kind === 'discovery' && st.cur === seat ? key(st.pending.q, st.pending.r) : null;
     for (const [k, c] of Object.entries(v.map)) if (c.disc != null && k !== mine) c.disc = -1;
     v.players.forEach((p, i) => { if (i !== seat) { p.kept = p.kept.map(() => -1); p.rep = p.rep.map(() => -1); } });

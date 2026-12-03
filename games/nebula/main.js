@@ -5,6 +5,7 @@
 import { bootAfterFrames } from '../../core/boot.js'; // primero: deja dibujar la pantalla de carga antes de armar el 3D
 import * as R from './rules.js';
 import * as D from './data.js';
+const { key } = D;
 import * as W from './world.js';
 import { renderPicker } from '../../core/picker.js?v=1';
 import { recordGameEnd, mountStatsButton } from '../../core/statsui.js?v=2';
@@ -58,7 +59,51 @@ document.addEventListener('click', e => { if (e.target.closest('button')) sfx.cl
 // ───────── red ─────────
 const net = new Net({ prefix: 'nebula-sala-', palette: PALETTE, maxPlayers: 6, forceRelay: new URLSearchParams(location.search).has('relay') });
 const secSay = createSecureUI({ toast: (t, c) => toast(t, c), mount: () => $('#menuBtns') });
-const sec = new SecureRoom({ net, game: nebulaGame, getState: () => state, say: e => secSay(e) });
+// azar compartido y mazos ocultos (descubrimientos y reputación: ver docs/plan-secretos-nebula.md)
+const sec = new SecureRoom({ net, game: nebulaGame, getState: () => state, say: e => secSay(e), decks: nebulaGame.hiddenDecks });
+const discHd = sec.deckOf('disc'), repHd = sec.deckOf('rep');
+const mental = () => !!state?.mental && sec.mental;
+/** ¿Esta compu juega por ese asiento? (el mío; el anfitrión, también los bots y los que se fueron) */
+const iPlay = seat => (net.mode === 'client' ? seat === net.seat : net.mode === 'host' ? seat === net.seat || discHd.managed(seat) : true);
+/** Lo que vale una ficha de reputación para quien la ve: la mostrada, o la que abrió su compu. */
+const repKnown = x => (typeof x === 'number' ? x : x.v ?? repHd.known[x.j] ?? null);
+/** Qué descubrimiento hay en una celda para quien lo ve (con el mazo oculto, si su compu lo abrió). */
+const discKnown = c => (c?.disc == null ? null : typeof c.disc === 'number' ? (c.disc >= 0 ? c.disc : null) : discHd.known[c.disc.j] ?? null);
+/** Con el mazo oculto, usar un descubrimiento muestra cuál era: la jugada lleva la posición, el tipo y las llaves. null = todavía no lo abrí. */
+function withDiscovery(seat, a) {
+  if (a.type !== 'discovery' || !a.use || !state?.mental) return a;
+  const c = state.map[key(state.pending.q, state.pending.r)], k = discKnown(c); if (k == null) return null;
+  return discHd.attach(seat, { ...a, j: c.disc.j, k }, state);
+}
+/** Lo que hace sola la compu con el mazo oculto: elegir la mejor ficha de reputación y, al final, mostrar las suyas. */
+const autoSent = new Set();
+function autoSecret() {
+  if (!mental() || !state || state.phase === 'over') return;
+  state.players.forEach((P, seat) => {
+    if (!iPlay(seat)) return;
+    let a = null;
+    if (P.repDraw?.length && P.repDraw.every(j => repHd.known[j] != null)) {
+      const best = P.repDraw.reduce((x, y) => (repHd.known[y] > repHd.known[x] ? y : x));
+      let drop;
+      if (P.rep.length >= D.REP_SLOTS) { const low = P.rep.reduce((x, y) => (repKnown(y) < repKnown(x) ? y : x)); drop = repKnown(low) < repHd.known[best] ? low.j : best; }
+      a = { type: 'repKeep', keep: best, drop };
+    } else if (state.phase === 'reveal' && !P.repDraw?.length) {
+      const x = P.rep.find(y => typeof y === 'object' && y.v == null && repHd.known[y.j] != null);
+      if (x) a = repHd.attach(seat, { type: 'repShow', j: x.j, k: repHd.known[x.j] }, state);
+    }
+    if (!a) return;
+    const mark = state.round + ':' + seat + ':' + JSON.stringify([a.type, a.keep, a.j]); if (autoSent.has(mark)) return; autoSent.add(mark);
+    if (net.mode === 'client') net.sendAction(a); else submit(seat, a);
+  });
+}
+sec.onDeckChange = () => { if (state) { render(); autoSecret(); } };
+// si se cae el respaldo del azar compartido: se sigue sin mazo oculto, con lo que cada uno sabía
+const fallbackKnown = {};
+sec.onDeckFallback = (known, tag) => {
+  fallbackKnown[tag] = known;
+  if (!fallbackKnown.disc || !fallbackKnown.rep || !state?.mental || net.mode !== 'host') return;
+  secQ = secQ.then(() => { const prev = state; state = R.unmental(state, fallbackKnown, rng); net.pushState(state); show(prev); toast('Se sigue sin mazo oculto: los descubrimientos y la reputación ya no son secretos', '#ffd166'); });
+};
 const seatBots = createSeatBots({ net, getLocal: () => state?.botLevels });
 
 // ───────── quién mira ─────────
@@ -73,12 +118,17 @@ function viewer() {
 const myTurn = () => state && !animating && state.phase !== 'over' && (net.mode ? net.seat >= 0 && R.actors(state).includes(net.seat) : R.actors(state).includes(viewer()) && !isBot(viewer()));
 const allBots = () => state && state.players.every((_, i) => isBot(i));
 /** Los puntos que se ven: online, la reputación ajena está boca abajo hasta el final. */
-const shownVp = i => (net.mode && i !== net.seat && state.phase !== 'over' ? R.vp(R.view(state, net.seat), i) : R.vp(state, i));
+const shownVp = i => {
+  if (net.mode && i !== net.seat && state.phase !== 'over') return R.vp(R.view(state, net.seat), i);
+  // la propia: con el mazo oculto, sumando lo que abrió mi compu
+  return R.vp(state, i) + (state.mental ? state.players[i].rep.reduce((a, x) => a + (typeof x === 'object' && x.v == null ? repKnown(x) ?? 0 : 0), 0) : 0);
+};
 
 // ───────── jugar ─────────
 /** Aplica una jugada (en la misma compu, o el anfitrión con la de cualquier asiento). Con azar compartido es asincrónica. */
 function submit(seat, a) {
   if (!state || animating || state.phase === 'over' || !R.allowed(state, seat, a)) return false;
+  if (mental() && iPlay(seat) && a.type === 'discovery' && a.use && a.k == null) { const x = withDiscovery(seat, a); if (!x) { toast('Abriendo el descubrimiento…', '#ffd166'); return false; } a = x; }
   if (net.mode === 'host' && sec.on) return secureApply({ ...a, by: seat });
   return commit(state, R.applyAction(state, { ...a, by: seat }, rng), a);
 }
@@ -96,8 +146,8 @@ function commit(prev, next, a) {
   state = next;
   if (net.mode !== 'client') bots?.observe(a);
   save();
-  if (net.mode === 'host') { net.pushState(state); if (state.phase === 'over') sec.finish(); }
-  show(prev);
+  if (net.mode === 'host') { net.pushState(state); for (const hd of sec.hds) hd.sync(state); if (state.phase === 'over') sec.finish(); }
+  show(prev); setTimeout(autoSecret, 0);
   return true;
 }
 /** Lo que pasa en la pantalla después de una jugada (también en los clientes, cuando llega el estado nuevo). */
@@ -129,7 +179,11 @@ function afterRound(prev) {
 /** Una jugada de quien mira: online, el cliente se la manda al anfitrión. */
 function act(a) {
   if (!state || animating) return false;
-  if (net.mode === 'client') { if (net.seat < 0 || !R.allowed(state, net.seat, a)) return false; net.sendAction(a); return true; }
+  if (net.mode === 'client') {
+    if (net.seat < 0 || !R.allowed(state, net.seat, a)) return false;
+    if (mental() && a.type === 'discovery' && a.use) { const x = withDiscovery(net.seat, a); if (!x) { toast('Abriendo el descubrimiento…', '#ffd166'); return false; } a = x; }
+    net.sendAction(a); return true;
+  }
   return submit(viewer(), a);
 }
 function onEvents(evs) {
@@ -181,7 +235,7 @@ function render() {
 function renderTop() {
   const nova = state.nova && !state.nova.done ? ' <span title="Supernova: en alguna ronda va a explotar una estrella">☀️</span>' : '';
   const w = R.actors(state)[0], who = w != null ? state.players[w] : null;
-  const what = state.phase === 'over' ? 'Terminó la partida' : state.phase === 'retreat' ? 'antes del combate' : state.phase === 'bankrupt' ? 'quiebra' : state.proposal ? 'propuesta' : 'turno';
+  const what = state.phase === 'over' ? 'Terminó la partida' : state.phase === 'reveal' ? 'se muestra la reputación' : state.phase === 'retreat' ? 'antes del combate' : state.phase === 'bankrupt' ? 'quiebra' : state.proposal ? 'propuesta' : 'turno';
   $('#round').style.setProperty('--pc', who?.color || 'var(--cyan)');
   $('#round').innerHTML = state.phase === 'over' ? 'Terminó la partida' : `Ronda <b style="color:var(--ink)">${state.round}/${state.rounds}</b>${nova} · ${what} de <b>${esc(who?.name ?? '')}</b>`;
   // cada jugador: el mismo formato que La Isla (punto de color, nombre, puntos grandes y abajo los números)
@@ -208,7 +262,7 @@ function renderMe() {
     <div class="kv"><span>Discos libres · naves colonia</span><b>${R.discsLeft(state, i)}/${P.discs} · ${Math.max(0, P.colony - P.colonyUsed)}/${P.colony}</b></div>
     <div class="kv"><span>Flota</span><b>${fleet}</b></div>
     <div class="kv"><span>Tecnología (militar · red · nano)</span><b>${D.BRANCHES.map(b => P.techs[b].length).join(' · ')}</b></div>
-    <div class="kv"><span>Reputación · descubrimientos</span><b>${P.rep.length ? P.rep.join('+') + ' ★' : '—'} · ${P.kept.length}</b></div>
+    <div class="kv"><span>Reputación · descubrimientos</span><b>${P.rep.length ? P.rep.map(x => repKnown(x) ?? '?').join('+') + ' ★' : '—'}${P.repDraw?.length ? ' <small class="mute">(eligiendo…)</small>' : ''} · ${P.kept.length}</b></div>
     ${extras.length ? `<div class="kv"><span>Desarrollos y evolución</span><b title="${esc(extras.join(', '))}">${extras.length}</b></div>` : ''}
     <div class="row" style="margin:8px 0 0"><button id="seeBp" style="padding:5px 10px;font-size:13px">🛠 Ver planos</button><button id="seeTech" style="padding:5px 10px;font-size:13px">🔬 Tecnologías</button></div>`;
 }
@@ -216,6 +270,7 @@ function renderAct() {
   const el = $('#act'), i = viewer(), P = state.players[i], p = state.pending;
   if (animating) { el.innerHTML = '<div class="hint">⚔️ Batalla…</div>'; return; }
   if (state.phase === 'over') { el.innerHTML = `<div class="hint">Terminó la partida</div><div class="btns"><button class="main" id="aOver">Ver resultados</button></div>`; return; }
+  if (state.phase === 'reveal') { el.innerHTML = '<div class="hint">🏁 Terminó la última ronda<small>Cada compu muestra la reputación que tenía boca abajo y se comprueba con las llaves de todos…</small></div>'; return; }
   if (state.phase === 'bankrupt') {
     if (!myTurn()) { el.innerHTML = `<div class="hint">Quiebra: ${R.actors(state).map(x => esc(state.players[x].name)).join(', ')} tiene que pagar el mantenimiento…</div>`; return; }
     const L = R.legalActions(state, i), rate = D.SPECIES[P.species].trade;
@@ -252,7 +307,8 @@ function renderAct() {
     return;
   }
   if (p?.kind === 'discovery') {
-    const c = state.map[D.key(p.q, p.r)], d = D.DISCOVERIES[c.disc];
+    const c = state.map[D.key(p.q, p.r)], k = discKnown(c), d = k != null ? D.DISCOVERIES[k] : null;
+    if (!d) { el.innerHTML = '<div class="hint">🎁 ¡Un descubrimiento! <b>Abriendo…</b><small>Tu compu está juntando las llaves de los demás para verlo (solo vos lo vas a ver).</small></div>'; return; }
     el.innerHTML = `<div class="hint">🎁 ¡Un descubrimiento! <b>${d?.txt ?? ''}</b><small>Podés usarlo ahora o guardarlo boca abajo: vale ${D.DISC_VP} puntos al final.</small></div><div class="btns"><button class="main" data-disc="1">Usarlo</button><button data-disc="0">Guardarlo (${D.DISC_VP} ★)</button></div>`;
     return;
   }
@@ -545,7 +601,8 @@ net.onStatus = netMsg;
 net.onLobby = () => {
   if (!state || $('#setup').classList.contains('hidden') === false) renderSetup();
   if (state) { renderTop(); bots?.tick(); }
-  if (net.mode === 'host') { if (!net.started) sendOpts(); else if (state) { net.pushState(state); save(); } }
+  if (net.mode === 'host') { if (!net.started) sendOpts(); else if (state) { net.pushState(state); save(); for (const hd of sec.hds) if (hd.active) hd.sync(state); } } // (quien volvió recibe sus llaves)
+  autoSecret();
 };
 net.getState = () => state;
 net.on('nb-opts', m => { roomOpts = m.o; renderSetup(); });
@@ -557,6 +614,7 @@ net.onState = ({ state: st, fresh }) => {
   net.started = true;
   const prev = state; state = st;
   if (!prev || fresh || $('#setup').classList.contains('hidden') === false) begin(); else show(prev);
+  autoSecret();
 };
 net.onWatcher = name => toast(`${name} está mirando la partida`, '#ffd166');
 net.onHostLeft = () => toast('Se fue quien llevaba la partida: buscando nuevo anfitrión…', '#ffd166');
@@ -572,6 +630,7 @@ async function hostStart() {
   st.startedAt = Date.now();
   netMsg(''); state = st; begin();
   net.pushState(state, true);
+  for (const hd of sec.hds) if (hd.active) hd.sync(state); // lo que ya arranca en una mano (la reputación de Áureo, el descubrimiento de los Místicos)
 }
 $('#createRoom').onclick = () => { roomSpecies = {}; net.createRoom(myName()); };
 $('#joinRoom').onclick = () => net.joinRoom(myName(), $('#joinCode').value);
@@ -593,8 +652,15 @@ try { $('#onName').value = localStorage.getItem('comarca-name') || ''; } catch {
 { const sala = new URLSearchParams(location.search).get('sala'); if (sala) { $('#joinCode').value = sala.toUpperCase(); setupMode = 'online'; } }
 
 // ───────── bots ─────────
-bots = startBots({ loadGame: async () => nebulaGame, getState: () => state, levelOf: seat => botLevel(seat), submit: (seat, a) => submit(seat, a), active: () => !!state && !animating && net.mode !== 'client' && $('#setup').classList.contains('hidden'), delayMs: 600 });
-setInterval(() => bots.tick(), 1200);
+/** Lo que ve un bot: la vista de su asiento con lo que abrió la compu que lo maneja (su reputación y el descubrimiento que tiene que elegir). */
+function botView(st, seat) {
+  const v = nebulaGame.view(st, seat); if (!st?.mental) return v;
+  v.players[seat].rep = v.players[seat].rep.map(x => (typeof x === 'object' ? repKnown(x) ?? x : x));
+  if (st.pending?.kind === 'discovery' && st.cur === seat) { const c = v.map[D.key(st.pending.q, st.pending.r)], k = discKnown(st.map[D.key(st.pending.q, st.pending.r)]); if (c && k != null) c.disc = k; }
+  return v;
+}
+bots = startBots({ view: botView, loadGame: async () => nebulaGame, getState: () => state, levelOf: seat => botLevel(seat), submit: (seat, a) => submit(seat, a), active: () => !!state && !animating && net.mode !== 'client' && $('#setup').classList.contains('hidden'), delayMs: 600 });
+setInterval(() => { bots.tick(); autoSecret(); }, 1200); // (también cuando nadie toca nada: llegan llaves, se cumple la espera de un desconectado)
 
 // ───────── loop ─────────
 let last = performance.now(), t0 = last;

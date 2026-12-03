@@ -153,6 +153,10 @@ export const NPC = {
 export const NPC_COUNT = { 1: 2, 2: 1, 3: 1 }; // Antiguos por sector según el anillo
 /** Fichas de reputación (valen puntos al final, ocultas). Se sacan de una bolsa después de cada batalla; cada uno se queda una. */
 export const REP_BAG = [...Array(12).fill(1), ...Array(10).fill(2), ...Array(8).fill(3), ...Array(4).fill(4)];
+/** Con el mazo oculto (online) las fichas que no te quedás se descartan en vez de volver a la bolsa: la bolsa es más grande. */
+export const REP_BAG_MENTAL = [...Array(17).fill(1), ...Array(14).fill(2), ...Array(11).fill(3), ...Array(6).fill(4)];
+/** Qué descubrimiento es cada carta del mazo de descubrimientos (el índice en DISCOVERIES). */
+export const DISC_TYPES = DISCOVERIES.flatMap((d, i) => Array(d.n).fill(i));
 export const REP_SLOTS = 4;
 
 // ═════════════ etapa 3: tecnología ═════════════

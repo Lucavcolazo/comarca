@@ -21,10 +21,18 @@ import { initialDeck, pass1, pass2, lockOpener, openCard, validDeck, auditDeck }
 import { toHex, sha256Hex } from '../hash.js';
 import { replayer } from '../rng.js';
 
+// Varios mazos en una misma sala (Nébula: descubrimientos y reputación): cada uno con su `tag`. Sus claves salen del secreto de cada
+// persona mezclado con el tag (si no, la llave de la posición j de un mazo abriría la posición j del otro) y sus mensajes llevan su
+// propio prefijo. Sin tag (La Isla) todo queda como siempre.
 export class HiddenDeck {
-  constructor(room, plugin) {
-    this.room = room; this.plugin = plugin; this.reset();
+  constructor(room, plugin, { tag = null, prefix = 'md' } = {}) {
+    this.room = room; this.plugin = plugin; this.tag = tag; this.prefix = prefix; this.reset();
   }
+  /** Tipo de mensaje de este mazo (md-key, o mdrep-key para el mazo rep). */
+  m(t) { return this.prefix + '-' + t; }
+  /** De qué se sacan las claves de este mazo para un asiento (su secreto, con el tag del mazo). */
+  kseed(seat) { const s = this.seedOf(seat); return this.tagged(s); }
+  tagged(s) { return s && this.tag ? sha256Hex(`comarca/mazo|${this.tag}|${s}`) : s; }
   reset() {
     Object.assign(this, { active: false, n: 0, deck: null, passes: null, types: null, known: {}, keys: {}, given: new Set(), mine: { 1: null, 2: null }, replies: new Map(), dealing: new Set(), seeds: {}, unmasked: new Map(), audited: false, tok: {}, tokSent: new Set() });
   }
@@ -49,9 +57,9 @@ export class HiddenDeck {
     this.reset(); this.n = n;
     let cur = initialDeck(n); const passes = { p1: [], p2: [] };
     for (const pass of [1, 2]) for (const s of this.order) {
-      if (s === this.me) cur = (pass === 1 ? pass1 : pass2)(this.seedOf(s), cur);
+      if (s === this.me) cur = (pass === 1 ? pass1 : pass2)(this.kseed(s), cur);
       else {
-        this.net.sendToSeats({ t: 'md-p', pass, deck: cur, n }, [s]);
+        this.net.sendToSeats({ t: this.m('p'), pass, deck: cur, n }, [s]);
         const key = pass + ':' + s;
         if (!(await this.room.until(() => this.replies.has(key), this.room.setupMs * 2))) throw new Error('alguien no mezcló a tiempo');
         cur = this.replies.get(key);
@@ -60,13 +68,13 @@ export class HiddenDeck {
       passes['p' + pass].push(cur);
     }
     this.deck = cur; this.passes = passes; this.active = true;
-    this.room.send({ t: 'md-deck', n, passes, deck: cur });
+    this.room.send({ t: this.m('deck'), n, passes, deck: cur });
   }
   async on_p(m) {
     if (this.isHost || !this.room.chain || ![1, 2].includes(m.pass) || this.mine[m.pass] || !validDeck(m.deck, m.n)) return;
-    const out = (m.pass === 1 ? pass1 : pass2)(this.seedOf(this.me), m.deck);
+    const out = (m.pass === 1 ? pass1 : pass2)(this.kseed(this.me), m.deck);
     this.mine[m.pass] = { in: JSON.stringify(m.deck), out: JSON.stringify(out) };
-    this.room.toHost({ t: 'md-pr', pass: m.pass, deck: out });
+    this.room.toHost({ t: this.m('pr'), pass: m.pass, deck: out });
   }
   async on_pr(m, seat) { if (this.isHost && this.order.includes(seat)) { this.replies.set(m.pass + ':' + seat, m.deck); this.room.poke(); } }
   /** Cliente: cómo quedó el mazo. Compruebo que mis dos pasos se usaron tal cual. */
@@ -105,16 +113,16 @@ export class HiddenDeck {
       const away = this.room.gone.has(s) || this.net.lobby[s]?.online === false;
       if (away && !this.room.recovered.has(s)) await this.room.recoverSeat(s, 'se fue'); // sus llaves salen de su secreto recuperado
       if (s === this.me || this.room.recovered.has(s)) await this.hostKey(j, owner, s);
-      else this.net.sendToSeats({ t: 'md-need', j, to: owner }, [s]);
+      else this.net.sendToSeats({ t: this.m('need'), j, to: owner }, [s]);
     }
     if (this.managed(owner)) this.tryOpen(j, owner);
   }
   /** Anfitrión: una llave que tiene él (la suya o la de alguien recuperado): la anota o se la manda al dueño por su canal. */
   async hostKey(j, owner, s) {
-    const key = lockOpener(this.seedOf(s), j);
+    const key = lockOpener(this.kseed(s), j);
     if (this.managed(owner)) { (this.keys[j] ||= {})[s] = key; return; }
     const box = await (await this.room.channel(owner)).seal({ j, key });
-    this.net.sendToSeats({ t: 'md-key', j, to: owner, rcpt: owner, from: s, via: this.me, box }, [owner]);
+    this.net.sendToSeats({ t: this.m('key'), j, to: owner, rcpt: owner, from: s, via: this.me, box }, [owner]);
   }
   /** Cliente: me piden la llave de mi candado de j para su dueño. Solo si el estado público dice que es de otro. */
   async on_need(m) {
@@ -124,8 +132,8 @@ export class HiddenDeck {
     const rcpt = this.managed(owner) ? this.net.hostSeat : owner;
     if (this.given.has(m.j + '>' + rcpt)) return;
     this.given.add(m.j + '>' + rcpt);
-    const box = await (await this.room.channel(rcpt)).seal({ j: m.j, key: lockOpener(this.seedOf(this.me), m.j) });
-    this.room.toHost({ t: 'md-key', j: m.j, to: owner, rcpt, from: this.me, box });
+    const box = await (await this.room.channel(rcpt)).seal({ j: m.j, key: lockOpener(this.kseed(this.me), m.j) });
+    this.room.toHost({ t: this.m('key'), j: m.j, to: owner, rcpt, from: this.me, box });
   }
   async on_key(m, seat) {
     if (this.isHost && seat !== this.me) { // llega de un cliente: o es para mí, o la paso (el anfitrión solo ve texto cifrado)
@@ -140,13 +148,13 @@ export class HiddenDeck {
   /** Con todas las llaves de j, abre la carta. */
   tryOpen(j, owner) {
     if (this.known[j] != null || !this.typesNow()) return;
-    const ks = this.order.map(s => this.keys[j]?.[s] ?? (s === owner && this.seedOf(s) ? lockOpener(this.seedOf(s), j) : null));
+    const ks = this.order.map(s => this.keys[j]?.[s] ?? (s === owner && this.kseed(s) ? lockOpener(this.kseed(s), j) : null));
     if (ks.some(k => k == null)) return;
     const i = openCard(this.deck, j, ks, this.n);
     if (i < 0) return this.say({ k: 'bad', why: 'alguna llave de una carta no abre: alguien mandó una llave falsa' });
     this.known[j] = this.types[i]; (this.keys[j] ||= {}); this.order.forEach((s, x) => (this.keys[j][s] = ks[x]));
     // si es de alguien que volvió sin su secreto, se la cuento (el anfitrión ya la sabe)
-    if (this.isHost && owner !== this.me && this.room.recovered.has(owner) && this.net.lobby[owner]?.online !== false) this.net.sendToSeats({ t: 'md-priv', cards: { [j]: this.known[j] } }, [owner]);
+    if (this.isHost && owner !== this.me && this.room.recovered.has(owner) && this.net.lobby[owner]?.online !== false) this.net.sendToSeats({ t: this.m('priv'), cards: { [j]: this.known[j] } }, [owner]);
     this.room.onDeckChange?.();
   }
   async on_priv(m) { if (!this.isHost && m.cards) { Object.assign(this.known, m.cards); this.room.onDeckChange?.(); } }
@@ -163,7 +171,7 @@ export class HiddenDeck {
       j = this.plugin.pick(state, seat, mineJ.filter(x => this.known[x] === reveal.k));
     }
     if (j == null || this.known[j] !== reveal.k) return null;
-    const keys = this.order.map(s => this.keys[j]?.[s] ?? (this.seedOf(s) ? lockOpener(this.seedOf(s), j) : null));
+    const keys = this.order.map(s => this.keys[j]?.[s] ?? (this.kseed(s) ? lockOpener(this.kseed(s), j) : null));
     if (keys.some(k => k == null)) return null;
     return { ...a, j, keys };
   }
@@ -175,7 +183,7 @@ export class HiddenDeck {
     const i = openCard(this.deck, r.j, a.keys, this.n);
     if (i < 0 || this.types[i] !== r.k) return 'las llaves no abren esa carta';
     const mi = this.order.indexOf(this.me);
-    if (mi >= 0 && this.seedOf(this.me) && a.keys[mi] !== lockOpener(this.seedOf(this.me), r.j)) return 'la jugada trae una llave mía que no es la mía';
+    if (mi >= 0 && this.kseed(this.me) && a.keys[mi] !== lockOpener(this.kseed(this.me), r.j)) return 'la jugada trae una llave mía que no es la mía';
     this.known[r.j] = r.k;
     return null;
   }
@@ -187,18 +195,18 @@ export class HiddenDeck {
     this.active = false;
     if (!this.isHost) return;
     const ask = this.order.filter(s => s !== this.me && this.net.lobby[s]?.online !== false);
-    this.net.sendToSeats({ t: 'md-unmask' }, ask);
+    this.net.sendToSeats({ t: this.m('unmask') }, ask);
     await this.room.until(() => ask.every(s => this.unmasked.has(s)), 2500);
     const known = { ...this.known, tok: Object.fromEntries(Object.entries(this.tok).map(([id, o]) => [id, o.r])) };
     for (const v of this.unmasked.values()) { const { tok, ...cards } = v; Object.assign(known, cards); Object.assign(known.tok, tok || {}); }
-    this.room.onDeckFallback?.(known);
+    this.room.onDeckFallback?.(known, this.tag);
   }
   async on_unmask(m, seat) {
     if (this.isHost) { if (this.order.includes(seat)) { this.unmasked.set(seat, m.cards || {}); this.room.poke(); } return; }
     this.active = false;
     const st = this.room.getState(), mineJ = st ? [...this.plugin.owners(st)].filter(([, s]) => s === this.me).map(([j]) => j) : [];
     const tok = {}; if (st && this.plugin.tokens) for (const t of this.plugin.tokens(st)) if (t.owner === this.me && this.tok[t.id]) tok[t.id] = this.tok[t.id].r;
-    this.room.toHost({ t: 'md-unmask', cards: { ...Object.fromEntries(mineJ.filter(j => this.known[j]).map(j => [j, this.known[j]])), tok } });
+    this.room.toHost({ t: this.m('unmask'), cards: { ...Object.fromEntries(mineJ.filter(j => this.known[j]).map(j => [j, this.known[j]])), tok } });
   }
 
   // ───────────── cartas tapadas ─────────────
@@ -234,7 +242,7 @@ export class HiddenDeck {
       const mark = t.id + '>' + rcpt; if (this.tokSent.has(mark)) continue;
       const o = this.tok[t.id] || this.deriveTok(t); if (!o) continue;
       this.tokSent.add(mark);
-      (async () => { const box = await (await this.room.channel(rcpt)).seal({ id: t.id, ...o }); const m = { t: 'md-tok', id: t.id, rcpt, from: this.me, box }; if (this.isHost) this.net.sendToSeats(m, [rcpt]); else this.room.toHost(m); })()
+      (async () => { const box = await (await this.room.channel(rcpt)).seal({ id: t.id, ...o }); const m = { t: this.m('tok'), id: t.id, rcpt, from: this.me, box }; if (this.isHost) this.net.sendToSeats(m, [rcpt]); else this.room.toHost(m); })()
         .catch(() => this.tokSent.delete(mark));
     }
   }
@@ -288,25 +296,25 @@ export class HiddenDeck {
   shareSeed() {
     if (!this.deck || !this.room.chain) return;
     const seed = this.seedOf(this.me); this.seeds[this.me] = seed;
-    if (this.isHost) { for (const [s] of this.room.recovered) this.seeds[s] = this.seedOf(s); this.net.sendToSeats({ t: 'md-seed', seeds: this.seeds }, this.room.others()); this.tryAudit(); }
-    else this.room.toHost({ t: 'md-seed', seeds: { [this.me]: seed } });
+    if (this.isHost) { for (const [s] of this.room.recovered) this.seeds[s] = this.seedOf(s); this.net.sendToSeats({ t: this.m('seed'), seeds: this.seeds }, this.room.others()); this.tryAudit(); }
+    else this.room.toHost({ t: this.m('seed'), seeds: { [this.me]: seed } });
   }
   async on_seed(m, seat) {
     if (!m.seeds || typeof m.seeds !== 'object') return;
     if (this.isHost) {
       if (typeof m.seeds[seat] === 'string' && this.room.verifyChain(seat, m.seeds[seat])) this.seeds[seat] = m.seeds[seat];
-      this.net.sendToSeats({ t: 'md-seed', seeds: this.seeds }, this.room.others());
+      this.net.sendToSeats({ t: this.m('seed'), seeds: this.seeds }, this.room.others());
     } else for (const [s, x] of Object.entries(m.seeds)) if (typeof x === 'string' && this.room.verifyChain(+s, x)) this.seeds[s] = x;
     this.tryAudit();
   }
   tryAudit() {
     if (this.audited || !this.deck || !this.order.every(s => typeof this.seeds[s] === 'string')) return;
     this.audited = true;
-    const r = auditDeck({ n: this.n, order: this.order, seeds: this.seeds, passes: this.passes, deck: this.deck });
+    const r = auditDeck({ n: this.n, order: this.order, seeds: Object.fromEntries(Object.entries(this.seeds).map(([k, x]) => [k, this.tagged(x)])), passes: this.passes, deck: this.deck });
     let why = r.ok ? null : r.why + (r.culprit != null ? ` (${this.room.nameOf(r.culprit)})` : '');
     // cada carta que se mostró en la partida es la que de verdad había en esa posición
     if (r.ok) for (const mv of this.room.log?.moves || []) { const x = this.plugin.reveal(mv.a); if (x && this.types?.[r.cards[x.j]] !== x.k) { why = 'se jugó una carta que no era la de esa posición'; break; } }
     if (!why) why = this.auditTokens();
-    this.say({ k: 'deckaudit', ok: !why, why });
+    this.say({ k: 'deckaudit', ok: !why, why, deck: this.tag });
   }
 }

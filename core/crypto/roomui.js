@@ -19,6 +19,8 @@ export function createSecureUI({ toast, mount }) {
     } else if (e.k === 'recovered') toast(`🔁 ${e.name} se desconectó: los demás juntaron sus partes y la partida sigue con azar verificable`, '#c9a227');
     else if (e.k === 'degraded') { show('⚠ Azar sin verificar', e.why, true); toast(`⚠ ${e.why}. La partida sigue, pero el azar ya no es compartido.`, '#c9a227'); }
     else if (e.k === 'bad') { show('⚠ Azar sospechoso', e.why, true); toast(`⚠ ${e.why}`, '#c8372d'); }
+    else if (e.k === 'nodeck') toast(`⚠ No se pudo armar el mazo oculto (${e.why}): se juega sin cartas secretas`, '#c9a227');
+    else if (e.k === 'deckaudit') { if (e.ok) toast('✔ El mazo oculto se verificó: cada carta era la que había', '#2e9d58'); else { show('✘ Falló la auditoría del mazo', e.why, true); toast(`✘ El mazo oculto no cierra: ${e.why}`, '#c8372d'); } }
     else if (e.k === 'audit') {
       if (e.ok) { show('✔ Partida verificada', `${e.rounds} tiradas comprobadas con las revelaciones de todos${e.partial ? ' (hasta que se fue alguien)' : ''}.`); toast(`✔ Partida verificada: ${e.rounds} tiradas y el resultado coinciden con lo que revelaron todos${e.partial ? ' (hasta que se fue alguien)' : ''}`, '#2e9d58'); }
       else { show('✘ Falló la auditoría', e.why, true); toast(`✘ La auditoría encontró un problema: ${e.why}`, '#c8372d'); }

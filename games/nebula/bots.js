@@ -13,6 +13,14 @@ import { shuffle, createRng } from '../../core/rng.js';
 
 export function determinize(view, seat, rng) {
   const st = JSON.parse(JSON.stringify(view));
+  // con el mazo oculto, lo que se sabe viene como número (la pantalla del bot completa lo suyo) y lo demás como posición: se simula
+  // como una partida de siempre, inventando lo que no se ve
+  const mental = !!st.mental;
+  if (mental) {
+    for (const c of Object.values(st.map)) if (c.disc != null && typeof c.disc === 'object') c.disc = -1;
+    for (const p of st.players) { p.kept = p.kept.map(x => (typeof x === 'object' ? -1 : x)); p.rep = p.rep.map(x => (typeof x === 'object' ? x.v ?? -1 : x)); delete p.repDraw; }
+    delete st.mental; delete st.discDeck; delete st.repDeck;
+  }
   const onMap = new Set(Object.values(st.map).map(c => c.t)), gone = new Set(st.discarded);
   if (st.pending?.t != null) onMap.add(st.pending.t);
   st.piles = {};
@@ -33,7 +41,7 @@ export function determinize(view, seat, rng) {
   for (const p of st.players) for (const b of D.BRANCHES) for (const t of p.techs[b]) if (!D.SPECIES[p.species].techs.includes(t)) take(bag, t);
   st.bag = shuffle(rng, bag).slice(0, view.bagCount ?? bag.length);
   // reputación ajena
-  const rep = [...D.REP_BAG]; for (const p of st.players) for (const v of p.rep) if (v > 0) take(rep, v);
+  const rep = [...(mental ? D.REP_BAG_MENTAL : D.REP_BAG)]; for (const p of st.players) for (const v of p.rep) if (v > 0) take(rep, v);
   shuffle(rng, rep);
   for (const p of st.players) p.rep = p.rep.map(v => (v > 0 ? v : rep.pop() ?? 1));
   st.repBag = rep;

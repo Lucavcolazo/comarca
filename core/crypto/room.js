@@ -33,25 +33,28 @@ export class SecureRoom {
    * @param getState () → el estado actual de esta compu (para comparar el resultado final con el del registro)
    * @param say      (evento) → avisos para la pantalla: { k:'ready'|'degraded'|'recovered'|'bad'|'audit', ... }
    */
-  constructor({ net, game, getState = () => null, say = () => { }, len = 2048, askMs = 6000, setupMs = 8000, deck = null, regroupMs = 20000 }) {
+  constructor({ net, game, getState = () => null, say = () => { }, len = 2048, askMs = 6000, setupMs = 8000, deck = null, decks = null, regroupMs = 20000 }) {
     Object.assign(this, { net, game, getState, say, len, askMs, setupMs, regroupMs }); // regroupMs: cuánto más se espera a que vuelvan los que tienen partes
     this.q = Promise.resolve();
-    this.hd = deck ? new HiddenDeck(this, deck) : null;
+    // mazos ocultos: uno (`deck`, La Isla) o varios con nombre (`decks`, Nébula: { disc, rep }). `hd` es el primero (La Isla lo usa así).
+    this.hds = deck ? [new HiddenDeck(this, deck)] : decks ? Object.entries(decks).map(([tag, plugin]) => new HiddenDeck(this, plugin, { tag, prefix: 'md' + tag })) : [];
+    this.hd = this.hds[0] || null;
+    this.deckOf = tag => this.hds.find(h => h.tag === tag) || null;
     this.reset();
     const queue = fn => (m, seat) => { this.q = this.q.then(() => fn(m, seat)).catch(e => this.say({ k: 'bad', why: String(e.message || e) })); };
     for (const t of ['init', 'hello', 'keys', 'deal', 'ready', 'go', 'ask', 'rev', 'move', 'needshare', 'share', 'recovered', 'end', 'degraded'])
       net.on('sr-' + t, queue((m, seat) => this['on_' + t](m, seat)));
-    if (this.hd) for (const t of ['p', 'pr', 'deck', 'need', 'key', 'priv', 'unmask', 'seed', 'tok']) net.on('md-' + t, queue((m, seat) => this.hd['on_' + t](m, seat)));
+    for (const hd of this.hds) for (const t of ['p', 'pr', 'deck', 'need', 'key', 'priv', 'unmask', 'seed', 'tok']) net.on(hd.m(t), queue((m, seat) => hd['on_' + t](m, seat)));
   }
   /** ¿La partida usa el mazo oculto? */
-  get mental() { return !!this.hd?.active; }
+  get mental() { return this.hds.length > 0 && this.hds.every(h => h.active); }
   reset() {
     Object.assign(this, {
       on: false, order: [], chain: null, identity: null, anchors: {}, pubs: {}, chans: new Map(), held: new Map(), commits: {}, t: 0, recovery: false, fp: '',
       shared: null, log: null, recovered: new Map(), recovering: new Map(), gone: new Set(), degradedAt: null, ended: false,
       hellos: new Map(), readies: new Set(), revs: new Map(), shareBox: new Map(), wake: null, tampered: false,
     });
-    this.hd?.reset();
+    for (const hd of this.hds || []) hd.reset();
   }
   get mySeat() { return this.net.seat; }
   get isHost() { return this.net.mode === 'host'; }
@@ -90,8 +93,12 @@ export class SecureRoom {
     try {
       await this.ceremony(humans);
       let extra = {};
-      const n = this.hd ? this.hd.plugin.types({ opts, players })?.length ?? 0 : 0;
-      if (n) { try { await this.hd.setup(n); extra = { mental: true }; } catch (e) { this.hd.reset(); this.say({ k: 'nodeck', why: String(e.message || e) }); } }
+      // los mazos ocultos: todos o ninguno (si uno falla, la partida va sin mazo oculto)
+      const sizes = this.hds.map(hd => hd.plugin.types({ opts, players })?.length ?? 0);
+      if (sizes.length && sizes.every(n => n > 0)) {
+        try { for (let i = 0; i < this.hds.length; i++) await this.hds[i].setup(sizes[i]); extra = { mental: true }; }
+        catch (e) { for (const hd of this.hds) hd.reset(); this.say({ k: 'nodeck', why: String(e.message || e) }); }
+      }
       this.log = { v: LOG_VERSION, opts: clone({ opts: { ...opts, ...extra }, players }), setup: [], moves: [] };
       const { result, d } = await this.run(rng => build(rng, extra));
       this.log.setup = d ? [...d.vs] : [];
@@ -205,7 +212,7 @@ export class SecureRoom {
   }
   /** Anfitrión: aplica una jugada con el azar compartido, la anota y se la cuenta a los demás. `fn(rng)` devuelve el estado siguiente. */
   async apply(prev, action, fn) {
-    if (this.hd?.active) { const why = this.hd.verify(action); if (why) { this.say({ k: 'warn', why: 'jugada rechazada: ' + why }); return prev; } }
+    for (const hd of this.hds) if (hd.active) { const why = hd.verify(action); if (why) { this.say({ k: 'warn', why: 'jugada rechazada: ' + why }); return prev; } }
     if (!this.active) return fn(defaultRng());
     const { result, d } = await this.run(fn, prev);
     if (!isNoop(prev, result)) {
@@ -227,14 +234,14 @@ export class SecureRoom {
         if (m.d.reveals[mine] !== this.chain.reveal(m.d.k)) throw new Error('el anfitrión usó una revelación mía que no es la que mandé');
       } catch (e) { this.say({ k: 'bad', why: `tirada ${m.d.k}: ${e.message}` }); this.tampered = true; }
     }
-    if (m.a && this.hd?.active) { const why = this.hd.verify(m.a); if (why) this.say({ k: 'bad', why: 'una carta jugada: ' + why }); }
+    if (m.a) for (const hd of this.hds) if (hd.active) { const why = hd.verify(m.a); if (why) this.say({ k: 'bad', why: 'una carta jugada: ' + why }); }
   }
 
   /** Este navegador pasó a ser el anfitrión (se fue el anterior): sigue la mesa con lo que fue viendo; la cadena del que se fue se recupera. */
   becameHost(oldHostSeat) {
     if (this.shared && oldHostSeat != null && oldHostSeat !== this.mySeat) this.gone.add(oldHostSeat);
     // las cartas de los bots (y del que se fue) las sabía el anfitrión anterior: se vuelven a repartir a este
-    if (this.hd?.active) this.q = this.q.then(() => this.hd.sync(this.getState())).catch(() => { });
+    for (const hd of this.hds) if (hd.active) this.q = this.q.then(() => hd.sync(this.getState())).catch(() => { });
   }
 
   // ───────────── si alguien se va: Shamir ─────────────
@@ -286,15 +293,15 @@ export class SecureRoom {
     this.degradedAt = { moves: this.log?.moves.length ?? 0, why };
     if (this.isHost) this.send({ t: 'sr-degraded', why, moves: this.degradedAt.moves });
     this.say({ k: 'degraded', why });
-    this.hd?.fallback();
+    for (const hd of this.hds) hd.fallback();
   }
   async on_degraded(m) { if (!this.isHost && !this.degradedAt) { this.degradedAt = { moves: m.moves, why: m.why }; this.say({ k: 'degraded', why: m.why }); } }
 
   // ───────────── auditoría ─────────────
   nameOf(seat) { return this.net.lobby[seat]?.name ?? 'el jugador ' + seat; }
   /** Anfitrión: la partida terminó (se la cuenta a todos para que auditen) y audita la suya. */
-  finish() { if (this.ended || !this.shared) return; this.ended = true; if (this.isHost) this.send({ t: 'sr-end' }); this.hd?.shareSeed(); return this.audit(); }
-  async on_end() { if (!this.isHost) { this.hd?.shareSeed(); return this.audit(); } }
+  finish() { if (this.ended || !this.shared) return; this.ended = true; if (this.isHost) this.send({ t: 'sr-end' }); for (const hd of this.hds) hd.shareSeed(); return this.audit(); }
+  async on_end() { if (!this.isHost) { for (const hd of this.hds) hd.shareSeed(); return this.audit(); } }
   /** Audita lo que esta compu tiene: tiradas, registro y resultado final. Avisa con say({k:'audit'}) y devuelve el informe. */
   audit() {
     if (!this.shared || !this.log) return null;
