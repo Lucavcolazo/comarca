@@ -2,9 +2,10 @@
 // del color de cada jugador sobre la textura del modelo. Si un modelo no carga, quien lo pide sigue con su versión hecha a mano.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'; // los modelos van comprimidos con meshopt (gltf-transform): pesan un cuarto
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
-const loader = new GLTFLoader(), cache = new Map();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), cache = new Map();
 /** Carga un GLB una sola vez. Devuelve una promesa de { scene, animations, size } (size: medidas originales). */
 export function loadModel(url) {
   if (!cache.has(url)) cache.set(url, new Promise((res, rej) => loader.load(url, g => {

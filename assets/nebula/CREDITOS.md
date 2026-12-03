@@ -35,3 +35,6 @@ Bajada de OpenGameArt.org. Los temas cortos se repitieron hasta unos 2,5 minutos
 ## Efectos de sonido (`assets/nebula/sfx/`)
 
 Kenney (www.kenney.nl), packs «Sci-Fi Sounds» y «Digital SFX», CC0: láseres, explosiones, campo de fuerza, impactos, propulsores, saltos y tonos. Recortados y pasados a mp3.
+
+
+Los modelos están comprimidos con meshopt (gltf-transform, `gltf-transform meshopt`): pesan alrededor de un cuarto (3,9 MB → 1 MB). Se ven igual; el juego los descomprime al cargarlos.
